@@ -1,0 +1,41 @@
+import hashlib
+import re
+import unittest
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+class WebSiteQualityTests(unittest.TestCase):
+    def test_no_em_dashes_in_web_assets(self):
+        for name in ("index.html", "styles.css", "app.js"):
+            text = (WEB / name).read_text(encoding="utf-8")
+            self.assertNotIn("\u2014", text, f"Found forbidden em dash in {name}")
+
+    def test_anchor_links_resolve_to_existing_ids(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        ids = set(re.findall(r'\bid="([^"]+)"', html))
+        hrefs = re.findall(r'\bhref="#([^"]+)"', html)
+        self.assertTrue(len(hrefs) >= 5)
+        for target in hrefs:
+            self.assertIn(target, ids, f"Broken anchor #{target}")
+
+    def test_download_zip_exists_and_matches_displayed_sha256(self):
+        zip_path = WEB / "downloads" / "MyNotch.zip"
+        self.assertTrue(zip_path.exists(), "web/downloads/MyNotch.zip missing")
+        self.assertGreater(zip_path.stat().st_size, 100_000)
+        digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn(digest, html, "SHA-256 in index.html must match web/downloads/MyNotch.zip")
+
+    def test_semantics_and_performance_attributes(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<html lang="ru"', html)
+        self.assertIn('fetchpriority="high"', html)
+        self.assertNotIn("user-scalable=no", html)
+        self.assertNotIn("maximum-scale=1", html)
+        self.assertEqual(len(re.findall(r"<h1\b", html)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

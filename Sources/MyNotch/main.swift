@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 600, height: 700),
+                contentRect: .init(x: 0, y: 0, width: 600, height: 560),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false

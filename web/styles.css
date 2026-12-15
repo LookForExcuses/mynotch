@@ -1,0 +1,1267 @@
+:root,
+[data-theme="dark"] {
+  --bg: #0c0d10;
+  --surface: #15171c;
+  --surface-raised: #1c1f27;
+  --ink: #f4f5f7;
+  --muted: #a3aab8;
+  --control-border: #6e7687;
+  --hairline: #262a34;
+  --accent: #22c55e;
+  --cta-bg: #22c55e;
+  --cta-bg-hover: #34d36b;
+  --cta-ink: #05140a;
+  --focus-ring: #58e289;
+  --danger-bg: #2c1215;
+  --danger-border: #dc6874;
+  --danger-ink: #fca5a5;
+  --stage-wallpaper-top: #1d222c;
+  --stage-wallpaper-bot: #11141b;
+  --menubar-bg: rgba(16, 18, 24, 0.78);
+  --menubar-ink: #f4f5f7;
+}
+
+[data-theme="light"] {
+  --bg: #f5f4f0;
+  --surface: #ffffff;
+  --surface-raised: #eceae3;
+  --ink: #111318;
+  --muted: #4a505c;
+  --control-border: #6b707d;
+  --hairline: #dcdad3;
+  --accent: #15803d;
+  --cta-bg: #15803d;
+  --cta-bg-hover: #116932;
+  --cta-ink: #ffffff;
+  --focus-ring: #111318;
+  --danger-bg: #fef2f2;
+  --danger-border: #b91c1c;
+  --danger-ink: #991b1b;
+  --stage-wallpaper-top: #d8dee9;
+  --stage-wallpaper-bot: #c3cbd9;
+  --menubar-bg: rgba(255, 255, 255, 0.82);
+  --menubar-ink: #111318;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+section[id] {
+  scroll-margin-top: 84px;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-size: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* R-39: единый базовый слой курсора и фокуса для всех интерактивных элементов */
+a[href],
+button,
+summary,
+select,
+label[for],
+input[type="checkbox"],
+input[type="radio"],
+[role="button"] {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2.5px;
+}
+
+code,
+pre,
+.cmd-input,
+.island-clock,
+.hash-code {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -56px;
+  z-index: 200;
+  padding: 12px 16px;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  font-weight: 600;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.shell {
+  width: min(1160px, 100% - 40px);
+  margin-inline: auto;
+}
+
+/* Шапка сайта */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 68px;
+  padding-block: 8px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  min-height: 44px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.brand img {
+  border-radius: 10px;
+  display: block;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-name {
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+
+.brand-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.94rem;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.nav-link:hover {
+  background: var(--surface);
+  border-color: var(--control-border);
+}
+
+.nav-link:active {
+  transform: translateY(1px);
+}
+
+/* Кнопки управления */
+.control-btn,
+.cta-btn,
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 0.93rem;
+  font-weight: 600;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.control-btn.menu-toggle {
+  display: none;
+}
+
+.control-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--control-border);
+}
+
+.control-btn:hover {
+  background: var(--surface-raised);
+  border-color: var(--ink);
+}
+
+.control-btn:active,
+.cta-btn:active,
+.mode-btn:active {
+  transform: translateY(1.5px);
+}
+
+.cta-btn {
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border: 1.5px solid var(--cta-bg);
+}
+
+.cta-btn:hover {
+  background: var(--cta-bg-hover);
+  border-color: var(--ink);
+}
+
+/* Секция 1: Асимметричный Hero + живой макет MacBook */
+.hero-section {
+  padding-top: 48px;
+  padding-bottom: 64px;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+}
+
+@media (min-width: 1040px) {
+  .hero-grid {
+    grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr);
+    align-items: start;
+    gap: 44px;
+  }
+}
+
+.hero-copy h1 {
+  margin: 0 0 16px;
+  font-size: clamp(1.95rem, 3.2vw, 2.85rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.hero-lead {
+  margin: 0 0 24px;
+  font-size: clamp(1rem, 1.2vw, 1.08rem);
+  color: var(--muted);
+}
+
+.hero-lead code,
+.ledger-detail code,
+.configurator-header code,
+.faq-item code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 0.88em;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.install-command-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.cmd-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--control-border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+
+.copy-status {
+  min-height: 1.3em;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.spec-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
+}
+
+.spec-strip dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.spec-strip dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Макет крышки MacBook M3 Pro */
+.stage-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mode-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--control-border);
+  padding: 8px 13px;
+  font-size: 0.86rem;
+}
+
+.mode-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.stage-aux-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stage-small-btn {
+  padding: 8px 12px;
+  font-size: 0.85rem;
+}
+
+.macbook-lid {
+  background: #07080a;
+  padding: 12px 12px 0;
+  border-radius: 22px 22px 14px 14px;
+  border: 1.5px solid var(--control-border);
+}
+
+.macbook-screen {
+  position: relative;
+  min-height: 360px;
+  border-radius: 12px 12px 10px 10px;
+  background: linear-gradient(180deg, var(--stage-wallpaper-top) 0%, var(--stage-wallpaper-bot) 100%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.mac-menubar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding-inline: 14px;
+  background: var(--menubar-bg);
+  color: var(--menubar-ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.macbook-screen:has(.notch-island.is-expanded) .menubar-left span:nth-child(n+3) {
+  display: none;
+}
+
+@media (max-width: 679px) {
+  .menubar-left span:nth-child(n+3) {
+    display: none;
+  }
+}
+
+.menubar-left,
+.menubar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.menubar-bold {
+  font-weight: 700;
+}
+
+/* Фигура динамического острова с верхними вогнутыми ушками у рамки экрана */
+.notch-island {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #000000;
+  color: #ffffff;
+  border-radius: 0 0 20px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  border-inline: 1px solid rgba(255, 255, 255, 0.1);
+  transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1), height 0.34s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.34s ease;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.notch-island::before,
+.notch-island::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.notch-island::before {
+  left: -8px;
+  border-top-right-radius: 8px;
+  box-shadow: 4px -4px 0 4px #000000;
+}
+
+.notch-island::after {
+  right: -8px;
+  border-top-left-radius: 8px;
+  box-shadow: -4px -4px 0 4px #000000;
+}
+
+.notch-island.is-idle {
+  width: 164px;
+  height: 36px;
+  border-radius: 0 0 11px 11px;
+}
+
+.notch-island.is-wings {
+  width: 280px;
+  height: 36px;
+  border-radius: 0 0 15px 15px;
+}
+
+.notch-island.is-expanded {
+  width: min(440px, calc(100% - 16px));
+  height: 232px;
+  border-radius: 0 0 24px 24px;
+}
+
+/* Фокусный локальный отсвет обложки (лимит R-13: только один элемент внутри экрана-симулятора) */
+.ambient-wash {
+  position: absolute;
+  left: -18px;
+  top: 18px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: var(--wave-color, #f06449);
+  opacity: 0;
+  filter: blur(30px);
+  pointer-events: none;
+  transition: opacity 0.3s ease, background-color 0.3s ease;
+}
+
+.notch-island.is-expanded .ambient-wash {
+  opacity: 0.22;
+}
+
+.compact-wings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  padding-inline: 11px;
+}
+
+.notch-island.is-idle .wing-left,
+.notch-island.is-idle .wing-right {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wing-left,
+.wing-right {
+  width: 48px;
+  display: flex;
+  align-items: center;
+  transition: opacity 0.2s ease;
+}
+
+.wing-right {
+  justify-content: flex-end;
+}
+
+.hardware-camera-gap {
+  width: 152px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.camera-lens {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 38%, #1e3a5f 0%, #090d16 60%, #050505 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.album-cover {
+  background: linear-gradient(135deg, #f06449 0%, #7c1d13 58%, #1a0b0e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.mini-cover {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.full-cover {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+}
+
+/* 6-полосная симметричная волна iPhone 16 Pro Max */
+.ios-waveform,
+.full-waveform {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+}
+
+.ios-waveform span,
+.full-waveform span {
+  display: block;
+  width: 2.6px;
+  border-radius: 99px;
+  background: var(--wave-color, #f06449);
+  height: 5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wave-running .ios-waveform span:nth-child(1),
+  .wave-running .full-waveform span:nth-child(1) { animation: eqBounce 0.92s ease-in-out infinite; }
+  .wave-running .ios-waveform span:nth-child(2),
+  .wave-running .full-waveform span:nth-child(2) { animation: eqBounce 0.74s ease-in-out 0.14s infinite; }
+  .wave-running .ios-waveform span:nth-child(3),
+  .wave-running .full-waveform span:nth-child(3) { animation: eqBounce 0.86s ease-in-out 0.28s infinite; }
+  .wave-running .ios-waveform span:nth-child(4),
+  .wave-running .full-waveform span:nth-child(4) { animation: eqBounce 0.68s ease-in-out 0.08s infinite; }
+  .wave-running .ios-waveform span:nth-child(5),
+  .wave-running .full-waveform span:nth-child(5) { animation: eqBounce 0.79s ease-in-out 0.21s infinite; }
+  .wave-running .ios-waveform span:nth-child(6),
+  .wave-running .full-waveform span:nth-child(6) { animation: eqBounce 0.95s ease-in-out 0.34s infinite; }
+  .wave-running .full-waveform span:nth-child(7) { animation: eqBounce 0.72s ease-in-out 0.17s infinite; }
+  .wave-running .full-waveform span:nth-child(8) { animation: eqBounce 0.84s ease-in-out 0.25s infinite; }
+  .wave-running .full-waveform span:nth-child(9) { animation: eqBounce 0.90s ease-in-out 0.11s infinite; }
+}
+
+@keyframes eqBounce {
+  0%, 100% { height: 4px; }
+  50% { height: 17px; }
+}
+
+.expanded-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 0 18px 12px;
+}
+
+.expanded-body[hidden] {
+  display: none;
+}
+
+.island-top-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 36px;
+}
+
+.island-sub-text {
+  font-size: 0.72rem;
+  color: #c2c8d4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-sub-text.is-over {
+  color: #fb923c;
+  font-weight: 600;
+}
+
+.island-top-icons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.island-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.island-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.island-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.track-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.track-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #b4bcc9;
+  min-width: 0;
+}
+
+#sim-track-artist {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.transport-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.island-chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hw-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 0.73rem;
+  font-weight: 500;
+}
+
+.hw-chip-btn {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+.hw-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.island-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #e4e7ee;
+}
+
+.sim-wallpaper-caption {
+  margin: auto 16px 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+
+.sim-wallpaper-caption p {
+  margin: 0;
+}
+
+/* Секция 2: Спецификация возможностей (RHYTHM 3: табличная ведомость, не сетка одинаковых карточек) */
+.ledger-section {
+  padding-block: 68px;
+  border-top: 1px solid var(--hairline);
+}
+
+.section-intro {
+  max-width: 680px;
+  margin-bottom: 36px;
+}
+
+.section-intro h2,
+.configurator-header h2,
+.release-info h2,
+.faq-block h2 {
+  margin: 0 0 10px;
+  font-size: clamp(1.45rem, 2.3vw, 2rem);
+  letter-spacing: -0.02em;
+}
+
+.section-intro p,
+.configurator-header p,
+.release-info p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.ledger-table {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 24px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (min-width: 760px) {
+  .ledger-row {
+    grid-template-columns: minmax(220px, 4fr) minmax(0, 8fr);
+    gap: 32px;
+    align-items: baseline;
+  }
+}
+
+.ledger-head h3 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+
+.tech-tag {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ledger-detail p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+/* Секция 3: Интерактивный конфигуратор подписок и мост CLI */
+.configurator-section {
+  padding-block: 68px;
+  border-top: 1px solid var(--hairline);
+}
+
+.configurator-header {
+  max-width: 740px;
+  margin-bottom: 28px;
+}
+
+.configurator-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+@media (min-width: 960px) {
+  .configurator-grid {
+    grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+}
+
+.sub-form,
+.sub-output-panel {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 22px;
+}
+
+.sub-form h3,
+.sub-output-panel h3 {
+  margin: 0 0 16px;
+  font-size: 1.08rem;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.field-group label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.field-group input,
+.field-group select {
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--control-border);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sub-panel-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.budget-summary {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.budget-summary.is-over {
+  color: var(--danger-ink);
+}
+
+.sub-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* R-27: Три состояния данных (Empty, Loading, Error) */
+.state-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 0.9rem;
+}
+
+.state-box p {
+  margin: 0;
+}
+
+.state-empty {
+  background: var(--bg);
+  border: 1.5px dashed var(--control-border);
+  color: var(--muted);
+}
+
+.state-loading {
+  background: var(--bg);
+  border: 1.5px solid var(--control-border);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.state-error {
+  background: var(--danger-bg);
+  border: 1.5px solid var(--danger-border);
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.subs-list {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+}
+
+.sub-item-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sub-item-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.sub-item-detail {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.sub-remove-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.cli-preview {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+}
+
+.cli-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.cli-code {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+/* Секция 4: Прямая сборка, SHA-256 и вопросы по macOS */
+.release-section {
+  padding-block: 68px;
+  border-top: 1px solid var(--hairline);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 44px;
+}
+
+@media (min-width: 960px) {
+  .release-section {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
+    align-items: start;
+  }
+}
+
+.release-box {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.checksum-list {
+  margin: 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.checksum-list dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.checksum-list dd {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  word-break: break-all;
+}
+
+.release-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.faq-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.faq-item {
+  background: var(--surface);
+  border: 1.5px solid var(--control-border);
+  border-radius: 12px;
+  padding: 4px 16px;
+}
+
+.faq-item summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 0.96rem;
+  padding-block: 10px;
+}
+
+.faq-item p {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+/* Подвал */
+.site-footer {
+  border-top: 1px solid var(--hairline);
+  padding-block: 24px;
+}
+
+.footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Планшетный и телефонный регистры (antislop-layoutmobile: 3 состояния раскладки) */
+@media (max-width: 1039px) and (min-width: 680px) {
+  .hero-section {
+    padding-block: 36px 48px;
+  }
+
+  .ledger-section,
+  .configurator-section,
+  .release-section {
+    padding-block: 52px;
+  }
+}
+
+@media (max-width: 940px) {
+  .control-btn.menu-toggle {
+    display: inline-flex;
+  }
+
+  .site-nav {
+    display: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    padding-top: 8px;
+    padding-bottom: 12px;
+  }
+
+  .site-nav.is-open {
+    display: flex;
+  }
+
+  .header-inner {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 679px) {
+  .shell {
+    width: calc(100% - 28px);
+  }
+
+  .hero-section,
+  .ledger-section,
+  .configurator-section,
+  .release-section {
+    padding-block: 36px;
+  }
+
+  .spec-strip {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .notch-island.is-wings {
+    width: 246px;
+  }
+
+  .hardware-camera-gap {
+    width: 104px;
+  }
+
+  .player-pill {
+    display: none;
+  }
+
+  .expanded-body {
+    padding: 0 12px 10px;
+  }
+
+  .notch-island.is-expanded {
+    height: 244px;
+  }
+
+  .sub-form,
+  .sub-output-panel,
+  .release-box {
+    padding: 16px;
+  }
+}
