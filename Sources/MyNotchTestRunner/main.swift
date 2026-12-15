@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import MyNotchCore
 
 var passed = 0
@@ -242,6 +243,47 @@ run("Calendar, HotKeys & Export/Import round-trip") {
     expect(m2.budget == 5000 && m2.quietFrom == 23 && m2.quietTo == 7, "imported budget & quiet hours")
     expect(m2.hotKeyPreset == .ctrlOptN, "imported hotkey")
     expect(m2.subs.count == 1 && m2.subs[0].name == "Cursor Pro" && m2.subs[0].source == "Claude Code", "imported subscriptions")
+}
+
+// 8. Боковые ушки в стиле iPhone 16 Pro Max и цвет обложки
+run("iPhone 16 Pro Max Compact Wings & ArtworkColorExtractor") {
+    func solidImage(_ color: NSColor) -> NSImage {
+        let img = NSImage(size: NSSize(width: 32, height: 32))
+        img.lockFocus()
+        color.setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: 0, width: 32, height: 32)).fill()
+        img.unlockFocus()
+        return img
+    }
+
+    let redTint = ArtworkColorExtractor.extract(from: solidImage(NSColor(srgbRed: 0.85, green: 0.12, blue: 0.14, alpha: 1)))
+    expect(redTint.r > 0.7 && redTint.r > redTint.g * 1.8 && redTint.r > redTint.b * 1.8, "red album cover -> red waveform tint: \(redTint)")
+
+    let blueTint = ArtworkColorExtractor.extract(from: solidImage(NSColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1)))
+    expect(blueTint.b > 0.7 && blueTint.b > blueTint.r * 1.8, "blue album cover -> blue waveform tint: \(blueTint)")
+
+    let grayTint = ArtworkColorExtractor.extract(from: solidImage(NSColor(srgbRed: 0.3, green: 0.3, blue: 0.3, alpha: 1)))
+    expect(abs(grayTint.r - grayTint.b) < 0.05 && grayTint.r > 0.8, "monochrome cover -> silver fallback: \(grayTint)")
+
+    let shapePath = NotchShape(topRadius: 6, bottomRadius: 14).path(in: CGRect(x: 0, y: 0, width: 316, height: 32))
+    expect(Int(shapePath.boundingRect.width.rounded()) == 316 && Int(shapePath.boundingRect.height.rounded()) == 32, "NotchShape top+bottom curves bounding rect")
+
+    let suite = "mynotch.wings.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wings-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let m = Model(defaults: ud, subsURL: dir.appendingPathComponent("s.json"), logURL: dir.appendingPathComponent("l.jsonl"), startTimers: false)
+    m.notchW = 200
+    expect(!m.wingsVisible && m.collapsedWidth == 200, "idle collapsedWidth == notchW")
+
+    m.nowPlaying = NowPlayingTrack(playerID: "com.spotify.client", playerName: "Spotify", track: "Song", artist: "Artist", playing: true, tint: redTint)
+    expect(m.wingsVisible, "wings visible when track active")
+    expect(m.collapsedWidth == 200 + 2 * Model.wingWidth + 2 * Model.topFillet, "collapsedWidth includes both wings + top fillets")
+
+    m.showWings = false
+    expect(!m.wingsVisible && m.collapsedWidth == 200, "disabling showWings collapses back to notchW")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

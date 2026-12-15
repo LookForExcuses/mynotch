@@ -1,5 +1,98 @@
 import Foundation
 import AppKit
+import SwiftUI
+
+public struct RGBColor: Equatable {
+    public let r: Double
+    public let g: Double
+    public let b: Double
+
+    public init(r: Double, g: Double, b: Double) {
+        self.r = r
+        self.g = g
+        self.b = b
+    }
+
+    public var color: Color { Color(red: r, green: g, blue: b) }
+}
+
+public enum ArtworkColorExtractor {
+    /// Извлекает насыщенный доминирующий цвет обложки для волны эквалайзера (как в Dynamic Island на iPhone 16 Pro Max).
+    public static func extract(from image: NSImage) -> RGBColor {
+        let size = 16
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return RGBColor(r: 0.86, g: 0.86, b: 0.88)
+        }
+
+        let rect = CGRect(x: 0, y: 0, width: size, height: size)
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            ctx.draw(cg, in: rect)
+        } else {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        let bins = 12
+        var binWeight = [Double](repeating: 0, count: bins)
+        var binR = [Double](repeating: 0, count: bins)
+        var binG = [Double](repeating: 0, count: bins)
+        var binB = [Double](repeating: 0, count: bins)
+
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let a = Double(pixels[i + 3]) / 255.0
+            guard a > 0.5 else { continue }
+            let r = Double(pixels[i]) / 255.0
+            let g = Double(pixels[i + 1]) / 255.0
+            let b = Double(pixels[i + 2]) / 255.0
+
+            let c = NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, al: CGFloat = 0
+            c.getHue(&h, saturation: &s, brightness: &v, alpha: &al)
+
+            guard v > 0.14, s > 0.16 else { continue }
+            let w = Double(s * s * v)
+            let idx = min(bins - 1, max(0, Int(Double(h) * Double(bins))))
+            binWeight[idx] += w
+            binR[idx] += r * w
+            binG[idx] += g * w
+            binB[idx] += b * w
+        }
+
+        guard let best = binWeight.enumerated().max(by: { $0.element < $1.element }),
+              best.element > 0.01 else {
+            // Монохромная обложка — мягкий серебристо-белый оттенок, как в iOS
+            return RGBColor(r: 0.86, g: 0.86, b: 0.88)
+        }
+
+        let i = best.offset
+        let avgR = binR[i] / best.element
+        let avgG = binG[i] / best.element
+        let avgB = binB[i] / best.element
+
+        let base = NSColor(srgbRed: avgR, green: avgG, blue: avgB, alpha: 1.0)
+        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, al: CGFloat = 0
+        base.getHue(&h, saturation: &s, brightness: &v, alpha: &al)
+
+        // Подтягиваем яркость и насыщенность для контраста на чистом чёрном фоне
+        let tunedS = min(0.86, max(0.55, s))
+        let tunedV = min(0.95, max(0.76, v))
+        let tuned = NSColor(hue: h, saturation: tunedS, brightness: tunedV, alpha: 1.0)
+            .usingColorSpace(.sRGB) ?? base
+        return RGBColor(r: Double(tuned.redComponent), g: Double(tuned.greenComponent), b: Double(tuned.blueComponent))
+    }
+}
 
 public struct NowPlayingTrack: Equatable {
     public var playerID: String
@@ -9,6 +102,27 @@ public struct NowPlayingTrack: Equatable {
     public var playing: Bool
     public var artURL: URL?
     public var artImage: NSImage?
+    public var tint: RGBColor?
+
+    public init(
+        playerID: String,
+        playerName: String,
+        track: String,
+        artist: String,
+        playing: Bool,
+        artURL: URL? = nil,
+        artImage: NSImage? = nil,
+        tint: RGBColor? = nil
+    ) {
+        self.playerID = playerID
+        self.playerName = playerName
+        self.track = track
+        self.artist = artist
+        self.playing = playing
+        self.artURL = artURL
+        self.artImage = artImage
+        self.tint = tint
+    }
 
     public static func == (lhs: NowPlayingTrack, rhs: NowPlayingTrack) -> Bool {
         lhs.playerID == rhs.playerID &&
@@ -16,6 +130,7 @@ public struct NowPlayingTrack: Equatable {
         lhs.artist == rhs.artist &&
         lhs.playing == rhs.playing &&
         lhs.artURL == rhs.artURL &&
+        lhs.tint == rhs.tint &&
         (lhs.artImage != nil) == (rhs.artImage != nil)
     }
 }
@@ -86,6 +201,21 @@ public enum MusicService {
         return NSImage(data: data)
     }
 
+    public static func fetchRemoteArtwork(_ url: URL) -> NSImage? {
+        let sem = DispatchSemaphore(value: 0)
+        var fetched: NSImage?
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 4
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            if let data = data, let img = NSImage(data: data) {
+                fetched = img
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 4.5)
+        return fetched
+    }
+
     public static func parseScriptOutput(_ raw: String, player: PlayerDef) -> NowPlayingTrack? {
         let p = raw.components(separatedBy: "|||")
         guard p.count >= 4, !p[1].isEmpty else { return nil }
@@ -99,11 +229,17 @@ public enum MusicService {
             artist: p[2],
             playing: isPlaying,
             artURL: url,
-            artImage: nil
+            artImage: nil,
+            tint: nil
         )
     }
 
-    public static func queryActive(preferredPlayerID: String?, previousTrackKey: String?, previousArt: NSImage?) -> NowPlayingTrack? {
+    public static func queryActive(
+        preferredPlayerID: String?,
+        previousTrackKey: String?,
+        previousArt: NSImage?,
+        previousTint: RGBColor?
+    ) -> NowPlayingTrack? {
         let running = runningPlayers()
         guard !running.isEmpty else { return nil }
 
@@ -124,12 +260,22 @@ public enum MusicService {
             chosen = results[0]
         }
 
-        if chosen.playerID == "com.apple.Music" {
-            let key = "\(chosen.playerID):\(chosen.track):\(chosen.artist)"
-            if key == previousTrackKey, let prev = previousArt {
-                chosen.artImage = prev
+        let key = "\(chosen.playerID):\(chosen.track):\(chosen.artist):\(chosen.artURL?.absoluteString ?? "")"
+        if key == previousTrackKey, let prev = previousArt {
+            chosen.artImage = prev
+            chosen.tint = previousTint ?? ArtworkColorExtractor.extract(from: prev)
+        } else {
+            let img: NSImage?
+            if chosen.playerID == "com.apple.Music" {
+                img = fetchAppleMusicArtwork()
+            } else if let url = chosen.artURL {
+                img = fetchRemoteArtwork(url)
             } else {
-                chosen.artImage = fetchAppleMusicArtwork()
+                img = nil
+            }
+            chosen.artImage = img
+            if let img = img {
+                chosen.tint = ArtworkColorExtractor.extract(from: img)
             }
         }
         return chosen

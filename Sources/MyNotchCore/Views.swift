@@ -4,20 +4,84 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 public struct NotchShape: Shape {
-    public var r: CGFloat
-    public var animatableData: CGFloat { get { r } set { r = newValue } }
-    public init(r: CGFloat) { self.r = r }
+    public var topRadius: CGFloat
+    public var bottomRadius: CGFloat
+
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topRadius, bottomRadius) }
+        set {
+            topRadius = newValue.first
+            bottomRadius = newValue.second
+        }
+    }
+
+    public init(topRadius: CGFloat = 0, bottomRadius: CGFloat) {
+        self.topRadius = topRadius
+        self.bottomRadius = bottomRadius
+    }
+
+    public init(r: CGFloat) {
+        self.topRadius = 0
+        self.bottomRadius = r
+    }
 
     public func path(in rect: CGRect) -> Path {
+        let tr = max(0, min(topRadius, rect.width / 6, rect.height / 3))
+        let br = max(0, min(bottomRadius, (rect.width - 2 * tr) / 2, rect.height - tr))
         var p = Path()
         p.move(to: .zero)
-        p.addLine(to: CGPoint(x: rect.maxX, y: 0))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
-        p.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: r, y: rect.maxY))
-        p.addQuadCurve(to: CGPoint(x: 0, y: rect.maxY - r), control: CGPoint(x: 0, y: rect.maxY))
+        if tr > 0 {
+            p.addQuadCurve(to: CGPoint(x: tr, y: tr), control: CGPoint(x: tr, y: 0))
+        }
+        p.addLine(to: CGPoint(x: tr, y: rect.maxY - br))
+        p.addQuadCurve(to: CGPoint(x: tr + br, y: rect.maxY), control: CGPoint(x: tr, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - tr - br, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - tr, y: rect.maxY - br), control: CGPoint(x: rect.maxX - tr, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - tr, y: tr))
+        if tr > 0 {
+            p.addQuadCurve(to: CGPoint(x: rect.maxX, y: 0), control: CGPoint(x: rect.maxX - tr, y: 0))
+        } else {
+            p.addLine(to: CGPoint(x: rect.maxX, y: 0))
+        }
         p.closeSubpath()
         return p
+    }
+}
+
+/// 6-полосная симметричная звуковая волна в стиле Dynamic Island iPhone 16 Pro Max.
+public struct IOSWaveformView: View {
+    public let active: Bool
+    public var color: Color
+    public var maxHeight: CGFloat = 17
+
+    private static let envelope: [Double] = [0.50, 0.74, 0.62, 0.90, 1.00, 0.68]
+    private static let idleHeights: [CGFloat] = [4.0, 6.0, 5.0, 7.0, 6.0, 4.0]
+
+    public init(active: Bool, color: Color, maxHeight: CGFloat = 17) {
+        self.active = active
+        self.color = color
+        self.maxHeight = maxHeight
+    }
+
+    public var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2.3) {
+                ForEach(0..<6, id: \.self) { i in
+                    let h: CGFloat = {
+                        guard active else { return Self.idleHeights[i] }
+                        let w1 = 0.5 + 0.5 * sin(t * (3.8 + Double(i) * 0.85) + Double(i) * 1.35)
+                        let w2 = 0.55 + 0.45 * sin(t * (2.1 + Double(5 - i) * 0.4) + Double(i) * 0.9)
+                        let amp = max(0.18, Self.envelope[i] * (0.25 + 0.75 * w1 * w2))
+                        return max(3.5, maxHeight * CGFloat(amp))
+                    }()
+                    Capsule()
+                        .fill(color.opacity(active ? (i % 2 == 0 ? 0.88 : 1.0) : 0.55))
+                        .frame(width: 2.5, height: h)
+                }
+            }
+            .frame(height: maxHeight, alignment: .center)
+        }
     }
 }
 
@@ -32,17 +96,17 @@ public struct EqualizerView: View {
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 3) {
+            HStack(alignment: .center, spacing: 3) {
                 ForEach(0..<9, id: \.self) { i in
                     let v = active
-                        ? (0.5 + 0.5 * sin(t * (3.0 + Double(i) * 0.9) + Double(i) * 1.7)) * (0.55 + 0.45 * sin(t * 1.3 + Double(i)))
-                        : 0.08
-                    RoundedRectangle(cornerRadius: 1.5)
+                        ? (0.5 + 0.5 * sin(t * (3.2 + Double(i) * 0.85) + Double(i) * 1.6)) * (0.55 + 0.45 * sin(t * 1.4 + Double(i)))
+                        : 0.16
+                    Capsule()
                         .fill(accent)
-                        .frame(width: 4, height: max(3, 20 * CGFloat(abs(v))))
+                        .frame(width: 3.2, height: max(3.5, 20 * CGFloat(abs(v))))
                 }
             }
-            .frame(height: 22, alignment: .bottom)
+            .frame(height: 22, alignment: .center)
         }
     }
 }
@@ -160,6 +224,14 @@ public struct ChipsRow: View {
 
 public struct ArtworkThumb: View {
     let track: NowPlayingTrack
+    var size: CGFloat = 50
+    var cornerRadius: CGFloat = 8
+
+    public init(track: NowPlayingTrack, size: CGFloat = 50, cornerRadius: CGFloat = 8) {
+        self.track = track
+        self.size = size
+        self.cornerRadius = cornerRadius
+    }
 
     public var body: some View {
         Group {
@@ -171,14 +243,20 @@ public struct ArtworkThumb: View {
                 placeholder
             }
         }
-        .frame(width: 50, height: 50)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 0.6)
+        )
     }
 
     private var placeholder: some View {
         ZStack {
-            Color.white.opacity(0.12)
-            Image(systemName: "music.note").font(.system(size: 20)).foregroundColor(.white.opacity(0.7))
+            Color.white.opacity(0.14)
+            Image(systemName: "music.note")
+                .font(.system(size: max(10, size * 0.42)))
+                .foregroundColor(.white.opacity(0.75))
         }
     }
 }
@@ -197,15 +275,48 @@ public struct IslandView: View {
     var notchH: CGFloat { m.notchH }
 
     public var body: some View {
-        let W = m.expanded ? CGFloat(m.width) : notchW
-        let H = m.expanded ? CGFloat(m.height) : notchH
-        let shape = NotchShape(r: m.expanded ? 24 : 10)
+        let wings = !m.expanded && m.wingsVisible
+        let W: CGFloat = m.expanded ? CGFloat(m.width) : m.collapsedWidth
+        let H: CGFloat = m.expanded ? CGFloat(m.height) : notchH
+        let topR: CGFloat = m.expanded ? 8 : (wings ? Model.topFillet : 0)
+        let botR: CGFloat = m.expanded ? 24 : (wings ? min(14, notchH * 0.44) : 10)
+        let shape = NotchShape(topRadius: topR, bottomRadius: botR)
 
         ZStack(alignment: .top) {
             shape
                 .fill(m.expanded ? m.theme.fillColor : .black)
                 .overlay(shape.stroke(m.expanded ? m.theme.borderColor : .clear, lineWidth: 1))
                 .frame(width: W, height: H)
+
+            // Свёрнутый режим с музыкой по бокам выреза — как Dynamic Island на iPhone 16 Pro Max
+            if wings, let np = m.nowPlaying {
+                let thumbSize = min(max(notchH - 10, 18), 23)
+                HStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.leading, 10)
+                    .frame(width: Model.wingWidth, height: notchH)
+
+                    // Центральная область под физическим вырезом камеры MacBook
+                    Color.clear.frame(width: notchW, height: notchH)
+
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        IOSWaveformView(
+                            active: np.playing,
+                            color: m.waveformColor,
+                            maxHeight: min(notchH - 13, 17)
+                        )
+                    }
+                    .padding(.trailing, 11)
+                    .frame(width: Model.wingWidth, height: notchH)
+                }
+                .padding(.horizontal, Model.topFillet)
+                .frame(width: W, height: notchH)
+                .transition(.opacity)
+            }
 
             if m.expanded {
                 VStack(spacing: 8) {
@@ -239,21 +350,21 @@ public struct IslandView: View {
                         .help(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))")
                     }
                     .frame(height: notchH)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, 26)
 
                     if let np = m.nowPlaying {
                         HStack(spacing: 12) {
-                            ArtworkThumb(track: np)
+                            ArtworkThumb(track: np, size: 50, cornerRadius: 9)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(np.track).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                                 HStack(spacing: 5) {
                                     Text(np.artist).font(.system(size: 11)).foregroundColor(.gray).lineLimit(1)
                                     Text(np.playerName)
                                         .font(.system(size: 9, weight: .medium))
-                                        .foregroundColor(m.accentColor)
+                                        .foregroundColor(m.waveformColor)
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
-                                        .background(Capsule().fill(m.accentColor.opacity(0.16)))
+                                        .background(Capsule().fill(m.waveformColor.opacity(0.18)))
                                 }
                             }
                             .foregroundColor(.white)
@@ -267,7 +378,7 @@ public struct IslandView: View {
                             .foregroundColor(.white)
                             .font(.system(size: 15))
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 26)
                     }
 
                     ChipsRow(m: m)
@@ -282,7 +393,7 @@ public struct IslandView: View {
                         }
                         Spacer()
                         if m.showEQ && m.nowPlaying != nil {
-                            EqualizerView(active: m.nowPlaying?.playing == true, accent: m.accentColor)
+                            EqualizerView(active: m.nowPlaying?.playing == true, accent: m.waveformColor)
                         }
                         Spacer()
                         if m.showClock {
@@ -291,7 +402,7 @@ public struct IslandView: View {
                                 .foregroundColor(.white)
                         }
                     }
-                    .padding(.horizontal, 26)
+                    .padding(.horizontal, 28)
                     .padding(.bottom, 10)
                 }
                 .frame(width: W, height: H, alignment: .top)
@@ -329,10 +440,12 @@ public struct IslandView: View {
         .frame(width: W, height: H, alignment: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
-        .animation(m.resizing ? nil : .spring(response: 0.35, dampingFraction: 0.75), value: m.expanded)
-        .onHover { m.hover = $0 }
+        .animation(m.resizing ? nil : .spring(response: 0.36, dampingFraction: 0.78), value: m.expanded)
+        .animation(.spring(response: 0.36, dampingFraction: 0.78), value: m.wingsVisible)
+        .onHover { m.setHoverDebounced($0) }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
+            Toggle("Музыка по бокам выреза (стиль iPhone)", isOn: $m.showWings)
             Button(PomodoroService.shared.running ? "Пауза Помодоро" : "Старт Помодоро") { PomodoroService.shared.toggle() }
             Button("Настройки…") { onOpenSettings() }
             Divider()
@@ -394,13 +507,15 @@ public struct SettingsView: View {
                         Text("Расход в месяц: \(Int(m.spent.rounded())) из \(Int(m.budget.rounded())) \(m.budgetSymbol)" + (m.overBudget ? " — ПРЕВЫШЕН!" : ""))
                             .foregroundColor(m.overBudget ? .orange : .primary)
                     }
-                    Text("Остров: \(Int(m.width))×\(Int(m.height)), тема «\(m.theme.title)», хоткей \(m.hotKeyPreset.title)")
+                    Text("Остров: \(Int(m.width))×\(Int(m.height)), ушки iPhone: \(m.showWings ? "вкл" : "выкл"), хоткей \(m.hotKeyPreset.title)")
                     Text("Плеер: \(m.nowPlaying.map { "\($0.playerName) — \($0.track)" } ?? "нет активного трека (Spotify / Apple Music / VOX)")")
                     Text("Автозапуск: \(SMAppService.mainApp.status == .enabled ? "вкл" : "выкл")")
                 }
 
-                Card("Остров, тема и монитор") {
-                    Toggle("Закрепить (всегда раскрыт)", isOn: $m.pinned)
+                Card("Остров, стиль iPhone и монитор") {
+                    Toggle("Музыка по бокам выреза в свёрнутом виде (как на iPhone 16 Pro Max)", isOn: $m.showWings)
+                    Toggle("Окрашивать звуковую волну в цвет обложки трека", isOn: $m.autoTintWaveform)
+                    Toggle("Закрепить в раскрытом виде", isOn: $m.pinned)
                     Toggle("Запускать при входе в систему", isOn: Binding(
                         get: { SMAppService.mainApp.status == .enabled },
                         set: { on in
@@ -630,7 +745,7 @@ public struct SettingsView: View {
             }
             .padding(20)
         }
-        .frame(width: 600, height: 680)
+        .frame(width: 600, height: 700)
     }
 
     private func exportBackup() {

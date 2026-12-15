@@ -7,7 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     let model = Model()
     var screen: NSScreen!
-    var small = NSSize.zero
+
+    var collapsedSize: NSSize {
+        NSSize(width: model.collapsedWidth + 6, height: model.notchH)
+    }
 
     func rectFor(_ size: NSSize) -> NSRect {
         let f = screen.frame
@@ -17,11 +20,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applyFrame() {
         guard panel != nil else { return }
         if model.expanded {
-            panel.setFrame(rectFor(NSSize(width: model.width, height: model.height)), display: true)
+            panel.setFrame(rectFor(NSSize(width: model.width + 16, height: model.height)), display: true)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                if !self.model.expanded {
-                    self.panel.setFrame(self.rectFor(self.small), display: true)
+            let target = collapsedSize
+            // Если панель сейчас меньше нужного размера (например, только что появились боковые ушки музыки), расширяем сразу.
+            if panel.frame.width < target.width {
+                panel.setFrame(rectFor(target), display: true)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    if !self.model.expanded {
+                        self.panel.setFrame(self.rectFor(self.collapsedSize), display: true)
+                    }
                 }
             }
         }
@@ -30,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 600, height: 680),
+                contentRect: .init(x: 0, y: 0, width: 600, height: 700),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -62,7 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.notchH = notchH
         model.notchW = notchW
-        small = NSSize(width: notchW + 4, height: notchH)
     }
 
     func registerHotKey() {
@@ -75,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         pickScreen()
         panel = NSPanel(
-            contentRect: rectFor(small),
+            contentRect: rectFor(collapsedSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -93,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onScreenChange = { [weak self] in
             guard let self = self else { return }
             self.pickScreen()
-            let target = self.model.expanded ? NSSize(width: self.model.width, height: self.model.height) : self.small
+            let target = self.model.expanded ? NSSize(width: self.model.width + 16, height: self.model.height) : self.collapsedSize
             self.panel.setFrame(self.rectFor(target), display: true)
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }

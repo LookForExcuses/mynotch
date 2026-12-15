@@ -4,6 +4,9 @@ import AppKit
 import IOKit.ps
 
 public final class Model: ObservableObject {
+    public static let wingWidth: CGFloat = 52
+    public static let topFillet: CGFloat = 6
+
     public let ud: UserDefaults
     public let subsURL: URL
     public let logURL: URL
@@ -16,6 +19,8 @@ public final class Model: ObservableObject {
     @Published public var resizing = false
 
     // Виджеты и оформление
+    @Published public var showWings: Bool { didSet { ud.set(showWings, forKey: "showWings"); onChange?() } }
+    @Published public var autoTintWaveform: Bool { didSet { ud.set(autoTintWaveform, forKey: "autoTintWaveform") } }
     @Published public var showEQ: Bool { didSet { ud.set(showEQ, forKey: "showEQ") } }
     @Published public var showBattery: Bool { didSet { ud.set(showBattery, forKey: "showBattery") } }
     @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
@@ -59,7 +64,13 @@ public final class Model: ObservableObject {
     @Published public var notchH: CGFloat = 32
     @Published public var battery = "—"
     @Published public var time = ""
-    @Published public var nowPlaying: NowPlayingTrack?
+    @Published public var nowPlaying: NowPlayingTrack? {
+        didSet {
+            if (oldValue != nil) != (nowPlaying != nil) {
+                onChange?()
+            }
+        }
+    }
     @Published public var playerRunning = false
     @Published public var log: [String] = []
     @Published public var subs: [Sub] = [] { didSet { if !loading { saveSubs() } } }
@@ -76,6 +87,8 @@ public final class Model: ObservableObject {
     private var timersActive = false
     private var lastArtTrackKey: String?
     private var lastArtImage: NSImage?
+    private var lastArtTint: RGBColor?
+    private var hoverWorkItem: DispatchWorkItem?
 
     public static let defaultSubsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/subscriptions.json")
     public static let defaultLogURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/changelog.jsonl")
@@ -93,6 +106,8 @@ public final class Model: ObservableObject {
         self.pinned = defaults.bool(forKey: "pinned")
         self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 460))
         self.height = min(440, max(160, defaults.object(forKey: "height") as? Double ?? 215))
+        self.showWings = defaults.object(forKey: "showWings") as? Bool ?? true
+        self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
         self.showBattery = defaults.object(forKey: "showBattery") as? Bool ?? true
         self.showClock = defaults.object(forKey: "showClock") as? Bool ?? true
@@ -127,6 +142,14 @@ public final class Model: ObservableObject {
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
 
+    /// Показывать ли компактные боковые «ушки» у выреза (как на iPhone 16 Pro Max).
+    public var wingsVisible: Bool { showWings && nowPlaying != nil }
+
+    /// Ширина острова в свёрнутом состоянии (с учётом боковых ушек музыки).
+    public var collapsedWidth: CGFloat {
+        wingsVisible ? (notchW + 2 * Model.wingWidth + 2 * Model.topFillet) : notchW
+    }
+
     public var accentColor: Color {
         switch accent {
         case "blue": return .blue
@@ -137,6 +160,13 @@ public final class Model: ObservableObject {
         case "white": return .white
         default: return .green
         }
+    }
+
+    public var waveformColor: Color {
+        if autoTintWaveform, let tint = nowPlaying?.tint {
+            return tint.color
+        }
+        return accentColor
     }
 
     public var spent: Double {
@@ -150,6 +180,17 @@ public final class Model: ObservableObject {
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: s.nextCharge()).day ?? 0
         let when = days <= 0 ? "сегодня" : days == 1 ? "завтра" : "через \(days) дн."
         return "\(s.name) · \(Int(s.price))\(s.symbol) · \(when)"
+    }
+
+    public func setHoverDebounced(_ inside: Bool) {
+        hoverWorkItem?.cancel()
+        if inside {
+            let item = DispatchWorkItem { [weak self] in self?.hover = true }
+            hoverWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: item)
+        } else {
+            hover = false
+        }
     }
 
     public func refresh() { expanded = hover || pinned || resizing }
@@ -203,7 +244,6 @@ public final class Model: ObservableObject {
         guard notifyEnabled else { return }
         let hour = calendar.component(.hour, from: now)
         if QuietHours.isQuiet(hour: hour, enabled: quietEnabled, from: quietFrom, to: quietTo) {
-            // В тихий час не отправляем и не ставим флаг, чтобы доставить после окончания тихого режима.
             return
         }
         let today = calendar.startOfDay(for: now)
@@ -233,6 +273,8 @@ public final class Model: ObservableObject {
                 "width": width,
                 "height": height,
                 "pinned": pinned,
+                "showWings": showWings,
+                "autoTintWaveform": autoTintWaveform,
                 "showEQ": showEQ,
                 "showBattery": showBattery,
                 "showClock": showClock,
@@ -265,6 +307,8 @@ public final class Model: ObservableObject {
             if let v = st["width"] as? Double { width = min(800, max(380, v)) }
             if let v = st["height"] as? Double { height = min(440, max(160, v)) }
             if let v = st["pinned"] as? Bool { pinned = v }
+            if let v = st["showWings"] as? Bool { showWings = v }
+            if let v = st["autoTintWaveform"] as? Bool { autoTintWaveform = v }
             if let v = st["showEQ"] as? Bool { showEQ = v }
             if let v = st["showBattery"] as? Bool { showBattery = v }
             if let v = st["showClock"] as? Bool { showClock = v }
@@ -316,18 +360,25 @@ public final class Model: ObservableObject {
         let running = MusicService.runningPlayers()
         playerRunning = !running.isEmpty
         guard playerRunning else { nowPlaying = nil; return }
-        guard expanded || nowPlaying == nil || (nowPlaying?.playing == true) else { return }
+        guard expanded || nowPlaying == nil || (nowPlaying?.playing == true) || (tick % 2 == 0) else { return }
         let prefID = nowPlaying?.playerID
         let prevKey = lastArtTrackKey
         let prevImg = lastArtImage
+        let prevTint = lastArtTint
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let res = MusicService.queryActive(preferredPlayerID: prefID, previousTrackKey: prevKey, previousArt: prevImg)
+            let res = MusicService.queryActive(
+                preferredPlayerID: prefID,
+                previousTrackKey: prevKey,
+                previousArt: prevImg,
+                previousTint: prevTint
+            )
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.nowPlaying = res
                 if let r = res {
-                    self.lastArtTrackKey = "\(r.playerID):\(r.track):\(r.artist)"
+                    self.lastArtTrackKey = "\(r.playerID):\(r.track):\(r.artist):\(r.artURL?.absoluteString ?? "")"
                     self.lastArtImage = r.artImage
+                    self.lastArtTint = r.tint
                 }
             }
         }
