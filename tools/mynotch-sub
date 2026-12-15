@@ -8,13 +8,21 @@
   mynotch-sub add NAME PRICE --next YYYY-MM-DD [--currency USD] [--cycle month|year|week] [--note TEXT]
   mynotch-sub update NAME [--price P] [--next D] [--currency C] [--cycle X] [--note T]
   mynotch-sub remove NAME
+--by NAME (или MYNOTCH_AGENT) — имя агента, видно пользователю в настройках.
 add с существующим именем (без учёта регистра) обновляет запись, дубли не создаются.
 """
 import argparse, json, os, sys, tempfile
-from datetime import datetime
+from datetime import datetime, timezone
 
 PATH = os.environ.get("MYNOTCH_SUBS_FILE", os.path.expanduser("~/.mynotch/subscriptions.json"))
 CYCLES = ("week", "month", "year")
+LOG = os.path.join(os.path.dirname(PATH), "changelog.jsonl")
+
+def log(action, name, by):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+                            "by": by, "action": action, "name": name}, ensure_ascii=False) + "\n")
 
 def load():
     if not os.path.exists(PATH):
@@ -56,7 +64,8 @@ def main():
         else:
             p.add_argument("--price", type=float); p.add_argument("--next")
         p.add_argument("--currency"); p.add_argument("--cycle", choices=CYCLES); p.add_argument("--note")
-    r = sub.add_parser("remove"); r.add_argument("name")
+        p.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"), help="кто вносит запись (имя агента)")
+    r = sub.add_parser("remove"); r.add_argument("name"); r.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
     a = ap.parse_args()
     items = load()
 
@@ -70,18 +79,18 @@ def main():
     if a.cmd == "remove":
         n = len(items); items = [i for i in items if i["name"].lower() != a.name.lower()]
         if len(items) == n: sys.exit(f"error: no subscription named {a.name!r}")
-        save(items); print(f"removed {a.name}"); return
+        save(items); log("remove", a.name, a.by); print(f"removed {a.name}"); return
 
     it = find(items, a.name)
     if a.cmd == "update" and not it: sys.exit(f"error: no subscription named {a.name!r}")
     if a.cmd == "add" and not it:
-        it = {"name": a.name, "price": a.price, "currency": "USD", "cycle": "month", "next": date_arg(a.next), "note": ""}
+        it = {"name": a.name, "price": a.price, "currency": "USD", "cycle": "month", "next": date_arg(a.next), "note": "", "source": a.by}
         items.append(it)
     if a.price is not None: it["price"] = a.price
     if a.next: it["next"] = date_arg(a.next)
     if a.currency: it["currency"] = a.currency.upper()
     if a.cycle: it["cycle"] = a.cycle
     if a.note is not None: it["note"] = a.note
-    save(items); print(f'saved {it["name"]}')
+    save(items); log(a.cmd, it["name"], a.by); print(f'saved {it["name"]}')
 
 main()

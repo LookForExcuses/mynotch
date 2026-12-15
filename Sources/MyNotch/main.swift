@@ -17,9 +17,11 @@ struct Sub: Codable, Identifiable {
     var next: Date
     var cycle: String   // week / month / year
     var note: String = ""
+    var source: String = "вручную"
 
-    enum CodingKeys: String, CodingKey { case name, price, currency, next, cycle, note }
-    init(name: String, price: Double, currency: String, next: Date, cycle: String, note: String = "") {
+    enum CodingKeys: String, CodingKey { case name, price, currency, next, cycle, note, source }
+    init(name: String, price: Double, currency: String, next: Date, cycle: String, note: String = "", source: String = "вручную") {
+        self.source = source
         self.name = name; self.price = price; self.currency = currency; self.next = next; self.cycle = cycle; self.note = note
     }
     init(from d: Decoder) throws {
@@ -29,6 +31,7 @@ struct Sub: Codable, Identifiable {
         currency = (try c.decodeIfPresent(String.self, forKey: .currency) ?? "USD").uppercased()
         cycle = try c.decodeIfPresent(String.self, forKey: .cycle) ?? "month"
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? "вручную"
         let ds = try c.decode(String.self, forKey: .next)
         guard let dt = dayFmt.date(from: ds) else {
             throw DecodingError.dataCorruptedError(forKey: .next, in: c, debugDescription: "expected YYYY-MM-DD")
@@ -39,7 +42,7 @@ struct Sub: Codable, Identifiable {
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name); try c.encode(price, forKey: .price)
         try c.encode(currency, forKey: .currency); try c.encode(dayFmt.string(from: next), forKey: .next)
-        try c.encode(cycle, forKey: .cycle); try c.encode(note, forKey: .note)
+        try c.encode(cycle, forKey: .cycle); try c.encode(note, forKey: .note); try c.encode(source, forKey: .source)
     }
     var nextCharge: Date {
         let cal = Calendar.current
@@ -63,6 +66,18 @@ final class Model: ObservableObject {
     @Published var showEQ: Bool = ud.object(forKey: "showEQ") as? Bool ?? true {
         didSet { ud.set(showEQ, forKey: "showEQ") } }
     @Published var resizing = false
+    @Published var showBattery: Bool = ud.object(forKey: "showBattery") as? Bool ?? true { didSet { ud.set(showBattery, forKey: "showBattery") } }
+    @Published var showClock: Bool = ud.object(forKey: "showClock") as? Bool ?? true { didSet { ud.set(showClock, forKey: "showClock") } }
+    @Published var log: [String] = []
+    static let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/changelog.jsonl")
+    func loadLog() {
+        guard let t = try? String(contentsOf: Model.logURL, encoding: .utf8) else { log = []; return }
+        log = t.split(separator: "\n").suffix(30).reversed().compactMap { line in
+            guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+            let at = (o["at"] as? String ?? "").prefix(16).replacingOccurrences(of: "T", with: " ")
+            return "\(at)  \(o["by"] as? String ?? "?"): \(o["action"] as? String ?? "") \(o["name"] as? String ?? "")"
+        }
+    }
     // Источник правды — файл ~/.mynotch/subscriptions.json (его могут править агенты через tools/mynotch-sub)
     static let subsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/subscriptions.json")
     var loading = false
@@ -82,6 +97,7 @@ final class Model: ObservableObject {
               let v = try? JSONDecoder().decode([Sub].self, from: data) else { return }
         subsMTime = mt
         loading = true; subs = v; loading = false
+        loadLog()
     }
     func saveSubs() {
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -217,6 +233,9 @@ struct IslandView: View {
                                 .frame(maxWidth: 140, alignment: .leading)
                         }
                         Spacer()
+                        Button { (NSApp.delegate as? AppDelegate)?.showSettings() } label: {
+                            Image(systemName: "gearshape.fill").foregroundColor(.gray)
+                        }.buttonStyle(.plain).help("Настройки")
                         Button { m.pinned.toggle() } label: {
                             Image(systemName: m.pinned ? "pin.fill" : "pin")
                                 .foregroundColor(m.pinned ? .green : .gray)
@@ -241,11 +260,11 @@ struct IslandView: View {
                     }
                     Spacer(minLength: 0)
                     HStack {
-                        Label(m.battery, systemImage: "battery.100").foregroundColor(.white)
+                        if m.showBattery { Label(m.battery, systemImage: "battery.100").foregroundColor(.white) }
                         Spacer()
                         if m.showEQ && m.spotifyRunning && !m.track.isEmpty { EqualizerView(active: m.playing) }
                         Spacer()
-                        Text(m.time).font(.system(.title3, design: .monospaced)).foregroundColor(.white)
+                        if m.showClock { Text(m.time).font(.system(.title3, design: .monospaced)).foregroundColor(.white) }
                     }.padding(.horizontal, 28).padding(.bottom, 12)
                 }
                 .frame(width: W, height: H, alignment: .top)
@@ -294,56 +313,100 @@ final class Draft: ObservableObject {
     @Published var cycle = "month"
 }
 
+struct Card<Content: View>: View {
+    let title: String
+    let content: Content
+    init(_ title: String, @ViewBuilder _ content: () -> Content) { self.title = title; self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            content
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.06)))
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var m: Model
     @StateObject var d = Draft()
+    var agentSubs: Int { m.subs.filter { $0.source != "вручную" }.count }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle("Закрепить остров (всегда раскрыт)", isOn: $m.pinned)
-            Toggle("Запускать при входе в систему", isOn: Binding(
-                get: { SMAppService.mainApp.status == .enabled },
-                set: { on in
-                    if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
-                    m.objectWillChange.send()
-                }))
-            Toggle("Показывать эквалайзер", isOn: $m.showEQ)
-            HStack { Text("Ширина"); Slider(value: $m.width, in: 380...800); Text("\(Int(m.width))").frame(width: 40) }
-            HStack { Text("Высота"); Slider(value: $m.height, in: 160...420); Text("\(Int(m.height))").frame(width: 40) }
-            Button("Сбросить размер") { m.width = 440; m.height = 190 }
-            Divider()
-            Text("Подписки (файл ~/.mynotch/subscriptions.json, агенты добавляют через tools/mynotch-sub)").font(.headline)
-            if m.subs.isEmpty { Text("Пока пусто").foregroundColor(.secondary) }
-            ForEach(m.subs.sorted { $0.nextCharge < $1.nextCharge }) { sub in
+        ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+            Card("Состояние") {
+                Text("Подписок: \(m.subs.count) (от агентов: \(agentSubs), вручную: \(m.subs.count - agentSubs))")
+                Text("Остров: \(Int(m.width))×\(Int(m.height)), \(m.pinned ? "закреплён" : "раскрывается при наведении")")
+                Text("Эквалайзер: \(m.showEQ ? "вкл" : "выкл") · Батарея: \(m.showBattery ? "вкл" : "выкл") · Часы: \(m.showClock ? "вкл" : "выкл")")
+                Text("Автозапуск: \(SMAppService.mainApp.status == .enabled ? "вкл" : "выкл")")
+            }.foregroundColor(.primary)
+
+            Card("Остров") {
+                Toggle("Закрепить (всегда раскрыт)", isOn: $m.pinned)
+                Toggle("Запускать при входе в систему", isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled },
+                    set: { on in
+                        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                        m.objectWillChange.send()
+                    }))
+                Toggle("Эквалайзер", isOn: $m.showEQ)
+                Toggle("Заряд батареи", isOn: $m.showBattery)
+                Toggle("Часы", isOn: $m.showClock)
+                HStack { Text("Ширина"); Slider(value: $m.width, in: 380...800); Text("\(Int(m.width))").frame(width: 40) }
+                HStack { Text("Высота"); Slider(value: $m.height, in: 160...420); Text("\(Int(m.height))").frame(width: 40) }
+                Button("Сбросить размер") { m.width = 440; m.height = 190 }
+            }
+
+            Card("Подписки") {
+                if m.subs.isEmpty { Text("Пока пусто").foregroundColor(.secondary) }
+                ForEach(m.subs.sorted { $0.nextCharge < $1.nextCharge }) { sub in
+                    HStack {
+                        Text(sub.name).frame(width: 110, alignment: .leading).help(sub.note)
+                        Text("\(sub.price, specifier: "%.0f") \(sub.symbol)")
+                        Text(sub.cycle == "week" ? "нед" : sub.cycle == "year" ? "год" : "мес").foregroundColor(.secondary)
+                        Text(sub.source).font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(sub.source == "вручную" ? Color.gray.opacity(0.25) : Color.green.opacity(0.3)))
+                        Spacer()
+                        Text(sub.nextCharge, style: .date).foregroundColor(.secondary)
+                        Button { m.subs.removeAll { $0.id == sub.id } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                    }
+                }
+                if !m.subs.isEmpty {
+                    let totals = Dictionary(grouping: m.subs, by: { $0.currency }).map { k, v in
+                        "\(Int(v.reduce(0) { $0 + $1.perMonth })) \(v[0].symbol)" }
+                    Text("В месяц: " + totals.joined(separator: " + ")).font(.footnote).foregroundColor(.secondary)
+                }
+                Divider()
                 HStack {
-                    Text(sub.name).frame(width: 120, alignment: .leading).help(sub.note)
-                    Text("\(sub.price, specifier: "%.0f") \(sub.symbol)")
-                    Text(sub.cycle == "week" ? "нед" : sub.cycle == "year" ? "год" : "мес").foregroundColor(.secondary)
-                    Spacer()
-                    Text(sub.nextCharge, style: .date).foregroundColor(.secondary)
-                    Button { m.subs.removeAll { $0.id == sub.id } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                    TextField("Название", text: $d.name).frame(width: 110)
+                    TextField("Цена", text: $d.price).frame(width: 60)
+                    Picker("", selection: $d.currency) { Text("₽").tag("RUB"); Text("$").tag("USD"); Text("€").tag("EUR") }.frame(width: 60)
+                    Picker("", selection: $d.cycle) { Text("мес").tag("month"); Text("год").tag("year"); Text("нед").tag("week") }.frame(width: 70)
+                }
+                HStack {
+                    DatePicker("Следующий платёж", selection: $d.date, displayedComponents: .date)
+                    Button("Добавить") {
+                        guard !d.name.isEmpty, let p = Double(d.price.replacingOccurrences(of: ",", with: ".")) else { return }
+                        m.subs.append(Sub(name: d.name, price: p, currency: d.currency, next: d.date, cycle: d.cycle))
+                        d.name = ""; d.price = ""
+                    }
                 }
             }
-            if !m.subs.isEmpty {
-                let totals = Dictionary(grouping: m.subs, by: { $0.currency }).map { k, v in
-                    "\(Int(v.reduce(0) { $0 + $1.perMonth })) \(v[0].symbol)" }
-                Text("В месяц: " + totals.joined(separator: " + ")).font(.footnote).foregroundColor(.secondary)
-            }
-            HStack {
-                TextField("Название", text: $d.name).frame(width: 110)
-                TextField("Цена", text: $d.price).frame(width: 60)
-                Picker("", selection: $d.currency) { Text("₽").tag("RUB"); Text("$").tag("USD"); Text("€").tag("EUR") }.frame(width: 60)
-                Picker("", selection: $d.cycle) { Text("мес").tag("month"); Text("год").tag("year"); Text("нед").tag("week") }.frame(width: 70)
-            }
-            HStack {
-                DatePicker("Следующий платёж", selection: $d.date, displayedComponents: .date)
-                Button("Добавить") {
-                    guard !d.name.isEmpty, let p = Double(d.price.replacingOccurrences(of: ",", with: ".")) else { return }
-                    m.subs.append(Sub(name: d.name, price: p, currency: d.currency, next: d.date, cycle: d.cycle))
-                    d.name = ""; d.price = ""
+
+            Card("Активность агентов") {
+                if m.log.isEmpty { Text("Агенты ещё ничего не меняли").foregroundColor(.secondary) }
+                ForEach(Array(m.log.prefix(10).enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                }
+                HStack {
+                    Button("Показать файлы в Finder") { NSWorkspace.shared.activateFileViewerSelecting([Model.subsURL]) }
+                    Button("Инструкция для агентов") { NSWorkspace.shared.open(URL(string: "https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md")!) }
                 }
             }
         }
-        .padding(20).frame(width: 520)
+        .padding(20)
+        }
+        .frame(width: 560, height: 640)
     }
 }
 
@@ -369,9 +432,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func showSettings() {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 520, height: 560),
+            let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 640),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Настройки MyNotch"
+            model.loadLog()
             w.contentView = NSHostingView(rootView: SettingsView(m: model))
             w.isReleasedWhenClosed = false
             w.center()

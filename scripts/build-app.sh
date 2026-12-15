@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 VERSION="${1:-0.1.0}"
 swift build -c release
 APP="dist/MyNotch.app"
-rm -rf dist && mkdir -p "$APP/Contents/MacOS"
+rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp assets/AppIcon.icns "$APP/Contents/Resources/"
 cp .build/release/MyNotch "$APP/Contents/MacOS/"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -13,6 +14,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>MyNotch</string>
 <key>CFBundleIdentifier</key><string>io.github.lookforexcuses.mynotch</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleExecutable</key><string>MyNotch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${VERSION}</string>
