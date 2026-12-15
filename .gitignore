@@ -3,3 +3,5 @@
 .DS_Store
 subscriptions.json
 dist/
+__pycache__/
+*.pyc
