@@ -1,0 +1,343 @@
+import Foundation
+import SwiftUI
+import AppKit
+import IOKit.ps
+
+public final class Model: ObservableObject {
+    public let ud: UserDefaults
+    public let subsURL: URL
+    public let logURL: URL
+
+    @Published public var expanded = false { didSet { if oldValue != expanded { onChange?() } } }
+    @Published public var hover = false { didSet { refresh() } }
+    @Published public var pinned: Bool { didSet { ud.set(pinned, forKey: "pinned"); refresh() } }
+    @Published public var width: Double { didSet { ud.set(width, forKey: "width"); onChange?() } }
+    @Published public var height: Double { didSet { ud.set(height, forKey: "height"); onChange?() } }
+    @Published public var resizing = false
+
+    // Виджеты и оформление
+    @Published public var showEQ: Bool { didSet { ud.set(showEQ, forKey: "showEQ") } }
+    @Published public var showBattery: Bool { didSet { ud.set(showBattery, forKey: "showBattery") } }
+    @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
+    @Published public var showPomodoro: Bool { didSet { ud.set(showPomodoro, forKey: "showPomodoro") } }
+    @Published public var showDownloads: Bool { didSet { ud.set(showDownloads, forKey: "showDownloads") } }
+    @Published public var themeRaw: String { didSet { ud.set(themeRaw, forKey: "theme") } }
+    @Published public var accent: String { didSet { ud.set(accent, forKey: "accent") } }
+    @Published public var monitor: Int { didSet { ud.set(monitor, forKey: "monitor"); onScreenChange?() } }
+    @Published public var hotKeyRaw: String { didSet { ud.set(hotKeyRaw, forKey: "hotKey"); onHotKeyChange?() } }
+
+    // Бюджет и уведомления
+    @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
+    @Published public var budgetCurrency: String { didSet { ud.set(budgetCurrency, forKey: "budgetCur") } }
+    @Published public var convertCurrencies: Bool { didSet { ud.set(convertCurrencies, forKey: "convertCur") } }
+    @Published public var notifyEnabled: Bool { didSet { ud.set(notifyEnabled, forKey: "notifyEnabled") } }
+    @Published public var quietEnabled: Bool { didSet { ud.set(quietEnabled, forKey: "quietEnabled") } }
+    @Published public var quietFrom: Int { didSet { ud.set(quietFrom, forKey: "quietFrom") } }
+    @Published public var quietTo: Int { didSet { ud.set(quietTo, forKey: "quietTo") } }
+
+    // Сервисы
+    @Published public var calendarOn: Bool {
+        didSet {
+            ud.set(calendarOn, forKey: "calendarOn")
+            if timersActive {
+                if calendarOn { CalendarService.shared.enable() } else { CalendarService.shared.stop() }
+            }
+        }
+    }
+    @Published public var devicesOn: Bool {
+        didSet {
+            ud.set(devicesOn, forKey: "devicesOn")
+            if timersActive {
+                if devicesOn { DevicesService.shared.start() } else { DevicesService.shared.stop() }
+            }
+        }
+    }
+    @Published public var updatesOn: Bool { didSet { ud.set(updatesOn, forKey: "updatesOn") } }
+
+    // Геометрия выреза и состояние
+    @Published public var notchW: CGFloat = 200
+    @Published public var notchH: CGFloat = 32
+    @Published public var battery = "—"
+    @Published public var time = ""
+    @Published public var nowPlaying: NowPlayingTrack?
+    @Published public var playerRunning = false
+    @Published public var log: [String] = []
+    @Published public var subs: [Sub] = [] { didSet { if !loading { saveSubs() } } }
+
+    public var onChange: (() -> Void)?
+    public var onScreenChange: (() -> Void)?
+    public var onHotKeyChange: (() -> Void)?
+    public var startW = 0.0, startH = 0.0, startMouse = CGPoint.zero
+
+    private var loading = false
+    private var subsMTime = Date.distantPast
+    private var timer: Timer?
+    private var tick = 0
+    private var timersActive = false
+    private var lastArtTrackKey: String?
+    private var lastArtImage: NSImage?
+
+    public static let defaultSubsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/subscriptions.json")
+    public static let defaultLogURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/changelog.jsonl")
+
+    public init(
+        defaults: UserDefaults = .standard,
+        subsURL: URL = Model.defaultSubsURL,
+        logURL: URL = Model.defaultLogURL,
+        startTimers: Bool = true
+    ) {
+        self.ud = defaults
+        self.subsURL = subsURL
+        self.logURL = logURL
+
+        self.pinned = defaults.bool(forKey: "pinned")
+        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 460))
+        self.height = min(440, max(160, defaults.object(forKey: "height") as? Double ?? 215))
+        self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
+        self.showBattery = defaults.object(forKey: "showBattery") as? Bool ?? true
+        self.showClock = defaults.object(forKey: "showClock") as? Bool ?? true
+        self.showPomodoro = defaults.object(forKey: "showPomodoro") as? Bool ?? true
+        self.showDownloads = defaults.object(forKey: "showDownloads") as? Bool ?? true
+        self.themeRaw = defaults.string(forKey: "theme") ?? IslandTheme.classic.rawValue
+        self.accent = defaults.string(forKey: "accent") ?? "green"
+        self.monitor = defaults.object(forKey: "monitor") as? Int ?? -1
+        self.hotKeyRaw = defaults.string(forKey: "hotKey") ?? HotKeyPreset.optCmdN.rawValue
+
+        self.budget = defaults.double(forKey: "budget")
+        self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
+        self.convertCurrencies = defaults.object(forKey: "convertCur") as? Bool ?? true
+        self.notifyEnabled = defaults.object(forKey: "notifyEnabled") as? Bool ?? true
+        self.quietEnabled = defaults.object(forKey: "quietEnabled") as? Bool ?? true
+        self.quietFrom = defaults.object(forKey: "quietFrom") as? Int ?? 22
+        self.quietTo = defaults.object(forKey: "quietTo") as? Int ?? 8
+
+        self.calendarOn = defaults.bool(forKey: "calendarOn")
+        self.devicesOn = defaults.object(forKey: "devicesOn") as? Bool ?? true
+        self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
+
+        self.timersActive = startTimers
+        loadSubs()
+        refresh()
+        if startTimers {
+            update()
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.update() }
+        }
+    }
+
+    public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
+    public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
+
+    public var accentColor: Color {
+        switch accent {
+        case "blue": return .blue
+        case "pink": return .pink
+        case "orange": return .orange
+        case "purple": return .purple
+        case "red": return .red
+        case "white": return .white
+        default: return .green
+        }
+    }
+
+    public var spent: Double {
+        BudgetCalculator.monthlySpent(subs: subs, targetCurrency: budgetCurrency, convertCurrencies: convertCurrencies)
+    }
+    public var overBudget: Bool { budget > 0 && spent > budget }
+    public var budgetSymbol: String { Sub.symbol(for: budgetCurrency) }
+
+    public var upcoming: String {
+        guard let s = subs.min(by: { $0.nextCharge() < $1.nextCharge() }) else { return "" }
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: s.nextCharge()).day ?? 0
+        let when = days <= 0 ? "сегодня" : days == 1 ? "завтра" : "через \(days) дн."
+        return "\(s.name) · \(Int(s.price))\(s.symbol) · \(when)"
+    }
+
+    public func refresh() { expanded = hover || pinned || resizing }
+
+    public func loadSubs() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: subsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: subsURL.path) {
+            if let d = ud.data(forKey: "subs") {
+                try? d.write(to: subsURL)
+            } else {
+                try? "[]".write(to: subsURL, atomically: true, encoding: .utf8)
+            }
+        }
+        guard let mt = (try? fm.attributesOfItem(atPath: subsURL.path)[.modificationDate] as? Date),
+              mt > subsMTime,
+              let data = try? Data(contentsOf: subsURL),
+              let v = try? JSONDecoder().decode([Sub].self, from: data) else { return }
+        subsMTime = mt
+        loading = true
+        subs = v
+        loading = false
+        loadLog()
+    }
+
+    public func saveSubs() {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let d = try? enc.encode(subs) {
+            try? fmCreateParent(of: subsURL)
+            try? d.write(to: subsURL, options: .atomic)
+            subsMTime = (try? FileManager.default.attributesOfItem(atPath: subsURL.path)[.modificationDate] as? Date) ?? Date()
+        }
+    }
+
+    private func fmCreateParent(of url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    }
+
+    public func loadLog() {
+        guard let t = try? String(contentsOf: logURL, encoding: .utf8) else { log = []; return }
+        log = t.split(separator: "\n").suffix(30).reversed().compactMap { line in
+            guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+            let at = (o["at"] as? String ?? "").prefix(16).replacingOccurrences(of: "T", with: " ")
+            return "\(at)  \(o["by"] as? String ?? "?"): \(o["action"] as? String ?? "") \(o["name"] as? String ?? "")"
+        }
+    }
+
+    /// Проверяет списания за 1 день и превышение бюджета. Принимает `now` и обработчик `deliver` для детерминированных автотестов.
+    public func checkNotifications(now: Date = Date(), calendar: Calendar = .current, deliver: (String, String) -> Void = Notifier.send) {
+        guard notifyEnabled else { return }
+        let hour = calendar.component(.hour, from: now)
+        if QuietHours.isQuiet(hour: hour, enabled: quietEnabled, from: quietFrom, to: quietTo) {
+            // В тихий час не отправляем и не ставим флаг, чтобы доставить после окончания тихого режима.
+            return
+        }
+        let today = calendar.startOfDay(for: now)
+        for sub in subs {
+            let nextDate = sub.nextCharge(from: now, calendar: calendar)
+            let d = calendar.dateComponents([.day], from: today, to: nextDate).day ?? 99
+            let key = "notified-\(sub.name)-\(dayFmt.string(from: nextDate))"
+            if d == 1 && !ud.bool(forKey: key) {
+                deliver("Завтра списание: \(sub.name)", "\(Int(sub.price)) \(sub.symbol)")
+                ud.set(true, forKey: key)
+            }
+        }
+        let month = String(dayFmt.string(from: now).prefix(7))
+        let bKey = "budget-warned-\(month)"
+        if overBudget && !ud.bool(forKey: bKey) {
+            deliver("Превышен бюджет на подписки", "\(Int(spent.rounded())) из \(Int(budget.rounded())) \(budgetSymbol) в месяц")
+            ud.set(true, forKey: bKey)
+        }
+    }
+
+    public func exportDict() -> [String: Any] {
+        let subsJSON = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(subs))) ?? []
+        return [
+            "version": 2,
+            "subscriptions": subsJSON,
+            "settings": [
+                "width": width,
+                "height": height,
+                "pinned": pinned,
+                "showEQ": showEQ,
+                "showBattery": showBattery,
+                "showClock": showClock,
+                "showPomodoro": showPomodoro,
+                "showDownloads": showDownloads,
+                "theme": themeRaw,
+                "accent": accent,
+                "budget": budget,
+                "budgetCurrency": budgetCurrency,
+                "convertCurrencies": convertCurrencies,
+                "notifyEnabled": notifyEnabled,
+                "quietEnabled": quietEnabled,
+                "quietFrom": quietFrom,
+                "quietTo": quietTo,
+                "calendarOn": calendarOn,
+                "devicesOn": devicesOn,
+                "updatesOn": updatesOn,
+                "monitor": monitor,
+                "hotKey": hotKeyRaw,
+            ] as [String: Any]
+        ]
+    }
+
+    public func exportJSONData() throws -> Data {
+        try JSONSerialization.data(withJSONObject: exportDict(), options: [.prettyPrinted, .sortedKeys])
+    }
+
+    public func apply(_ d: [String: Any]) {
+        if let st = d["settings"] as? [String: Any] {
+            if let v = st["width"] as? Double { width = min(800, max(380, v)) }
+            if let v = st["height"] as? Double { height = min(440, max(160, v)) }
+            if let v = st["pinned"] as? Bool { pinned = v }
+            if let v = st["showEQ"] as? Bool { showEQ = v }
+            if let v = st["showBattery"] as? Bool { showBattery = v }
+            if let v = st["showClock"] as? Bool { showClock = v }
+            if let v = st["showPomodoro"] as? Bool { showPomodoro = v }
+            if let v = st["showDownloads"] as? Bool { showDownloads = v }
+            if let v = st["theme"] as? String { themeRaw = v }
+            if let v = st["accent"] as? String { accent = v }
+            if let v = st["budget"] as? Double { budget = v }
+            if let v = st["budgetCurrency"] as? String { budgetCurrency = v }
+            if let v = st["convertCurrencies"] as? Bool { convertCurrencies = v }
+            if let v = st["notifyEnabled"] as? Bool { notifyEnabled = v }
+            if let v = st["quietEnabled"] as? Bool { quietEnabled = v }
+            if let v = st["quietFrom"] as? Int { quietFrom = max(0, min(23, v)) }
+            if let v = st["quietTo"] as? Int { quietTo = max(0, min(23, v)) }
+            if let v = st["calendarOn"] as? Bool { calendarOn = v }
+            if let v = st["devicesOn"] as? Bool { devicesOn = v }
+            if let v = st["updatesOn"] as? Bool { updatesOn = v }
+            if let v = st["monitor"] as? Int { monitor = v }
+            if let v = st["hotKey"] as? String { hotKeyRaw = v }
+        }
+        if let arr = d["subscriptions"],
+           let data = try? JSONSerialization.data(withJSONObject: arr),
+           let v = try? JSONDecoder().decode([Sub].self, from: data) {
+            subs = v
+        }
+    }
+
+    public func update() {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        time = f.string(from: Date())
+        updateMusic()
+        loadSubs()
+        if showDownloads { DownloadsService.shared.poll() }
+        tick += 1
+        if tick % 60 == 2 { checkNotifications() }
+        if tick == 4 && updatesOn { Updater.shared.check() }
+        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
+           let first = list.first,
+           let d = IOPSGetPowerSourceDescription(info, first)?.takeUnretainedValue() as? [String: Any],
+           let cap = d[kIOPSCurrentCapacityKey] as? Int {
+            let charging = (d[kIOPSIsChargingKey] as? Bool) == true
+            battery = "\(charging ? "⚡︎ " : "")\(cap)%"
+        }
+    }
+
+    public func updateMusic() {
+        let running = MusicService.runningPlayers()
+        playerRunning = !running.isEmpty
+        guard playerRunning else { nowPlaying = nil; return }
+        guard expanded || nowPlaying == nil || (nowPlaying?.playing == true) else { return }
+        let prefID = nowPlaying?.playerID
+        let prevKey = lastArtTrackKey
+        let prevImg = lastArtImage
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let res = MusicService.queryActive(preferredPlayerID: prefID, previousTrackKey: prevKey, previousArt: prevImg)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.nowPlaying = res
+                if let r = res {
+                    self.lastArtTrackKey = "\(r.playerID):\(r.track):\(r.artist)"
+                    self.lastArtImage = r.artImage
+                }
+            }
+        }
+    }
+
+    public func controlMusic(_ cmd: String) {
+        guard let id = nowPlaying?.playerID ?? MusicService.runningPlayers().first?.bundleID else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            MusicService.control(cmd, bundleID: id)
+            DispatchQueue.main.async { self?.updateMusic() }
+        }
+    }
+}

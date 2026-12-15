@@ -2,8 +2,8 @@
 # Собирает MyNotch.app и MyNotch.zip в папке dist/. Нужны только Command Line Tools (xcode-select --install).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.1.0}"
-swift build -c release
+VERSION="${1:-0.3.0}"
+swift build -c release --product MyNotch
 APP="dist/MyNotch.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp assets/AppIcon.icns "$APP/Contents/Resources/"
@@ -21,7 +21,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>${VERSION}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Показывать трек Spotify в острове</string>
+<key>NSAppleEventsUsageDescription</key><string>Показывать трек Spotify и Apple Music в острове</string>
+<key>NSCalendarsUsageDescription</key><string>Показывать ближайшую встречу в острове</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Показывать ближайшую встречу в острове</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"

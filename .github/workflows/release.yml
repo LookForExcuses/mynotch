@@ -9,6 +9,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run automated tests
+        run: scripts/test.sh
       - name: Build
         run: scripts/build-app.sh "${GITHUB_REF_NAME#v}"
       - name: Publish release

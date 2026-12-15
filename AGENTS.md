@@ -9,8 +9,9 @@ MyNotch — остров у выреза MacBook. Он показывает бл
 ```bash
 tools/mynotch-sub add "Claude Pro" 20 --currency USD --cycle month --next 2026-12-28 --note "оформлена через сайт"
 tools/mynotch-sub update "Claude Pro" --price 22
-tools/mynotch-sub remove "Claude Pro"
+tools/mynotch-sub remove "Claude Pro" --by "Claude Code"
 tools/mynotch-sub list
+tools/mynotch-sub watch 85 --charging   # передать заряд Apple Watch (0..100%)
 ```
 
 Всегда указывай своё имя: `--by "Claude Code"` (или переменная `MYNOTCH_AGENT`). Оно видно пользователю в настройках, раздел «Активность агентов», и на метке записи. Все изменения пишутся в `~/.mynotch/changelog.jsonl`.

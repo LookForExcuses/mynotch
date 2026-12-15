@@ -8,6 +8,7 @@
   mynotch-sub add NAME PRICE --next YYYY-MM-DD [--currency USD] [--cycle month|year|week] [--note TEXT]
   mynotch-sub update NAME [--price P] [--next D] [--currency C] [--cycle X] [--note T]
   mynotch-sub remove NAME
+  mynotch-sub watch PERCENT [--charging] [--name "Apple Watch"]
 --by NAME (или MYNOTCH_AGENT) — имя агента, видно пользователю в настройках.
 add с существующим именем (без учёта регистра) обновляет запись, дубли не создаются.
 """
@@ -15,6 +16,7 @@ import argparse, json, os, sys, tempfile
 from datetime import datetime, timezone
 
 PATH = os.environ.get("MYNOTCH_SUBS_FILE", os.path.expanduser("~/.mynotch/subscriptions.json"))
+DEVICES_PATH = os.environ.get("MYNOTCH_DEVICES_FILE", os.path.join(os.path.dirname(PATH), "devices.json"))
 CYCLES = ("week", "month", "year")
 LOG = os.path.join(os.path.dirname(PATH), "changelog.jsonl")
 
@@ -66,7 +68,22 @@ def main():
         p.add_argument("--currency"); p.add_argument("--cycle", choices=CYCLES); p.add_argument("--note")
         p.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"), help="кто вносит запись (имя агента)")
     r = sub.add_parser("remove"); r.add_argument("name"); r.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
+    w = sub.add_parser("watch"); w.add_argument("level", type=int); w.add_argument("--charging", action="store_true"); w.add_argument("--name", default="Apple Watch")
     a = ap.parse_args()
+
+    if a.cmd == "watch":
+        if not (0 <= a.level <= 100):
+            sys.exit(f"error: battery level must be 0..100, got {a.level}")
+        os.makedirs(os.path.dirname(DEVICES_PATH), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(DEVICES_PATH), suffix=".tmp")
+        payload = {"watch": {"level": a.level, "charging": bool(a.charging), "name": a.name}}
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, DEVICES_PATH)
+        print(f"watch battery saved: {a.level}%")
+        return
+
     items = load()
 
     if a.cmd == "list":
