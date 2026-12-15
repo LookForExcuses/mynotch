@@ -7,13 +7,28 @@
 - Растягивание ручкой и закрепление
 - Трекер подписок: ближайший платёж на острове
 
-## Сборка
+## Установка
+
+Нужен Mac на Apple Silicon (M1 и новее), macOS 13+. Откройте Терминал и вставьте одну строку:
 
 ```bash
-swift build -c release
+curl -fsSL https://raw.githubusercontent.com/LookForExcuses/mynotch/main/install.sh | bash
 ```
 
-Затем упакуйте `.build/release/MyNotch` в `MyNotch.app` (см. Info.plist: `LSUIElement`, `NSAppleEventsUsageDescription`) и подпишите: `codesign --force --sign - MyNotch.app`.
+Скрипт скачивает готовое приложение в `/Applications` и запускает его. Компилировать ничего не нужно.
+
+Без Терминала: скачайте `MyNotch.zip` со страницы [Releases](https://github.com/LookForExcuses/mynotch/releases), распакуйте, перетащите в «Программы». При первом запуске нажмите правой кнопкой → «Открыть». Приложение не нотаризовано Apple, поэтому macOS спросит подтверждение.
+
+При первом показе трека macOS спросит разрешение управлять Spotify. Нажмите «Разрешить».
+
+Автозапуск, размер, подписки: правый клик по острову → «Настройки…». Выход: правый клик → «Выйти».
+
+## Сборка из исходников
+
+```bash
+xcode-select --install   # один раз
+scripts/build-app.sh     # результат в dist/MyNotch.app
+```
 
 ## Подписки и агенты
 

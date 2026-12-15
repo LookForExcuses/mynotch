@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import IOKit.ps
+import ServiceManagement
 
 let ud = UserDefaults.standard
 
@@ -299,6 +300,12 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Закрепить остров (всегда раскрыт)", isOn: $m.pinned)
+            Toggle("Запускать при входе в систему", isOn: Binding(
+                get: { SMAppService.mainApp.status == .enabled },
+                set: { on in
+                    if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                    m.objectWillChange.send()
+                }))
             Toggle("Показывать эквалайзер", isOn: $m.showEQ)
             HStack { Text("Ширина"); Slider(value: $m.width, in: 380...800); Text("\(Int(m.width))").frame(width: 40) }
             HStack { Text("Высота"); Slider(value: $m.height, in: 160...420); Text("\(Int(m.height))").frame(width: 40) }
