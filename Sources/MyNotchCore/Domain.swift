@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.4.0"
+    public static let current = "0.4.1"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -190,5 +190,52 @@ public enum IslandTheme: String, CaseIterable, Identifiable {
         case .midnight: return Color.blue.opacity(0.28)
         case .emerald: return Color.green.opacity(0.28)
         }
+    }
+}
+
+/// Рассчитывает адаптивные размеры элементов раскрытого острова, исключая наложения на вырез и ручку растягивания.
+public struct IslandLayoutMetrics: Equatable {
+    public let width: CGFloat
+    public let height: CGFloat
+    public let notchW: CGFloat
+    public let notchH: CGFloat
+    public let topRadius: CGFloat
+
+    public init(width: CGFloat, height: CGFloat, notchW: CGFloat, notchH: CGFloat, topRadius: CGFloat = 8) {
+        self.width = width
+        self.height = height
+        self.notchW = notchW
+        self.notchH = notchH
+        self.topRadius = topRadius
+    }
+
+    /// Внутренняя ширина между вертикальными стенками острова (без верхних скруглений у рамки).
+    public var innerWidth: CGFloat { max(0, width - 2 * topRadius) }
+
+    /// Доступная ширина слева и справа от физического выреза камеры в верхней полосе.
+    public var sideSlotWidth: CGFloat { max(0, (innerWidth - notchW) / 2) }
+
+    /// Помещается ли строка ближайшей подписки слева от выреза без захода под физическую чёлку.
+    public var showSubInHeader: Bool { sideSlotWidth >= 130 }
+
+    public var isCompactHeight: Bool { height < 200 }
+    public var isUltraCompactHeight: Bool { height < 176 }
+    public var isCompactWidth: Bool { width < 430 }
+
+    public var rowSpacing: CGFloat { isUltraCompactHeight ? 3 : (isCompactHeight ? 5 : 8) }
+    public var artworkSize: CGFloat { isUltraCompactHeight ? 34 : (isCompactHeight ? 40 : 50) }
+    public var chipFontSize: CGFloat { isCompactHeight ? 10 : 11 }
+    public var chipVerticalPad: CGFloat { isCompactHeight ? 2.5 : 4.0 }
+    public var eqMaxHeight: CGFloat { isCompactHeight ? 15 : 20 }
+    public var bottomPadding: CGFloat { isCompactHeight ? 8 : 11 }
+    public var bottomTrailingForHandle: CGFloat { 34 }
+    public var showPlayerBadge: Bool { !isCompactWidth }
+    public var useShortClock: Bool { width < 415 }
+
+    /// Оценка суммарной высоты всех 4 активных рядов для проверки отсутствия вертикальных наложений.
+    public var estimatedContentHeight: CGFloat {
+        let chipRowH = chipFontSize + 2 * chipVerticalPad + 4
+        let bottomRowH = max(eqMaxHeight, 16) + bottomPadding
+        return notchH + rowSpacing + artworkSize + rowSpacing + chipRowH + rowSpacing + bottomRowH
     }
 }

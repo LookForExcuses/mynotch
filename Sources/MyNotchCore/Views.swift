@@ -88,25 +88,27 @@ public struct IOSWaveformView: View {
 public struct EqualizerView: View {
     public let active: Bool
     public var accent: Color = .green
-    public init(active: Bool, accent: Color = .green) {
+    public var maxHeight: CGFloat = 20
+    public init(active: Bool, accent: Color = .green, maxHeight: CGFloat = 20) {
         self.active = active
         self.accent = accent
+        self.maxHeight = maxHeight
     }
 
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 3) {
+            HStack(alignment: .center, spacing: 2.8) {
                 ForEach(0..<9, id: \.self) { i in
                     let v = active
                         ? (0.5 + 0.5 * sin(t * (3.2 + Double(i) * 0.85) + Double(i) * 1.6)) * (0.55 + 0.45 * sin(t * 1.4 + Double(i)))
                         : 0.16
                     Capsule()
                         .fill(accent)
-                        .frame(width: 3.2, height: max(3.5, 20 * CGFloat(abs(v))))
+                        .frame(width: 3.0, height: max(3.0, maxHeight * CGFloat(abs(v))))
                 }
             }
-            .frame(height: 22, alignment: .center)
+            .frame(height: maxHeight, alignment: .center)
         }
     }
 }
@@ -117,15 +119,23 @@ public struct ChipsRow: View {
     @ObservedObject var calendar = CalendarService.shared
     @ObservedObject var pomo = PomodoroService.shared
     @ObservedObject var downloads = DownloadsService.shared
+    public var includeSubscriptionChip: Bool = false
+    public var fontSize: CGFloat = 11
+    public var verticalPad: CGFloat = 4
 
-    public init(m: Model) { self.m = m }
+    public init(m: Model, includeSubscriptionChip: Bool = false, fontSize: CGFloat = 11, verticalPad: CGFloat = 4) {
+        self.m = m
+        self.includeSubscriptionChip = includeSubscriptionChip
+        self.fontSize = fontSize
+        self.verticalPad = verticalPad
+    }
 
     private func chip<C: View>(accent: Color? = nil, @ViewBuilder _ content: () -> C) -> some View {
         content()
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: fontSize, weight: .medium))
             .foregroundColor(.white)
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.vertical, verticalPad)
             .background(
                 Capsule().fill((accent ?? Color.white).opacity(accent == nil ? 0.12 : 0.24))
             )
@@ -134,6 +144,17 @@ public struct ChipsRow: View {
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                if includeSubscriptionChip && !m.subs.isEmpty {
+                    chip(accent: m.overBudget ? .orange : nil) {
+                        HStack(spacing: 4) {
+                            Image(systemName: m.overBudget ? "exclamationmark.triangle.fill" : "creditcard.fill")
+                                .foregroundColor(m.overBudget ? .orange : m.accentColor)
+                            Text(m.upcoming).lineLimit(1)
+                        }
+                    }
+                    .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
+                }
+
                 if m.devicesOn, let ap = devices.info.airPodsLevel {
                     chip {
                         HStack(spacing: 4) {
@@ -195,7 +216,7 @@ public struct ChipsRow: View {
                                 Image(systemName: pomo.running ? "pause.circle.fill" : "timer")
                                     .foregroundColor(pomo.isBreak ? .orange : m.accentColor)
                                 Text(pomo.formatted)
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                             }
                         }
                         .buttonStyle(.plain)
@@ -213,11 +234,11 @@ public struct ChipsRow: View {
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, verticalPad)
                     .background(Capsule().fill(Color.white.opacity(0.12)))
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 18)
         }
     }
 }
@@ -319,122 +340,168 @@ public struct IslandView: View {
             }
 
             if m.expanded {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        if !m.subs.isEmpty {
-                            Text((m.overBudget ? "⚠︎ " : "") + m.upcoming)
-                                .font(.system(size: 11))
-                                .foregroundColor(m.overBudget ? .orange : .gray)
-                                .lineLimit(1)
-                                .frame(maxWidth: 170, alignment: .leading)
-                                .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
-                        }
-                        Spacer()
-                        if updater.updateAvailable {
-                            Button { onOpenSettings() } label: {
-                                Image(systemName: "arrow.down.circle.fill").foregroundColor(m.accentColor)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Доступно обновление \(updater.latestVersion ?? "")")
-                        }
-                        Button { onOpenSettings() } label: {
-                            Image(systemName: "gearshape.fill").foregroundColor(.gray)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Настройки")
-                        Button { m.pinned.toggle() } label: {
-                            Image(systemName: m.pinned ? "pin.fill" : "pin")
-                                .foregroundColor(m.pinned ? m.accentColor : .gray)
-                        }
-                        .buttonStyle(.plain)
-                        .help(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))")
-                    }
-                    .frame(height: notchH)
-                    .padding(.horizontal, 26)
+                let lay = IslandLayoutMetrics(width: W, height: H, notchW: notchW, notchH: notchH, topRadius: topR)
+                let clockText = lay.useShortClock ? String(m.time.prefix(5)) : m.time
 
-                    if let np = m.nowPlaying {
-                        HStack(spacing: 12) {
-                            ArtworkThumb(track: np, size: 50, cornerRadius: 9)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(np.track).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                HStack(spacing: 5) {
-                                    Text(np.artist).font(.system(size: 11)).foregroundColor(.gray).lineLimit(1)
-                                    Text(np.playerName)
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundColor(m.waveformColor)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Capsule().fill(m.waveformColor.opacity(0.18)))
+                ZStack(alignment: .bottomTrailing) {
+                    VStack(spacing: lay.rowSpacing) {
+                        // Верхняя полоса строго обходит физический вырез камеры по центру (notchW)
+                        HStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                if lay.showSubInHeader && !m.subs.isEmpty {
+                                    Text((m.overBudget ? "⚠︎ " : "") + m.upcoming)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(m.overBudget ? .orange : .gray)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
                                 }
+                                Spacer(minLength: 0)
                             }
-                            .foregroundColor(.white)
-                            Spacer()
-                            HStack(spacing: 14) {
-                                Button { m.controlMusic("previous track") } label: { Image(systemName: "backward.fill") }
-                                Button { m.controlMusic("playpause") } label: { Image(systemName: np.playing ? "pause.fill" : "play.fill") }
-                                Button { m.controlMusic("next track") } label: { Image(systemName: "forward.fill") }
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundColor(.white)
-                            .font(.system(size: 15))
-                        }
-                        .padding(.horizontal, 26)
-                    }
+                            .padding(.leading, 14)
+                            .padding(.trailing, 6)
+                            .frame(width: lay.sideSlotWidth, height: notchH)
 
-                    ChipsRow(m: m)
+                            Color.clear.frame(width: notchW, height: notchH)
 
-                    Spacer(minLength: 0)
-
-                    HStack {
-                        if m.showBattery {
-                            Label(m.battery, systemImage: "battery.100")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.white)
-                        }
-                        Spacer()
-                        if m.showEQ && m.nowPlaying != nil {
-                            EqualizerView(active: m.nowPlaying?.playing == true, accent: m.waveformColor)
-                        }
-                        Spacer()
-                        if m.showClock {
-                            Text(m.time)
-                                .font(.system(size: 15, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white)
-                        }
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 10)
-                }
-                .frame(width: W, height: H, alignment: .top)
-                .clipped()
-                .transition(.opacity)
-
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white.opacity(0.8))
-                            .padding(10)
-                            .contentShape(Rectangle())
-                            .gesture(
-                                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                                    .onChanged { _ in
-                                        let mouse = NSEvent.mouseLocation
-                                        if !m.resizing {
-                                            m.resizing = true
-                                            m.startW = m.width
-                                            m.startH = m.height
-                                            m.startMouse = mouse
-                                        }
-                                        m.width = min(800, max(380, m.startW + 2 * (mouse.x - m.startMouse.x)))
-                                        m.height = min(440, max(160, m.startH + (m.startMouse.y - mouse.y)))
+                            HStack(spacing: 8) {
+                                Spacer(minLength: 0)
+                                if updater.updateAvailable {
+                                    Button { onOpenSettings() } label: {
+                                        Image(systemName: "arrow.down.circle.fill").foregroundColor(m.accentColor)
                                     }
-                                    .onEnded { _ in m.resizing = false }
-                            )
+                                    .buttonStyle(.plain)
+                                    .help("Доступно обновление \(updater.latestVersion ?? "")")
+                                }
+                                Button { onOpenSettings() } label: {
+                                    Image(systemName: "gearshape.fill").foregroundColor(.gray)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Настройки")
+                                Button { m.pinned.toggle() } label: {
+                                    Image(systemName: m.pinned ? "pin.fill" : "pin")
+                                        .foregroundColor(m.pinned ? m.accentColor : .gray)
+                                }
+                                .buttonStyle(.plain)
+                                .help(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))")
+                            }
+                            .font(.system(size: 12))
+                            .padding(.leading, 6)
+                            .padding(.trailing, 14)
+                            .frame(width: lay.sideSlotWidth, height: notchH)
+                        }
+                        .frame(width: lay.innerWidth, height: notchH)
+
+                        if let np = m.nowPlaying {
+                            HStack(spacing: lay.isCompactWidth ? 9 : 12) {
+                                ArtworkThumb(track: np, size: lay.artworkSize, cornerRadius: lay.isCompactHeight ? 7 : 9)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(np.track)
+                                        .font(.system(size: lay.isCompactHeight ? 12 : 13, weight: .semibold))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    HStack(spacing: 5) {
+                                        Text(np.artist)
+                                            .font(.system(size: lay.isCompactHeight ? 10.5 : 11))
+                                            .foregroundColor(.gray)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                        if lay.showPlayerBadge {
+                                            Text(np.playerName)
+                                                .font(.system(size: 9, weight: .medium))
+                                                .foregroundColor(m.waveformColor)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Capsule().fill(m.waveformColor.opacity(0.18)))
+                                                .fixedSize()
+                                        }
+                                    }
+                                }
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                HStack(spacing: lay.isCompactWidth ? 11 : 14) {
+                                    Button { m.controlMusic("previous track") } label: { Image(systemName: "backward.fill") }
+                                    Button { m.controlMusic("playpause") } label: { Image(systemName: np.playing ? "pause.fill" : "play.fill") }
+                                    Button { m.controlMusic("next track") } label: { Image(systemName: "forward.fill") }
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundColor(.white)
+                                .font(.system(size: lay.isCompactHeight ? 13.5 : 15))
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 18)
+                        }
+
+                        ChipsRow(
+                            m: m,
+                            includeSubscriptionChip: !lay.showSubInHeader,
+                            fontSize: lay.chipFontSize,
+                            verticalPad: lay.chipVerticalPad
+                        )
+
+                        Spacer(minLength: 0)
+
+                        HStack(spacing: 8) {
+                            if m.showBattery {
+                                Label(m.battery, systemImage: "battery.100")
+                                    .font(.system(size: lay.isCompactHeight ? 11 : 12, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                            Spacer(minLength: 4)
+                            if m.showEQ && m.nowPlaying != nil {
+                                EqualizerView(
+                                    active: m.nowPlaying?.playing == true,
+                                    accent: m.waveformColor,
+                                    maxHeight: lay.eqMaxHeight
+                                )
+                                .fixedSize()
+                            }
+                            Spacer(minLength: 4)
+                            if m.showClock {
+                                Text(clockText)
+                                    .font(.system(size: lay.isCompactHeight ? 13 : 14.5, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                        .padding(.leading, 18)
+                        .padding(.trailing, lay.bottomTrailingForHandle)
+                        .padding(.bottom, lay.bottomPadding)
                     }
+                    .frame(width: lay.innerWidth, height: H, alignment: .top)
+
+                    // Ручка изменения размера внутри внутренней границы острова, не перекрывает часы
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(8)
+                        .contentShape(Rectangle())
+                        .padding(.trailing, 3)
+                        .padding(.bottom, max(4, lay.bottomPadding - 4))
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { _ in
+                                    let mouse = NSEvent.mouseLocation
+                                    if !m.resizing {
+                                        m.resizing = true
+                                        m.startW = m.width
+                                        m.startH = m.height
+                                        m.startMouse = mouse
+                                    }
+                                    m.width = min(800, max(380, m.startW + 2 * (mouse.x - m.startMouse.x)))
+                                    m.height = min(440, max(160, m.startH + (m.startMouse.y - mouse.y)))
+                                }
+                                .onEnded { _ in m.resizing = false }
+                        )
                 }
+                .padding(.horizontal, topR)
+                .frame(width: W, height: H, alignment: .top)
+                .clipShape(shape)
+                .transition(.opacity)
             }
         }
         .frame(width: W, height: H, alignment: .top)

@@ -286,5 +286,20 @@ run("iPhone 16 Pro Max Compact Wings & ArtworkColorExtractor") {
     expect(!m.wingsVisible && m.collapsedWidth == 200, "disabling showWings collapses back to notchW")
 }
 
+// 9. Отсутствие наложений при минимальных и средних размерах острова
+run("IslandLayoutMetrics anti-overlap at small sizes") {
+    let smallest = IslandLayoutMetrics(width: 380, height: 160, notchW: 206, notchH: 38, topRadius: 8)
+    expect(smallest.estimatedContentHeight <= smallest.height - 16, "all 4 rows fit inside 160pt height with >=16pt margin, got \(smallest.estimatedContentHeight)")
+    expect(smallest.sideSlotWidth * 2 + smallest.notchW == smallest.innerWidth, "header slots strictly partition innerWidth around physical notch")
+    expect(!smallest.showSubInHeader, "at 380pt width subscription moves out of header into ChipsRow so it never goes under notch")
+    expect(smallest.useShortClock, "short HH:mm clock at narrow 380pt width")
+    expect(!smallest.showPlayerBadge, "hide player pill at narrow width to protect transport buttons")
+    expect(smallest.bottomTrailingForHandle >= 32, "reserved trailing space for resize handle")
+
+    let wide = IslandLayoutMetrics(width: 520, height: 220, notchW: 200, notchH: 34, topRadius: 8)
+    expect(wide.showSubInHeader, "at 520pt width subscription fits cleanly to the left of physical notch")
+    expect(!wide.useShortClock && wide.showPlayerBadge, "full clock and player badge at wide size")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)
