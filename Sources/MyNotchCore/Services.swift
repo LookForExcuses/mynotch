@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import EventKit
+import IOBluetooth
 import UserNotifications
 import Carbon.HIToolbox
 
@@ -93,9 +94,11 @@ public final class HotKeyService {
     }
 }
 
-// MARK: - Bluetooth Devices (AirPods + Apple Watch)
+// MARK: - All Connected Bluetooth Devices + HID Battery Levels
 
 public struct DeviceBatteries: Equatable {
+    public var connectedDevices: [BluetoothDeviceItem] = []
+
     public var airPodsName: String?
     public var airPodsLevel: Int?
     public var airPodsLeft: Int?
@@ -118,7 +121,7 @@ public struct DeviceBatteries: Equatable {
         if parts.isEmpty, let m = airPodsLevel { parts.append("\(m)%") }
         let prefix = airPodsName ?? "AirPods"
         let status = airPodsConnected ? "подключены" : "рядом"
-        return "\(prefix) (\(status)) — " + parts.joined(separator: " · ")
+        return "\(prefix) (\(status)): " + parts.joined(separator: " · ")
     }
 }
 
@@ -138,7 +141,7 @@ public final class DevicesService: ObservableObject {
     public func start() {
         stop()
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
     public func stop() {
@@ -149,8 +152,16 @@ public final class DevicesService: ObservableObject {
 
     public func refresh() {
         DispatchQueue.global(qos: .utility).async {
-            let btData = Self.runSystemProfilerBluetooth()
-            var parsed = Self.parseBluetoothJSON(btData)
+            let btData = Self.runProcess("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
+            let ioRegData = Self.runProcess("/usr/sbin/ioreg", ["-a", "-r", "-k", "BatteryPercent"])
+            let hidEntries = Self.parseIORegBatteryPlist(ioRegData)
+            let liveIOBT = Self.queryConnectedIOBluetoothDevices()
+
+            var parsed = Self.parseBluetoothJSON(
+                btData,
+                hidBatteries: hidEntries,
+                extraConnected: liveIOBT
+            )
             if parsed.watchLevel == nil {
                 Self.applyWatchFallback(into: &parsed, urls: [Self.localWatchFile, Self.iCloudWatchFile])
             }
@@ -160,10 +171,10 @@ public final class DevicesService: ObservableObject {
         }
     }
 
-    private static func runSystemProfilerBluetooth() -> Data {
+    private static func runProcess(_ path: String, _ args: [String]) -> Data {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
-        p.arguments = ["SPBluetoothDataType", "-json"]
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = Pipe()
@@ -177,8 +188,66 @@ public final class DevicesService: ObservableObject {
         }
     }
 
+    private static func queryConnectedIOBluetoothDevices() -> [(name: String, address: String, minorType: String)] {
+        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return [] }
+        var out: [(String, String, String)] = []
+        for d in paired where d.isConnected() {
+            let name = (d.nameOrAddress ?? "Bluetooth").replacingOccurrences(of: "\u{00A0}", with: " ")
+            let addr = (d.addressString ?? name).uppercased().replacingOccurrences(of: "-", with: ":")
+            let minor: String
+            switch d.deviceClassMajor {
+            case 4: minor = "Headphones"
+            case 5:
+                if d.deviceClassMinor == 1 { minor = "Keyboard" }
+                else if d.deviceClassMinor == 2 { minor = "Gamepad" }
+                else { minor = "Mouse" }
+            default: minor = ""
+            }
+            out.append((name, addr, minor))
+        }
+        return out
+    }
+
+    /// Извлекает проценты заряда Bluetooth/BLE HID-устройств (мыши, клавиатуры, трекпады, геймпады) из XML plist `ioreg -a -r -k BatteryPercent`.
+    public static func parseIORegBatteryPlist(_ data: Data) -> [(name: String, battery: Int, isBluetooth: Bool, address: String)] {
+        guard !data.isEmpty,
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) else {
+            return []
+        }
+        var results: [(name: String, battery: Int, isBluetooth: Bool, address: String)] = []
+
+        func walk(_ node: Any) {
+            if let arr = node as? [Any] {
+                for el in arr { walk(el) }
+            } else if let dict = node as? [String: Any] {
+                if let pct = parsePercent(dict["BatteryPercent"]) {
+                    let rawName = (dict["Product"] as? String)
+                        ?? (dict["DeviceName"] as? String)
+                        ?? (dict["IORegistryEntryName"] as? String)
+                        ?? ""
+                    let cleanName = rawName.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let transport = ((dict["Transport"] as? String) ?? "").lowercased()
+                    let isBT = transport.contains("bluetooth") || transport.contains("ble") || (dict["BD_ADDR"] != nil) || (dict["DeviceAddress"] != nil)
+                    let addr = ((dict["DeviceAddress"] as? String) ?? (dict["SerialNumber"] as? String) ?? cleanName)
+                        .uppercased()
+                        .replacingOccurrences(of: "-", with: ":")
+                    if !cleanName.isEmpty {
+                        results.append((cleanName, pct, isBT, addr))
+                    }
+                }
+                if let children = dict["IORegistryEntryChildren"] {
+                    walk(children)
+                }
+            }
+        }
+
+        walk(plist)
+        return results
+    }
+
     public static func parsePercent(_ any: Any?) -> Int? {
         if let n = any as? Int { return max(0, min(100, n)) }
+        if let n = any as? NSNumber { return max(0, min(100, n.intValue)) }
         if let s = any as? String {
             let digits = s.replacingOccurrences(of: "[^0-9]", with: "", options: .regularExpression)
             if let v = Int(digits) { return max(0, min(100, v)) }
@@ -186,12 +255,47 @@ public final class DevicesService: ObservableObject {
         return nil
     }
 
-    public static func parseBluetoothJSON(_ data: Data) -> DeviceBatteries {
+    private static func matchHIDBattery(for name: String, address: String, in hid: [(name: String, battery: Int, isBluetooth: Bool, address: String)]) -> Int? {
+        let lowerName = name.lowercased()
+        let normAddr = address.uppercased().replacingOccurrences(of: "-", with: ":")
+        if !normAddr.isEmpty, let exactAddr = hid.first(where: { !$0.address.isEmpty && $0.address == normAddr }) {
+            return exactAddr.battery
+        }
+        if let exactName = hid.first(where: { $0.name.lowercased() == lowerName }) {
+            return exactName.battery
+        }
+        if let partial = hid.first(where: {
+            let h = $0.name.lowercased()
+            return (h.count >= 4 && lowerName.contains(h)) || (lowerName.count >= 4 && h.contains(lowerName))
+        }) {
+            return partial.battery
+        }
+        return nil
+    }
+
+    public static func parseBluetoothJSON(
+        _ data: Data,
+        hidBatteries: [(name: String, battery: Int, isBluetooth: Bool, address: String)] = [],
+        extraConnected: [(name: String, address: String, minorType: String)] = []
+    ) -> DeviceBatteries {
         var res = DeviceBatteries()
-        guard !data.isEmpty,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let arr = root["SPBluetoothDataType"] as? [[String: Any]] else {
-            return res
+        var itemsByKey: [String: BluetoothDeviceItem] = [:]
+        var orderedKeys: [String] = []
+
+        func upsert(_ item: BluetoothDeviceItem) {
+            if let existing = itemsByKey[item.id] {
+                var merged = existing
+                if item.connected && !merged.connected { merged.connected = true }
+                if merged.battery == nil { merged.battery = item.battery }
+                if merged.leftBattery == nil { merged.leftBattery = item.leftBattery }
+                if merged.rightBattery == nil { merged.rightBattery = item.rightBattery }
+                if merged.caseBattery == nil { merged.caseBattery = item.caseBattery }
+                if merged.kind == .other && item.kind != .other { merged.kind = item.kind }
+                itemsByKey[item.id] = merged
+            } else {
+                itemsByKey[item.id] = item
+                orderedKeys.append(item.id)
+            }
         }
 
         struct Candidate {
@@ -200,61 +304,148 @@ public final class DevicesService: ObservableObject {
             let connected: Bool
         }
         var candidates: [Candidate] = []
-        for entry in arr {
-            if let connList = entry["device_connected"] as? [[String: Any]] {
-                for item in connList {
-                    for (k, v) in item {
-                        if let d = v as? [String: Any] { candidates.append(Candidate(name: k, props: d, connected: true)) }
+        if !data.isEmpty,
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = root["SPBluetoothDataType"] as? [[String: Any]] {
+            for entry in arr {
+                if let connList = entry["device_connected"] as? [[String: Any]] {
+                    for item in connList {
+                        for (k, v) in item {
+                            if let d = v as? [String: Any] { candidates.append(Candidate(name: k, props: d, connected: true)) }
+                        }
                     }
                 }
-            }
-            if let disList = entry["device_not_connected"] as? [[String: Any]] {
-                for item in disList {
-                    for (k, v) in item {
-                        if let d = v as? [String: Any] { candidates.append(Candidate(name: k, props: d, connected: false)) }
+                if let disList = entry["device_not_connected"] as? [[String: Any]] {
+                    for item in disList {
+                        for (k, v) in item {
+                            if let d = v as? [String: Any] { candidates.append(Candidate(name: k, props: d, connected: false)) }
+                        }
                     }
                 }
             }
         }
 
         for c in candidates {
-            let normName = c.name.replacingOccurrences(of: "\u{00A0}", with: " ")
-            let lower = normName.lowercased()
-            let minor = (c.props["device_minorType"] as? String ?? "").lowercased()
+            let normName = c.name.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let minor = (c.props["device_minorType"] as? String) ?? ""
+            let addr = ((c.props["device_address"] as? String) ?? "").uppercased().replacingOccurrences(of: "-", with: ":")
+            let key = addr.isEmpty ? normName.lowercased() : addr
 
             let main = parsePercent(c.props["device_batteryLevelMain"] ?? c.props["device_batteryLevel"])
             let left = parsePercent(c.props["device_batteryLevelLeft"])
             let right = parsePercent(c.props["device_batteryLevelRight"])
             let caseLv = parsePercent(c.props["device_batteryLevelCase"])
-            let hasAudioBattery = main != nil || left != nil || right != nil
+            let hidLv = matchHIDBattery(for: normName, address: addr, in: hidBatteries)
+
+            let lr = [left, right].compactMap { $0 }
+            let computedBattery = main ?? (lr.isEmpty ? nil : lr.min()) ?? hidLv
+            let kind = BluetoothDeviceKind.detect(name: normName, minorType: minor)
             let hasLiveBeacon = c.connected || c.props["device_rssi"] != nil
 
-            let isHeadphones = lower.contains("airpods") || lower.contains("beats") || minor.contains("headphones") || minor.contains("headset")
-            if isHeadphones && hasAudioBattery && hasLiveBeacon {
-                // Предпочитаем активно подключённые наушники перед просто лежащими рядом в кейсе
+            // Все реально подключённые к Маку Bluetooth-устройства всегда попадают в список
+            if c.connected {
+                upsert(BluetoothDeviceItem(
+                    id: key,
+                    name: normName,
+                    kind: kind,
+                    connected: true,
+                    battery: computedBattery,
+                    leftBattery: left,
+                    rightBattery: right,
+                    caseBattery: caseLv,
+                    charging: false,
+                    source: "Bluetooth"
+                ))
+            }
+
+            // Наушники AirPods / Beats (подключённые или открытый кейс рядом по BLE-маяку)
+            let isHeadphones = kind == .airpods || kind == .headphones
+            if isHeadphones && computedBattery != nil && hasLiveBeacon {
                 if res.airPodsLevel == nil || (c.connected && !res.airPodsConnected) {
-                    let lr = [left, right].compactMap { $0 }
-                    let computed = main ?? (lr.isEmpty ? nil : lr.min())
-                    if let computed = computed {
-                        res.airPodsName = normName
-                        res.airPodsLevel = computed
-                        res.airPodsLeft = left
-                        res.airPodsRight = right
-                        res.airPodsCase = caseLv
-                        res.airPodsConnected = c.connected
-                    }
+                    res.airPodsName = normName
+                    res.airPodsLevel = computedBattery
+                    res.airPodsLeft = left
+                    res.airPodsRight = right
+                    res.airPodsCase = caseLv
+                    res.airPodsConnected = c.connected
+                }
+                if !c.connected && kind == .airpods {
+                    upsert(BluetoothDeviceItem(
+                        id: key,
+                        name: normName,
+                        kind: .airpods,
+                        connected: false,
+                        battery: computedBattery,
+                        leftBattery: left,
+                        rightBattery: right,
+                        caseBattery: caseLv,
+                        charging: false,
+                        source: "BLE-маяк"
+                    ))
                 }
             }
 
-            let isWatch = lower.contains("watch") || minor.contains("watch")
-            if isWatch {
+            // Apple Watch
+            if kind == .watch {
                 if res.watchName == nil { res.watchName = normName }
-                if let w = main ?? left ?? right {
+                if let w = computedBattery {
                     res.watchName = normName
                     res.watchLevel = w
                     res.watchSource = "Bluetooth"
+                    if !c.connected {
+                        upsert(BluetoothDeviceItem(
+                            id: key,
+                            name: normName,
+                            kind: .watch,
+                            connected: false,
+                            battery: w,
+                            source: "Bluetooth"
+                        ))
+                    }
                 }
             }
+        }
+
+        // Дополняем активными соединениями из IOBluetooth (если устройство подключилось секунду назад)
+        for ext in extraConnected {
+            let key = ext.address.isEmpty ? ext.name.lowercased() : ext.address
+            let kind = BluetoothDeviceKind.detect(name: ext.name, minorType: ext.minorType)
+            let hidLv = matchHIDBattery(for: ext.name, address: ext.address, in: hidBatteries)
+            upsert(BluetoothDeviceItem(
+                id: key,
+                name: ext.name,
+                kind: kind,
+                connected: true,
+                battery: hidLv,
+                source: "Bluetooth"
+            ))
+        }
+
+        // Дополняем BLE HID-устройствами (мыши, клавиатуры, трекпады), которые активны в IORegistry
+        for hid in hidBatteries where hid.isBluetooth {
+            let lower = hid.name.lowercased()
+            let alreadyMatched = itemsByKey.values.contains {
+                let n = $0.name.lowercased()
+                return n == lower || (n.count >= 4 && lower.contains(n)) || (lower.count >= 4 && n.contains(lower))
+            }
+            if !alreadyMatched {
+                let key = "hid:\(lower)"
+                let kind = BluetoothDeviceKind.detect(name: hid.name, minorType: "")
+                upsert(BluetoothDeviceItem(
+                    id: key,
+                    name: hid.name,
+                    kind: kind,
+                    connected: true,
+                    battery: hid.battery,
+                    source: "Bluetooth HID"
+                ))
+            }
+        }
+
+        res.connectedDevices = orderedKeys.compactMap { itemsByKey[$0] }.sorted { a, b in
+            if a.connected != b.connected { return a.connected && !b.connected }
+            if (a.battery != nil) != (b.battery != nil) { return a.battery != nil }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
         return res
     }
@@ -284,34 +475,83 @@ public final class DevicesService: ObservableObject {
                 res.watchName = "Apple Watch"
             }
             res.watchSource = src
+
+            let wName = res.watchName ?? "Apple Watch"
+            if let idx = res.connectedDevices.firstIndex(where: { $0.kind == .watch }) {
+                res.connectedDevices[idx].battery = lv
+                res.connectedDevices[idx].charging = res.watchCharging
+                res.connectedDevices[idx].source = src
+            } else {
+                res.connectedDevices.append(BluetoothDeviceItem(
+                    id: "watch-bridge",
+                    name: wName,
+                    kind: .watch,
+                    connected: false,
+                    battery: lv,
+                    charging: res.watchCharging,
+                    source: src
+                ))
+            }
         }
     }
 }
 
-// MARK: - Calendar (EventKit)
+// MARK: - Calendar Sync (EventKit)
 
-public struct UpcomingMeeting: Equatable {
+public enum CalendarAuthState: String, Equatable {
+    case notDetermined
+    case authorized
+    case denied
+}
+
+public struct CalendarSourceItem: Identifiable, Equatable {
+    public let id: String
+    public let title: String
+    public let accountTitle: String
+
+    public init(id: String, title: String, accountTitle: String = "") {
+        self.id = id
+        self.title = title
+        self.accountTitle = accountTitle
+    }
+}
+
+public struct UpcomingMeeting: Equatable, Identifiable {
+    public var id: String { "\(title)-\(Int(startDate.timeIntervalSince1970))" }
     public let title: String
     public let startDate: Date
     public let endDate: Date
+    public let calendarTitle: String
+    public let location: String
 
-    public init(title: String, startDate: Date, endDate: Date) {
+    public init(title: String, startDate: Date, endDate: Date, calendarTitle: String = "", location: String = "") {
         self.title = title
         self.startDate = startDate
         self.endDate = endDate
+        self.calendarTitle = calendarTitle
+        self.location = location
     }
 
     public func badgeText(now: Date = Date()) -> String {
         let mins = Int(round(startDate.timeIntervalSince(now) / 60.0))
         let when: String
-        if mins <= 0 {
+        if mins <= 0 && endDate > now {
             when = "сейчас"
-        } else if mins < 60 {
+        } else if mins > 0 && mins < 60 {
             when = "через \(mins) мин"
-        } else {
+        } else if Calendar.current.isDate(startDate, inSameDayAs: now) {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"
             when = "в \(f.string(from: startDate))"
+        } else if Calendar.current.isDate(startDate, inSameDayAs: now.addingTimeInterval(86400)) {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            when = "завтра \(f.string(from: startDate))"
+        } else {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "ru_RU")
+            f.dateFormat = "d MMM HH:mm"
+            when = f.string(from: startDate)
         }
         return "\(title) · \(when)"
     }
@@ -320,27 +560,118 @@ public struct UpcomingMeeting: Equatable {
 public final class CalendarService: ObservableObject {
     public static let shared = CalendarService()
     @Published public var nextMeeting: UpcomingMeeting?
+    @Published public var upcomingMeetings: [UpcomingMeeting] = []
+    @Published public var availableCalendars: [CalendarSourceItem] = []
+    @Published public var disabledCalendarIDs: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(disabledCalendarIDs), forKey: "disabledCalendars")
+        }
+    }
     @Published public var authorized: Bool = false
+    @Published public var authState: CalendarAuthState = .notDetermined
+    @Published public var lastSyncedAt: Date?
+
     private let store = EKEventStore()
     private var timer: Timer?
+    private var storeObserver: NSObjectProtocol?
 
-    public func enable() {
+    public init() {
+        let saved = UserDefaults.standard.stringArray(forKey: "disabledCalendars") ?? []
+        self.disabledCalendarIDs = Set(saved)
+        updateCurrentAuthStatus()
+    }
+
+    public func updateCurrentAuthStatus() {
+        let st = EKEventStore.authorizationStatus(for: .event)
+        switch st {
+        case .notDetermined:
+            authState = .notDetermined
+            authorized = false
+        case .denied, .restricted:
+            authState = .denied
+            authorized = false
+        default:
+            // .fullAccess или .authorized (но не writeOnly)
+            if #available(macOS 14.0, *) {
+                if st == .fullAccess {
+                    authState = .authorized
+                    authorized = true
+                } else {
+                    authState = .denied
+                    authorized = false
+                }
+            } else {
+                authState = .authorized
+                authorized = true
+            }
+        }
+    }
+
+    public func enable(activateAppForPrompt: Bool = false) {
+        updateCurrentAuthStatus()
+        if activateAppForPrompt && authState == .notDetermined {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         requestAccess { [weak self] granted in
             DispatchQueue.main.async {
-                self?.authorized = granted
+                guard let self = self else { return }
+                self.authorized = granted
+                self.authState = granted ? .authorized : .denied
                 if granted {
-                    self?.refresh()
-                    self?.timer?.invalidate()
-                    self?.timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+                    self.startObservingStore()
+                    self.refresh()
+                    self.timer?.invalidate()
+                    self.timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
                 }
             }
+        }
+    }
+
+    public func syncNow() {
+        updateCurrentAuthStatus()
+        if authState == .authorized {
+            store.refreshSourcesIfNecessary()
+            refresh()
+        } else {
+            enable(activateAppForPrompt: true)
+        }
+    }
+
+    public func toggleCalendar(id: String) {
+        if disabledCalendarIDs.contains(id) {
+            disabledCalendarIDs.remove(id)
+        } else {
+            disabledCalendarIDs.insert(id)
+        }
+        refresh()
+    }
+
+    public func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
         }
     }
 
     public func stop() {
         timer?.invalidate()
         timer = nil
+        if let obs = storeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            storeObserver = nil
+        }
         nextMeeting = nil
+        upcomingMeetings = []
+    }
+
+    private func startObservingStore() {
+        guard storeObserver == nil else { return }
+        storeObserver = NotificationCenter.default.addObserver(
+            forName: .EKEventStoreChanged,
+            object: store,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
     }
 
     private func requestAccess(_ completion: @escaping (Bool) -> Void) {
@@ -352,28 +683,71 @@ public final class CalendarService: ObservableObject {
     }
 
     public func refresh() {
+        let allCals = store.calendars(for: .event)
+        let calItems = allCals.map {
+            CalendarSourceItem(id: $0.calendarIdentifier, title: $0.title, accountTitle: $0.source?.title ?? "")
+        }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+
+        let activeCals = allCals.filter { !disabledCalendarIDs.contains($0.calendarIdentifier) }
         let now = Date()
-        let end = now.addingTimeInterval(24 * 3600)
-        let pred = store.predicateForEvents(withStart: now.addingTimeInterval(-900), end: end, calendars: nil)
-        let events = store.events(matching: pred)
-            .filter { !$0.isAllDay && $0.endDate > now }
-            .sorted { $0.startDate < $1.startDate }
-        let picked = events.first.map { UpcomingMeeting(title: $0.title ?? "Встреча", startDate: $0.startDate, endDate: $0.endDate) }
-        DispatchQueue.main.async { self.nextMeeting = picked }
+        let end = now.addingTimeInterval(7 * 24 * 3600)
+
+        let events: [EKEvent]
+        if activeCals.isEmpty && !allCals.isEmpty {
+            events = []
+        } else {
+            let pred = store.predicateForEvents(
+                withStart: now.addingTimeInterval(-900),
+                end: end,
+                calendars: activeCals.isEmpty ? nil : activeCals
+            )
+            events = store.events(matching: pred)
+                .filter { !$0.isAllDay && $0.endDate > now }
+                .sorted { $0.startDate < $1.startDate }
+        }
+
+        let mapped = Array(events.prefix(6)).map {
+            UpcomingMeeting(
+                title: ($0.title?.isEmpty == false ? $0.title! : "Встреча"),
+                startDate: $0.startDate,
+                endDate: $0.endDate,
+                calendarTitle: $0.calendar?.title ?? "",
+                location: $0.location ?? ""
+            )
+        }
+
+        DispatchQueue.main.async {
+            self.availableCalendars = calItems
+            self.upcomingMeetings = mapped
+            self.nextMeeting = mapped.first
+            self.lastSyncedAt = now
+        }
     }
 }
 
-// MARK: - Pomodoro & Downloads
+// MARK: - Flexible Pomodoro & Downloads
 
 public final class PomodoroService: ObservableObject {
     public static let shared = PomodoroService()
+    public static let presets: [Int] = [5, 10, 15, 25, 45, 60, 90, 120]
+
     @Published public var running = false
     @Published public var isBreak = false
-    @Published public var workMinutes: Int = UserDefaults.standard.object(forKey: "pomoWork") as? Int ?? 25 {
-        didSet { UserDefaults.standard.set(workMinutes, forKey: "pomoWork"); if !running && !isBreak { remaining = workMinutes * 60 } }
+    @Published public var workMinutes: Int = max(1, min(240, UserDefaults.standard.object(forKey: "pomoWork") as? Int ?? 25)) {
+        didSet {
+            let clamped = max(1, min(240, workMinutes))
+            if workMinutes != clamped { workMinutes = clamped; return }
+            UserDefaults.standard.set(workMinutes, forKey: "pomoWork")
+            if !running && !isBreak { remaining = workMinutes * 60 }
+        }
     }
-    @Published public var breakMinutes: Int = UserDefaults.standard.object(forKey: "pomoBreak") as? Int ?? 5 {
-        didSet { UserDefaults.standard.set(breakMinutes, forKey: "pomoBreak"); if !running && isBreak { remaining = breakMinutes * 60 } }
+    @Published public var breakMinutes: Int = max(1, min(90, UserDefaults.standard.object(forKey: "pomoBreak") as? Int ?? 5)) {
+        didSet {
+            let clamped = max(1, min(90, breakMinutes))
+            if breakMinutes != clamped { breakMinutes = clamped; return }
+            UserDefaults.standard.set(breakMinutes, forKey: "pomoBreak")
+            if !running && isBreak { remaining = breakMinutes * 60 }
+        }
     }
     @Published public var remaining: Int = 25 * 60
     private var timer: Timer?
@@ -383,12 +757,32 @@ public final class PomodoroService: ObservableObject {
     }
 
     public var totalSeconds: Int { max(1, (isBreak ? breakMinutes : workMinutes) * 60) }
-    public var progress: Double { 1.0 - Double(remaining) / Double(totalSeconds) }
+    public var progress: Double { 1.0 - min(1.0, max(0.0, Double(remaining) / Double(totalSeconds))) }
 
     public var formatted: String {
-        let m = remaining / 60
+        let hours = remaining / 3600
+        let m = (remaining % 3600) / 60
         let s = remaining % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, m, s)
+        }
         return String(format: "%02d:%02d", m, s)
+    }
+
+    public func applyCustomMinutes(_ minutes: Int, startImmediately: Bool = false) {
+        let clamped = max(1, min(240, minutes))
+        pause()
+        isBreak = false
+        workMinutes = clamped
+        remaining = clamped * 60
+        if startImmediately {
+            start()
+        }
+    }
+
+    public func adjustRemaining(deltaSeconds: Int) {
+        let next = max(10, min(240 * 60, remaining + deltaSeconds))
+        remaining = next
     }
 
     public func toggle() {
@@ -432,7 +826,7 @@ public final class PomodoroService: ObservableObject {
 
 public struct DownloadStatus: Equatable {
     public let name: String
-    public let fraction: Double? // 0...1 если известен общий размер
+    public let fraction: Double?
     public let bytesText: String
     public let finished: Bool
 }
@@ -483,7 +877,6 @@ public final class DownloadsService: ObservableObject {
 
     private static func inspectProgress(of url: URL) -> (Int64, Double?) {
         let fm = FileManager.default
-        // Safari .download — это пакет с Info.plist / файлом внутри
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
             var totalBytes: Int64 = 0

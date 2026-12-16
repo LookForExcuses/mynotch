@@ -1,45 +1,50 @@
-# Инструкция для ИИ-агентов: подписки в MyNotch
+# Инструкция для ИИ-агентов: подписки и API-квоты в MyNotch
 
-MyNotch — остров у выреза MacBook. Он показывает ближайший платёж по подпискам. Ты (Claude Code, Codex, Gemini CLI и т. д.) можешь вносить подписки на нейросети и другие сервисы пользователя.
+MyNotch: нативный остров у выреза MacBook. Он показывает ближайшие списания по подпискам, реальный расход API-квот и токенов ИИ, а также подключённые гаджеты. Ты (Claude Code, Codex CLI, Gemini CLI и другие агенты) можешь управлять этими данными через атомарный CLI `tools/mynotch-sub`.
 
-## Как добавить подписку
+## 1. Подписки и регулярные платежи
 
-Используй только CLI. Не правь JSON руками: инструмент пишет файл атомарно и проверяет формат.
+Используй только CLI (не редактируй JSON вручную):
 
 ```bash
-tools/mynotch-sub add "Claude Pro" 20 --currency USD --cycle month --next 2026-12-28 --note "оформлена через сайт"
-tools/mynotch-sub update "Claude Pro" --price 22
-tools/mynotch-sub remove "Claude Pro" --by "Claude Code"
+tools/mynotch-sub add "Claude Max" 100 --currency USD --cycle month --next 2026-12-28 --note "основной тариф" --by "Claude Code"
+tools/mynotch-sub update "Claude Max" --price 100 --by "Claude Code"
+tools/mynotch-sub remove "Claude Max" --by "Claude Code"
 tools/mynotch-sub list
-tools/mynotch-sub watch 85 --charging   # передать заряд Apple Watch (0..100%)
 ```
 
-Всегда указывай своё имя: `--by "Claude Code"` (или переменная `MYNOTCH_AGENT`). Оно видно пользователю в настройках, раздел «Активность агентов», и на метке записи. Все изменения пишутся в `~/.mynotch/changelog.jsonl`.
+## 2. Подключение API-квот и реального расхода токенов ИИ
 
-Если запускаешь не из корня репозитория, укажи полный путь. Остров подхватит изменение примерно за секунду.
+Остров умеет отслеживать реальное потребление квот по API и по локальным логам сессий:
 
-## Правила
+```bash
+# Локальный подсчёт реальных токенов на этом Mac (без API-ключей):
+tools/mynotch-sub quota connect claude_code_local --limit 5000000 --by "Claude Code"
+tools/mynotch-sub quota connect codex_local --limit 5000000 --by "Codex"
 
-1. **Не выдумывай данные.** Цену, валюту, период и дату следующего списания бери из того, что сказал пользователь, или из чека/письма, которое он показал. Если чего-то нет, спроси.
-2. `--next` — дата следующего списания в формате `YYYY-MM-DD`. Прошедшая дата допустима: остров сам сдвинет её вперёд по периоду.
-3. `--cycle`: `month`, `year` или `week`. `--currency`: код ISO (`USD`, `EUR`, `RUB`, `GBP`).
-4. Имя уникально без учёта регистра. Повторный `add` обновляет запись, дублей не будет.
-5. Не меняй и не удаляй чужие записи без прямой просьбы пользователя.
-6. Не храни в `--note` пароли, номера карт и ключи API. Только короткие заметки вроде тарифа или способа оплаты.
-7. Не отправляй файл `~/.mynotch/subscriptions.json` никуда и не коммить его: это личные финансовые данные.
+# Прямое подключение по API-ключу (ключ безопасно сохраняется в Связку ключей macOS Keychain, не в JSON):
+tools/mynotch-sub quota connect openrouter --key "$OPENROUTER_API_KEY" --limit 50 --by "Claude Code"
+tools/mynotch-sub quota connect openai --key "$OPENAI_ADMIN_KEY" --limit 100 --by "Codex"
+tools/mynotch-sub quota connect anthropic --key "$ANTHROPIC_ADMIN_KEY" --limit 100 --by "Claude Code"
+tools/mynotch-sub quota connect deepseek --key "$DEEPSEEK_API_KEY" --by "Claude Code"
 
-## Формат файла `~/.mynotch/subscriptions.json`
+# Обновление кастомного счётчика веб-подписки (например Cursor Pro или лимит запросов):
+tools/mynotch-sub quota set "Cursor Pro" --used 310 --limit 500 --unit "запр." --by "Claude Code"
 
-```json
-[
-  {"name": "ChatGPT Plus", "price": 20, "currency": "USD", "cycle": "month", "next": "2026-12-20", "note": ""}
-]
+# Список и удаление квот:
+tools/mynotch-sub quota list
+tools/mynotch-sub quota remove "Cursor Pro" --by "Claude Code"
 ```
 
-## Заметки
+## 3. Мост заряда Apple Watch
 
-Если узнал что-то полезное для следующих агентов (например, как у сервиса считается дата списания), добавь короткий файл в `notes/`: `notes/<сервис>.md`. Секретов в заметках быть не должно. Подробности в `notes/README.md`.
+```bash
+tools/mynotch-sub watch 85 --charging
+```
 
-## Проверка
+## Правила безопасности
 
-После изменений выполни `tools/mynotch-sub list` и убедись, что запись на месте.
+1. **Не выдумывай цены, лимиты и ключи.** Бери только подтверждённые пользователем данные или переменные окружения по его прямому запросу.
+2. **Никогда не пиши API-ключи в `--note` или открытые файлы.** Флаг `--key` в `quota connect` сохраняет секрет в системный macOS Keychain (`io.github.lookforexcuses.mynotch.apikeys`), а в `~/.mynotch/quotas.json` остаётся только маска вида `sk-or-…1a2b`.
+3. Всегда передавай `--by "<Имя агента>"` (или переменную `MYNOTCH_AGENT`), чтобы действие отобразилось в журнале `~/.mynotch/changelog.jsonl`.
+4. Не отправляй файлы из `~/.mynotch/` во внешние сети и не коммить их в Git.

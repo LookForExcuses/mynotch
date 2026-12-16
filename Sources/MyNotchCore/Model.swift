@@ -11,17 +11,28 @@ public final class Model: ObservableObject {
     public let subsURL: URL
     public let logURL: URL
 
-    @Published public var expanded = false { didSet { if oldValue != expanded { onChange?() } } }
+    @Published public var expanded = false {
+        didSet {
+            if !expanded && !activeInlineDrawer.isEmpty {
+                activeInlineDrawer = ""
+            }
+            if oldValue != expanded { onChange?() }
+        }
+    }
     @Published public var hover = false { didSet { refresh() } }
     @Published public var pinned: Bool { didSet { ud.set(pinned, forKey: "pinned"); refresh() } }
     @Published public var width: Double { didSet { ud.set(width, forKey: "width"); onChange?() } }
     @Published public var height: Double { didSet { ud.set(height, forKey: "height"); onChange?() } }
     @Published public var resizing = false
+    @Published public var activeInlineDrawer: String = "" { didSet { if oldValue != activeInlineDrawer { onChange?() } } }
+    @Published public var customPomoInput: String = "45"
 
     // Виджеты и оформление
-    @Published public var showWings: Bool { didSet { ud.set(showWings, forKey: "showWings"); onChange?() } }
+    @Published public var showWings: Bool { didSet { ud.set(showWings, forKey: "showWings"); syncAudioTap(); onChange?() } }
     @Published public var autoTintWaveform: Bool { didSet { ud.set(autoTintWaveform, forKey: "autoTintWaveform") } }
-    @Published public var showEQ: Bool { didSet { ud.set(showEQ, forKey: "showEQ") } }
+    @Published public var showEQ: Bool { didSet { ud.set(showEQ, forKey: "showEQ"); syncAudioTap() } }
+    @Published public var eqStyleRaw: String { didSet { ud.set(eqStyleRaw, forKey: "eqStyle") } }
+    @Published public var showQuotas: Bool { didSet { ud.set(showQuotas, forKey: "showQuotas") } }
     @Published public var showBattery: Bool { didSet { ud.set(showBattery, forKey: "showBattery") } }
     @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
     @Published public var showPomodoro: Bool { didSet { ud.set(showPomodoro, forKey: "showPomodoro") } }
@@ -45,7 +56,7 @@ public final class Model: ObservableObject {
         didSet {
             ud.set(calendarOn, forKey: "calendarOn")
             if timersActive {
-                if calendarOn { CalendarService.shared.enable() } else { CalendarService.shared.stop() }
+                if calendarOn { CalendarService.shared.enable(activateAppForPrompt: true) } else { CalendarService.shared.stop() }
             }
         }
     }
@@ -62,10 +73,11 @@ public final class Model: ObservableObject {
     // Геометрия выреза и состояние
     @Published public var notchW: CGFloat = 200
     @Published public var notchH: CGFloat = 32
-    @Published public var battery = "—"
+    @Published public var battery = "--"
     @Published public var time = ""
     @Published public var nowPlaying: NowPlayingTrack? {
         didSet {
+            syncAudioTap()
             if (oldValue != nil) != (nowPlaying != nil) {
                 onChange?()
             }
@@ -104,11 +116,13 @@ public final class Model: ObservableObject {
         self.logURL = logURL
 
         self.pinned = defaults.bool(forKey: "pinned")
-        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 460))
-        self.height = min(440, max(160, defaults.object(forKey: "height") as? Double ?? 215))
+        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 480))
+        self.height = min(460, max(160, defaults.object(forKey: "height") as? Double ?? 220))
         self.showWings = defaults.object(forKey: "showWings") as? Bool ?? true
         self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
+        self.eqStyleRaw = defaults.string(forKey: "eqStyle") ?? EqualizerStyle.bars.rawValue
+        self.showQuotas = defaults.object(forKey: "showQuotas") as? Bool ?? true
         self.showBattery = defaults.object(forKey: "showBattery") as? Bool ?? true
         self.showClock = defaults.object(forKey: "showClock") as? Bool ?? true
         self.showPomodoro = defaults.object(forKey: "showPomodoro") as? Bool ?? true
@@ -126,7 +140,7 @@ public final class Model: ObservableObject {
         self.quietFrom = defaults.object(forKey: "quietFrom") as? Int ?? 22
         self.quietTo = defaults.object(forKey: "quietTo") as? Int ?? 8
 
-        self.calendarOn = defaults.bool(forKey: "calendarOn")
+        self.calendarOn = defaults.object(forKey: "calendarOn") as? Bool ?? true
         self.devicesOn = defaults.object(forKey: "devicesOn") as? Bool ?? true
         self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
 
@@ -140,14 +154,34 @@ public final class Model: ObservableObject {
     }
 
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
+    public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
 
-    /// Показывать ли компактные боковые «ушки» у выреза (как на iPhone 16 Pro Max).
     public var wingsVisible: Bool { showWings && nowPlaying != nil }
 
-    /// Ширина острова в свёрнутом состоянии (с учётом боковых ушек музыки).
     public var collapsedWidth: CGFloat {
         wingsVisible ? (notchW + 2 * Model.wingWidth + 2 * Model.topFillet) : notchW
+    }
+
+    /// Эффективная высота раскрытого острова (плавно добавляет место для открытой мини-панели Помодоро или Календаря).
+    public var effectiveExpandedHeight: CGFloat {
+        let base = CGFloat(height)
+        guard !activeInlineDrawer.isEmpty else { return base }
+        return min(460, max(base + 58, 255))
+    }
+
+    public func toggleDrawer(_ name: String) {
+        if activeInlineDrawer == name {
+            activeInlineDrawer = ""
+        } else {
+            activeInlineDrawer = name
+        }
+    }
+
+    private func syncAudioTap() {
+        guard timersActive else { return }
+        let wantTap = (showEQ || showWings) && (nowPlaying?.playing == true)
+        AudioBeatService.shared.setPlaying(wantTap)
     }
 
     public var accentColor: Color {
@@ -189,7 +223,10 @@ public final class Model: ObservableObject {
             hoverWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: item)
         } else {
-            hover = false
+            // Небольшая задержка закрытия, чтобы курсор не схлопывал остров при клике по чипам
+            let item = DispatchWorkItem { [weak self] in self?.hover = false }
+            hoverWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
         }
     }
 
@@ -239,7 +276,6 @@ public final class Model: ObservableObject {
         }
     }
 
-    /// Проверяет списания за 1 день и превышение бюджета. Принимает `now` и обработчик `deliver` для детерминированных автотестов.
     public func checkNotifications(now: Date = Date(), calendar: Calendar = .current, deliver: (String, String) -> Void = Notifier.send) {
         guard notifyEnabled else { return }
         let hour = calendar.component(.hour, from: now)
@@ -267,7 +303,7 @@ public final class Model: ObservableObject {
     public func exportDict() -> [String: Any] {
         let subsJSON = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(subs))) ?? []
         return [
-            "version": 2,
+            "version": 3,
             "subscriptions": subsJSON,
             "settings": [
                 "width": width,
@@ -276,6 +312,8 @@ public final class Model: ObservableObject {
                 "showWings": showWings,
                 "autoTintWaveform": autoTintWaveform,
                 "showEQ": showEQ,
+                "eqStyle": eqStyleRaw,
+                "showQuotas": showQuotas,
                 "showBattery": showBattery,
                 "showClock": showClock,
                 "showPomodoro": showPomodoro,
@@ -305,11 +343,13 @@ public final class Model: ObservableObject {
     public func apply(_ d: [String: Any]) {
         if let st = d["settings"] as? [String: Any] {
             if let v = st["width"] as? Double { width = min(800, max(380, v)) }
-            if let v = st["height"] as? Double { height = min(440, max(160, v)) }
+            if let v = st["height"] as? Double { height = min(460, max(160, v)) }
             if let v = st["pinned"] as? Bool { pinned = v }
             if let v = st["showWings"] as? Bool { showWings = v }
             if let v = st["autoTintWaveform"] as? Bool { autoTintWaveform = v }
             if let v = st["showEQ"] as? Bool { showEQ = v }
+            if let v = st["eqStyle"] as? String { eqStyleRaw = v }
+            if let v = st["showQuotas"] as? Bool { showQuotas = v }
             if let v = st["showBattery"] as? Bool { showBattery = v }
             if let v = st["showClock"] as? Bool { showClock = v }
             if let v = st["showPomodoro"] as? Bool { showPomodoro = v }
@@ -342,6 +382,10 @@ public final class Model: ObservableObject {
         time = f.string(from: Date())
         updateMusic()
         loadSubs()
+        if tick % 2 == 0 {
+            QuotaService.shared.reloadFromDiskIfChanged()
+            loadLog()
+        }
         if showDownloads { DownloadsService.shared.poll() }
         tick += 1
         if tick % 60 == 2 { checkNotifications() }

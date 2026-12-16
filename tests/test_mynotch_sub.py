@@ -13,10 +13,14 @@ class MyNotchSubCLITests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.subs_file = os.path.join(self.tmp.name, "subscriptions.json")
         self.dev_file = os.path.join(self.tmp.name, "devices.json")
+        self.quotas_file = os.path.join(self.tmp.name, "quotas.json")
         self.env = {
             **os.environ,
             "MYNOTCH_SUBS_FILE": self.subs_file,
             "MYNOTCH_DEVICES_FILE": self.dev_file,
+            "MYNOTCH_QUOTAS_FILE": self.quotas_file,
+            "MYNOTCH_SKIP_KEYCHAIN": "1",
+            "MYNOTCH_OFFLINE_PROBE": "1",
         }
 
     def tearDown(self):
@@ -60,6 +64,39 @@ class MyNotchSubCLITests(unittest.TestCase):
 
         bad = self.run_cli("watch", "150")
         self.assertNotEqual(bad.returncode, 0)
+
+    def test_quota_connect_set_list_and_remove(self):
+        r = self.run_cli(
+            "quota", "connect", "openrouter",
+            "--key", "sk-or-v1-1234567890abcdef",
+            "--limit", "50",
+            "--by", "Claude Code",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+        r = self.run_cli(
+            "quota", "set", "Cursor Pro",
+            "--used", "310", "--limit", "500", "--unit", "запр.",
+            "--by", "Codex",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+        quotas = json.loads(self.run_cli("quota", "list", "--json").stdout)
+        self.assertEqual(len(quotas), 2)
+        or_q = next(q for q in quotas if q["provider"] == "openrouter")
+        # Убеждаемся, что сырой API-ключ никогда не попадает в quotas.json
+        self.assertNotIn("1234567890abcdef", json.dumps(quotas))
+        self.assertEqual(or_q["limit"], 50.0)
+        self.assertEqual(or_q["source"], "Claude Code")
+
+        cur_q = next(q for q in quotas if q["title"] == "Cursor Pro")
+        self.assertEqual(cur_q["used"], 310.0)
+        self.assertEqual(cur_q["limit"], 500.0)
+
+        r = self.run_cli("quota", "remove", "Cursor Pro", "--by", "Codex")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        quotas_after = json.loads(self.run_cli("quota", "list", "--json").stdout)
+        self.assertEqual(len(quotas_after), 1)
 
 
 if __name__ == "__main__":

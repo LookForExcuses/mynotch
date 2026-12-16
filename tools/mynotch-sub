@@ -1,47 +1,91 @@
 #!/usr/bin/env python3
-"""mynotch-sub — управление подписками MyNotch (только стандартная библиотека Python 3).
+"""mynotch-sub: управление подписками, API-квотами и часами MyNotch (стандартная библиотека Python 3).
 
-Файл данных: ~/.mynotch/subscriptions.json (переопределяется MYNOTCH_SUBS_FILE).
-Запись атомарная, остров подхватывает изменения в течение ~1 секунды.
+Файлы данных: ~/.mynotch/subscriptions.json и ~/.mynotch/quotas.json.
+Запись атомарная, остров подхватывает изменения автоматически.
 
   mynotch-sub list [--json]
   mynotch-sub add NAME PRICE --next YYYY-MM-DD [--currency USD] [--cycle month|year|week] [--note TEXT]
   mynotch-sub update NAME [--price P] [--next D] [--currency C] [--cycle X] [--note T]
   mynotch-sub remove NAME
   mynotch-sub watch PERCENT [--charging] [--name "Apple Watch"]
---by NAME (или MYNOTCH_AGENT) — имя агента, видно пользователю в настройках.
-add с существующим именем (без учёта регистра) обновляет запись, дубли не создаются.
+  mynotch-sub quota list [--json]
+  mynotch-sub quota connect PROVIDER [--key KEY] [--limit 50] [--title NAME] [--by AGENT]
+  mynotch-sub quota set TITLE --used NUM [--limit NUM] [--unit "$"] [--by AGENT]
+  mynotch-sub quota remove TITLE [--by AGENT]
 """
-import argparse, json, os, sys, tempfile
-from datetime import datetime, timezone
+import argparse
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
 
 PATH = os.environ.get("MYNOTCH_SUBS_FILE", os.path.expanduser("~/.mynotch/subscriptions.json"))
 DEVICES_PATH = os.environ.get("MYNOTCH_DEVICES_FILE", os.path.join(os.path.dirname(PATH), "devices.json"))
+QUOTAS_PATH = os.environ.get("MYNOTCH_QUOTAS_FILE", os.path.join(os.path.dirname(PATH), "quotas.json"))
+KEYCHAIN_SERVICE = "io.github.lookforexcuses.mynotch.apikeys"
 CYCLES = ("week", "month", "year")
+PROVIDERS = (
+    "openrouter",
+    "openai",
+    "anthropic",
+    "deepseek",
+    "claude_code_local",
+    "codex_local",
+    "agent_manual",
+)
+PROVIDER_TITLES = {
+    "openrouter": ("OpenRouter", "$"),
+    "openai": ("OpenAI", "$"),
+    "anthropic": ("Anthropic", "$"),
+    "deepseek": ("DeepSeek", "$"),
+    "claude_code_local": ("Claude Code", "ток."),
+    "codex_local": ("Codex", "ток."),
+    "agent_manual": ("Квота", "запр."),
+}
 LOG = os.path.join(os.path.dirname(PATH), "changelog.jsonl")
+
 
 def log(action, name, by):
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-                            "by": by, "action": action, "name": name}, ensure_ascii=False) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+                    "by": by,
+                    "action": action,
+                    "name": name,
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
 
-def load():
-    if not os.path.exists(PATH):
+
+def load_json_list(path):
+    if not os.path.exists(path):
         return []
-    with open(PATH, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, list):
-        sys.exit(f"error: {PATH} must contain a JSON array")
+        sys.exit(f"error: {path} must contain a JSON array")
     return data
 
-def save(items):
-    os.makedirs(os.path.dirname(PATH), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(PATH), suffix=".tmp")
+
+def save_json_list(path, items):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write("\n")
-    os.replace(tmp, PATH)
+    os.replace(tmp, path)
+
 
 def date_arg(v):
     try:
@@ -50,26 +94,311 @@ def date_arg(v):
         sys.exit(f"error: date must be YYYY-MM-DD, got {v!r}")
     return v
 
-def find(items, name):
+
+def find_by_key(items, key, value):
     for it in items:
-        if it["name"].lower() == name.lower():
+        if str(it.get(key, "")).lower() == value.lower():
             return it
+    return None
+
+
+def mask_key(key):
+    clean = key.strip()
+    if len(clean) <= 8:
+        return "••••"
+    return f"{clean[:6]}…{clean[-4:]}"
+
+
+def store_keychain(account_id, key):
+    if os.environ.get("MYNOTCH_SKIP_KEYCHAIN") == "1":
+        return
+    subprocess.run(
+        [
+            "/usr/bin/security",
+            "add-generic-password",
+            "-U",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            account_id,
+            "-w",
+            key,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def delete_keychain(account_id):
+    if os.environ.get("MYNOTCH_SKIP_KEYCHAIN") == "1":
+        return
+    subprocess.run(
+        [
+            "/usr/bin/security",
+            "delete-generic-password",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            account_id,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def scan_local_tokens(provider):
+    cutoff = (datetime.now() - timedelta(days=30)).timestamp()
+    if provider == "claude_code_local":
+        pattern = os.path.expanduser("~/.claude/projects/**/*.jsonl")
+        total = 0.0
+        msgs = 0
+        for p in glob.glob(pattern, recursive=True):
+            try:
+                if os.path.getmtime(p) < cutoff:
+                    continue
+                with open(p, encoding="utf-8", errors="ignore") as f:
+                    for line in f:
+                        if '"usage"' not in line:
+                            continue
+                        obj = json.loads(line)
+                        msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
+                        u = msg.get("usage") if isinstance(msg, dict) else None
+                        if isinstance(u, dict):
+                            t = (
+                                float(u.get("input_tokens", 0) or 0)
+                                + float(u.get("output_tokens", 0) or 0)
+                                + float(u.get("cache_creation_input_tokens", 0) or 0)
+                            )
+                            if t > 0:
+                                total += t
+                                msgs += 1
+            except Exception:
+                continue
+        return total, f"30 дн.: {msgs} сообщ."
+
+    if provider == "codex_local":
+        pattern = os.path.expanduser("~/.codex/sessions/**/*.jsonl")
+        total = 0.0
+        sessions = 0
+        for p in glob.glob(pattern, recursive=True):
+            try:
+                if os.path.getmtime(p) < cutoff:
+                    continue
+                max_sess = 0.0
+                with open(p, encoding="utf-8", errors="ignore") as f:
+                    for line in f:
+                        if "total_token_usage" not in line:
+                            continue
+                        obj = json.loads(line)
+                        u = obj.get("payload", {}).get("info", {}).get("total_token_usage", {})
+                        if isinstance(u, dict):
+                            tot = float(
+                                u.get("total_tokens")
+                                or (float(u.get("input_tokens", 0)) + float(u.get("output_tokens", 0)))
+                            )
+                            if tot > max_sess:
+                                max_sess = tot
+                if max_sess > 0:
+                    total += max_sess
+                    sessions += 1
+            except Exception:
+                continue
+        return total, f"30 дн.: {sessions} сессий"
+
+    return 0.0, "Подключено"
+
+
+def probe_remote_api(provider, key):
+    if not key or os.environ.get("MYNOTCH_OFFLINE_PROBE") == "1":
+        return None, None, None
+    try:
+        if provider == "openrouter":
+            req = urllib.request.Request(
+                "https://openrouter.ai/api/v1/key",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                d = json.loads(resp.read().decode("utf-8")).get("data", {})
+                used = float(d.get("usage_monthly") or d.get("usage") or 0.0)
+                lim = float(d.get("limit") or 0.0) if d.get("limit") is not None else None
+                return used, lim, "Проверено по API"
+        if provider == "deepseek":
+            req = urllib.request.Request(
+                "https://api.deepseek.com/user/balance",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                infos = json.loads(resp.read().decode("utf-8")).get("balance_infos", [])
+                if infos:
+                    bal = float(infos[0].get("total_balance", 0.0))
+                    return bal, None, "Баланс проверен по API"
+    except Exception as exc:
+        return None, None, f"Сохранено (ответ API: {exc})"
+    return None, None, "Ключ сохранён в Связке ключей"
+
+
+def handle_quota(a):
+    quotas = load_json_list(QUOTAS_PATH)
+    now_hm = datetime.now().strftime("%H:%M")
+
+    if a.qcmd == "list":
+        if a.json:
+            print(json.dumps(quotas, ensure_ascii=False, indent=2))
+        else:
+            for q in quotas:
+                lim_part = f' / {q["limit"]}' if q.get("limit", 0) > 0 else ""
+                print(f'{q["title"]} [{q["provider"]}]: {q["used"]}{lim_part} {q.get("unit","")} ({q.get("status","")})')
+        return
+
+    if a.qcmd == "remove":
+        target = find_by_key(quotas, "title", a.title) or find_by_key(quotas, "id", a.title)
+        if not target:
+            sys.exit(f"error: no quota named {a.title!r}")
+        delete_keychain(target["id"])
+        quotas = [q for q in quotas if q["id"] != target["id"]]
+        save_json_list(QUOTAS_PATH, quotas)
+        log("quota-remove", target["title"], a.by)
+        print(f'removed quota {target["title"]}')
+        return
+
+    if a.qcmd == "connect":
+        default_title, default_unit = PROVIDER_TITLES[a.provider]
+        title = (a.title or default_title).strip()
+        needs_key = a.provider in ("openrouter", "openai", "anthropic", "deepseek")
+        if needs_key and not a.key:
+            sys.exit(f"error: provider {a.provider} requires --key")
+
+        existing = find_by_key(quotas, "title", title)
+        acc_id = existing["id"] if existing else f"{a.provider}-{uuid.uuid4().hex[:8]}"
+        if needs_key:
+            store_keychain(acc_id, a.key.strip())
+
+        used = 0.0
+        limit = float(a.limit or 0.0)
+        status = "Подключено"
+        if a.provider in ("claude_code_local", "codex_local"):
+            used, status = scan_local_tokens(a.provider)
+        elif needs_key:
+            p_used, p_lim, p_status = probe_remote_api(a.provider, a.key.strip())
+            if p_used is not None:
+                used = p_used
+            if p_lim is not None and limit <= 0:
+                limit = p_lim
+            if p_status:
+                status = p_status
+
+        record = {
+            "id": acc_id,
+            "isBalanceMode": a.provider == "deepseek",
+            "keyHint": mask_key(a.key) if needs_key else "локально",
+            "limit": limit,
+            "provider": a.provider,
+            "source": a.by,
+            "status": status,
+            "title": title,
+            "unit": default_unit,
+            "updatedAt": now_hm,
+            "used": used,
+        }
+        if existing:
+            existing.update(record)
+        else:
+            quotas.append(record)
+        save_json_list(QUOTAS_PATH, quotas)
+        log("quota-connect", title, a.by)
+        print(f"connected quota {title}: used={used} limit={limit} {default_unit}")
+        return
+
+    if a.qcmd == "set":
+        existing = find_by_key(quotas, "title", a.title)
+        if not existing:
+            existing = {
+                "id": f"agent_manual-{uuid.uuid4().hex[:8]}",
+                "isBalanceMode": False,
+                "keyHint": "агент",
+                "limit": float(a.limit or 0.0),
+                "provider": "agent_manual",
+                "source": a.by,
+                "status": f"Обновлено агентом {a.by} ({now_hm})",
+                "title": a.title,
+                "unit": a.unit or "запр.",
+                "updatedAt": now_hm,
+                "used": float(a.used),
+            }
+            quotas.append(existing)
+        else:
+            existing["used"] = float(a.used)
+            if a.limit is not None:
+                existing["limit"] = float(a.limit)
+            if a.unit:
+                existing["unit"] = a.unit
+            existing["source"] = a.by
+            existing["updatedAt"] = now_hm
+            existing["status"] = f"Обновлено агентом {a.by} ({now_hm})"
+        save_json_list(QUOTAS_PATH, quotas)
+        log("quota-set", existing["title"], a.by)
+        print(f'saved quota {existing["title"]}: {existing["used"]}/{existing["limit"]} {existing["unit"]}')
+
 
 def main():
     ap = argparse.ArgumentParser(prog="mynotch-sub")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    l = sub.add_parser("list"); l.add_argument("--json", action="store_true")
+    l = sub.add_parser("list")
+    l.add_argument("--json", action="store_true")
+
     for c in ("add", "update"):
-        p = sub.add_parser(c); p.add_argument("name")
+        p = sub.add_parser(c)
+        p.add_argument("name")
         if c == "add":
-            p.add_argument("price", type=float); p.add_argument("--next", required=True)
+            p.add_argument("price", type=float)
+            p.add_argument("--next", required=True)
         else:
-            p.add_argument("--price", type=float); p.add_argument("--next")
-        p.add_argument("--currency"); p.add_argument("--cycle", choices=CYCLES); p.add_argument("--note")
-        p.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"), help="кто вносит запись (имя агента)")
-    r = sub.add_parser("remove"); r.add_argument("name"); r.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
-    w = sub.add_parser("watch"); w.add_argument("level", type=int); w.add_argument("--charging", action="store_true"); w.add_argument("--name", default="Apple Watch")
+            p.add_argument("--price", type=float)
+            p.add_argument("--next")
+        p.add_argument("--currency")
+        p.add_argument("--cycle", choices=CYCLES)
+        p.add_argument("--note")
+        p.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"), help="имя агента")
+
+    r = sub.add_parser("remove")
+    r.add_argument("name")
+    r.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
+
+    w = sub.add_parser("watch")
+    w.add_argument("level", type=int)
+    w.add_argument("--charging", action="store_true")
+    w.add_argument("--name", default="Apple Watch")
+
+    q = sub.add_parser("quota")
+    qsub = q.add_subparsers(dest="qcmd", required=True)
+    ql = qsub.add_parser("list")
+    ql.add_argument("--json", action="store_true")
+
+    qc = qsub.add_parser("connect")
+    qc.add_argument("provider", choices=PROVIDERS)
+    qc.add_argument("--key", default="")
+    qc.add_argument("--limit", type=float, default=0.0)
+    qc.add_argument("--title", default="")
+    qc.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
+
+    qs = qsub.add_parser("set")
+    qs.add_argument("title")
+    qs.add_argument("--used", type=float, required=True)
+    qs.add_argument("--limit", type=float)
+    qs.add_argument("--unit", default="")
+    qs.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
+
+    qr = qsub.add_parser("remove")
+    qr.add_argument("title")
+    qr.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
+
     a = ap.parse_args()
+
+    if a.cmd == "quota":
+        handle_quota(a)
+        return
 
     if a.cmd == "watch":
         if not (0 <= a.level <= 100):
@@ -84,30 +413,56 @@ def main():
         print(f"watch battery saved: {a.level}%")
         return
 
-    items = load()
+    items = load_json_list(PATH)
 
     if a.cmd == "list":
         if a.json:
             print(json.dumps(items, ensure_ascii=False, indent=2))
         for it in items if not a.json else []:
-            print(f'{it["name"]}: {it["price"]} {it.get("currency","USD")}/{it.get("cycle","month")}, next {it["next"]}'
-                  + (f' — {it["note"]}' if it.get("note") else ""))
+            note_part = f' ({it["note"]})' if it.get("note") else ""
+            print(
+                f'{it["name"]}: {it["price"]} {it.get("currency","USD")}/{it.get("cycle","month")}, next {it["next"]}{note_part}'
+            )
         return
+
     if a.cmd == "remove":
-        n = len(items); items = [i for i in items if i["name"].lower() != a.name.lower()]
-        if len(items) == n: sys.exit(f"error: no subscription named {a.name!r}")
-        save(items); log("remove", a.name, a.by); print(f"removed {a.name}"); return
+        n = len(items)
+        items = [i for i in items if i["name"].lower() != a.name.lower()]
+        if len(items) == n:
+            sys.exit(f"error: no subscription named {a.name!r}")
+        save_json_list(PATH, items)
+        log("remove", a.name, a.by)
+        print(f"removed {a.name}")
+        return
 
-    it = find(items, a.name)
-    if a.cmd == "update" and not it: sys.exit(f"error: no subscription named {a.name!r}")
+    it = find_by_key(items, "name", a.name)
+    if a.cmd == "update" and not it:
+        sys.exit(f"error: no subscription named {a.name!r}")
     if a.cmd == "add" and not it:
-        it = {"name": a.name, "price": a.price, "currency": "USD", "cycle": "month", "next": date_arg(a.next), "note": "", "source": a.by}
+        it = {
+            "name": a.name,
+            "price": a.price,
+            "currency": "USD",
+            "cycle": "month",
+            "next": date_arg(a.next),
+            "note": "",
+            "source": a.by,
+        }
         items.append(it)
-    if a.price is not None: it["price"] = a.price
-    if a.next: it["next"] = date_arg(a.next)
-    if a.currency: it["currency"] = a.currency.upper()
-    if a.cycle: it["cycle"] = a.cycle
-    if a.note is not None: it["note"] = a.note
-    save(items); log(a.cmd, it["name"], a.by); print(f'saved {it["name"]}')
+    if a.price is not None:
+        it["price"] = a.price
+    if a.next:
+        it["next"] = date_arg(a.next)
+    if a.currency:
+        it["currency"] = a.currency.upper()
+    if a.cycle:
+        it["cycle"] = a.cycle
+    if a.note is not None:
+        it["note"] = a.note
+    save_json_list(PATH, items)
+    log(a.cmd, it["name"], a.by)
+    print(f'saved {it["name"]}')
 
-main()
+
+if __name__ == "__main__":
+    main()

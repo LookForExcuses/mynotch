@@ -6,13 +6,13 @@
 
 <p align="center">
   Нативный Dynamic Island для MacBook с вырезом экрана (macOS 13+, Apple Silicon).<br>
-  Чистый SwiftUI и AppKit, вес архива 1.53 МБ, без Electron и сторонних зависимостей.
+  Чистый SwiftUI и AppKit, вес архива 1.76 МБ, без Electron и сторонних зависимостей.
 </p>
 
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.5.0)</strong></a>
+  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.6.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
 </p>
@@ -44,10 +44,10 @@ curl -fsSL https://mynotch.vercel.app/install.sh | bash
 
 ## Возможности
 
-- **Музыка в стиле iPhone 16 Pro Max:** поддержка Spotify, Apple Music и VOX. В свёрнутом режиме по бокам от камеры отображаются мини-обложка и звуковая волна, автоматически окрашенная в доминирующий тон обложки трека.
-- **AirPods и Apple Watch:** отображение заряда наушников и кейса по Bluetooth (`SPBluetoothDataType`), а также заряда Apple Watch (напрямую по Bluetooth либо через локальный CLI / Команды iOS в iCloud Drive).
-- **Учёт подписок и ИИ-агенты:** расчёт ближайшего списания на острове, контроль месячного бюджета с мультивалютным пересчётом (`USD`, `EUR`, `RUB`), уведомление за день до оплаты с тихим режимом (`22:00..08:00`) и CLI `tools/mynotch-sub` для Claude Code, Codex CLI и Gemini CLI.
-- **Календарь, Помодоро и загрузки:** показ ближайшей встречи через `EventKit`, встроенный таймер фокусировки и живой индикатор активных загрузок из `~/Downloads`.
+- **Живой эквалайзер в такт музыке (4 стиля):** захват реального ритма системного аудиовыхода через `CoreAudio Process Tap` + `Accelerate vDSP` (БПФ на 9 полос и импульс бас-бочки, 0% нагрузки на паузе). В настройках или кликом прямо на острове переключаются 4 стиля: полоски iPhone, пульсирующий кружочек, звуковая волна и точечный спектр.
+- **Все подключённые Bluetooth-устройства и их заряд:** объединение `SPBluetoothDataType`, `IOBluetooth` и `IORegistry HID BatteryPercent` показывает все активные Bluetooth-соединения Мака (мыши, клавиатуры, трекпады, геймпады, наушники, колонки, AirPods и Apple Watch) с индивидуальными иконками и процентом заряда.
+- **Квоты ИИ по API (в 2-3 клика без агента и через CLI):** прямое подключение `OpenRouter`, `OpenAI`, `Anthropic` и `DeepSeek` с безопасным хранением ключей в macOS Keychain, подсчёт реальных токенов `Claude Code` и `Codex CLI` в 1 клик без ключей по локальным логам, а также команды `tools/mynotch-sub quota` для ИИ-агентов.
+- **Синхронизация с Календарём и гибкий Помодоро:** мгновенная `EventKit`-синхронизация расписания на 7 дней с выбором календарей (iCloud, Google, Exchange) и гибкий таймер Помодоро с установкой любого времени от 1 до 240 минут и подстройкой `+1м / +5м` прямо на острове.
 - **Гибкая геометрия и хоткеи:** плавное растягивание окна за правый нижний угол (адаптивная вёрстка без наложений вплоть до `380x160`), закрепление поверх окон, выбор монитора, темы оформления и глобальная горячая клавиша `⌥⌘N` (`Carbon HIToolbox`).
 - **Резервные копии и автообновление:** экспорт и импорт всех настроек и подписок в единый JSON-файл, проверка свежих релизов на GitHub и обновление в один клик.
 
@@ -76,7 +76,7 @@ tools/mynotch-sub watch 88
 
 ```bash
 xcode-select --install   # один раз, если инструменты ещё не стоят
-./scripts/test.sh        # запуск 58 проверок Swift + 6 тестов Python CLI и веба
+./scripts/test.sh        # запуск 81 проверки Swift + 7 тестов Python CLI и веба
 ./scripts/build-app.sh   # сборка dist/MyNotch.app и архива dist/MyNotch.zip
 ```
 

@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSSize(width: model.collapsedWidth + 6, height: model.notchH)
     }
 
+    var expandedPanelSize: NSSize {
+        NSSize(width: model.width + 16, height: Double(model.effectiveExpandedHeight))
+    }
+
     func rectFor(_ size: NSSize) -> NSRect {
         let f = screen.frame
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
@@ -20,10 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applyFrame() {
         guard panel != nil else { return }
         if model.expanded {
-            panel.setFrame(rectFor(NSSize(width: model.width + 16, height: model.height)), display: true)
+            panel.setFrame(rectFor(expandedPanelSize), display: true)
         } else {
             let target = collapsedSize
-            // Если панель сейчас меньше нужного размера (например, только что появились боковые ушки музыки), расширяем сразу.
             if panel.frame.width < target.width {
                 panel.setFrame(rectFor(target), display: true)
             } else {
@@ -39,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 600, height: 560),
+                contentRect: .init(x: 0, y: 0, width: 650, height: 620),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -101,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onScreenChange = { [weak self] in
             guard let self = self else { return }
             self.pickScreen()
-            let target = self.model.expanded ? NSSize(width: self.model.width + 16, height: self.model.height) : self.collapsedSize
+            let target = self.model.expanded ? self.expandedPanelSize : self.collapsedSize
             self.panel.setFrame(self.rectFor(target), display: true)
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }
@@ -121,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKey()
         if model.calendarOn { CalendarService.shared.enable() }
         if model.devicesOn { DevicesService.shared.start() }
+        QuotaService.shared.startPeriodicSync()
     }
 }
 

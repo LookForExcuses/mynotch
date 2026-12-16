@@ -2,7 +2,7 @@
 # Собирает MyNotch.app и MyNotch.zip в папке dist/. Нужны только Command Line Tools (xcode-select --install).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.5.0}"
+VERSION="${1:-0.6.0}"
 swift build -c release --product MyNotch
 APP="dist/MyNotch.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -21,9 +21,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>${VERSION}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Показывать трек Spotify и Apple Music в острове</string>
-<key>NSCalendarsUsageDescription</key><string>Показывать ближайшую встречу в острове</string>
-<key>NSCalendarsFullAccessUsageDescription</key><string>Показывать ближайшую встречу в острове</string>
+<key>NSAppleEventsUsageDescription</key><string>Показывать трек Spotify, Apple Music и VOX в острове</string>
+<key>NSCalendarsUsageDescription</key><string>Синхронизировать ближайшие встречи из Календаря с островом</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Синхронизировать ближайшие встречи из Календаря с островом</string>
+<key>NSAudioCaptureUsageDescription</key><string>Анализировать ритм системного звука для живого эквалайзера на острове (звук никуда не записывается и не передаётся)</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"

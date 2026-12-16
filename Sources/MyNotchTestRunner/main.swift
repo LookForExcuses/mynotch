@@ -301,5 +301,180 @@ run("IslandLayoutMetrics anti-overlap at small sizes") {
     expect(!wide.useShortClock && wide.showPlayerBadge, "full clock and player badge at wide size")
 }
 
+// 10. Все подключённые Bluetooth-соединения Мака + слияние с BLE HID (ioreg BatteryPercent)
+run("All Connected Bluetooth Devices & HID Battery Merge") {
+    let multiBT = """
+    {
+      "SPBluetoothDataType": [
+        {
+          "device_connected": [
+            {
+              "WH-1000XM4": {
+                "device_address": "11:22:33:44:55:01",
+                "device_batteryLevelMain": "75%",
+                "device_minorType": "Headphones"
+              }
+            },
+            {
+              "DualSense Wireless Controller": {
+                "device_address": "11:22:33:44:55:02",
+                "device_batteryLevelMain": "18%",
+                "device_minorType": "Gamepad"
+              }
+            },
+            {
+              "MX Master 3S": {
+                "device_address": "11:22:33:44:55:03",
+                "device_minorType": "Mouse"
+              }
+            },
+            {
+              "Divoom MiniToo-Audio": {
+                "device_address": "11:22:33:44:55:04",
+                "device_minorType": "Hi-Fi Stereo"
+              }
+            }
+          ]
+        }
+      ]
+    }
+    """.data(using: .utf8)!
+
+    let ioRegPlist = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <array>
+      <dict>
+        <key>Product</key><string>MX Master 3S</string>
+        <key>Transport</key><string>Bluetooth Low Energy</string>
+        <key>BatteryPercent</key><integer>64</integer>
+      </dict>
+      <dict>
+        <key>Product</key><string>Node 75 LP-1</string>
+        <key>Transport</key><string>Bluetooth Low Energy</string>
+        <key>BatteryPercent</key><integer>91</integer>
+      </dict>
+    </array>
+    </plist>
+    """.data(using: .utf8)!
+
+    let hid = DevicesService.parseIORegBatteryPlist(ioRegPlist)
+    expect(hid.count == 2, "parsed 2 BLE HID entries from ioreg XML")
+
+    let parsed = DevicesService.parseBluetoothJSON(multiBT, hidBatteries: hid)
+    expect(parsed.connectedDevices.count == 5, "all 5 active BT + BLE HID devices included, got \(parsed.connectedDevices.count)")
+
+    let mouse = parsed.connectedDevices.first { $0.name == "MX Master 3S" }
+    expect(mouse?.kind == .mouse && mouse?.battery == 64, "MX Master 3S merged 64% battery from ioreg")
+
+    let kb = parsed.connectedDevices.first { $0.name == "Node 75 LP-1" }
+    expect(kb?.kind == .keyboard && kb?.battery == 91, "BLE keyboard Node 75 LP-1 added from ioreg with 91%")
+
+    let pad = parsed.connectedDevices.first { $0.name.contains("DualSense") }
+    expect(pad?.kind == .gamepad && pad?.battery == 18 && pad?.isLowBattery == true, "DualSense detected as low battery gamepad")
+
+    let speaker = parsed.connectedDevices.first { $0.name.contains("Divoom") }
+    expect(speaker?.kind == .speaker && speaker?.connected == true && speaker?.battery == nil, "Connected BT speaker without battery sensor still visible")
+}
+
+// 11. Реальный спектральный анализатор звука (FFT БПФ: тишина, бас-бочка, высокие частоты) и стили эквалайзера
+run("AudioBeatService FFT Spectrum & Equalizer Styles") {
+    var base = 0.08
+    var peak = 0.04
+
+    // Тишина
+    let silence = [Float](repeating: 0, count: 512)
+    let silentFrame = AudioBeatService.analyzeMonoSamples(silence, bassBaseline: &base, rollingPeak: &peak)
+    expect(!silentFrame.isLiveAudio && silentFrame.rms == 0, "silence produces idle non-live frame")
+
+    // Суб-бас 93.75 Гц (точно бин 1 при 48 кГц / 512)
+    var bassWave = [Float](repeating: 0, count: 512)
+    for i in 0..<512 {
+        bassWave[i] = 0.65 * sin(2.0 * .pi * 93.75 * Float(i) / 48000.0)
+    }
+    var bassFrame = AudioBeatFrame.idle
+    for _ in 0..<3 {
+        bassFrame = AudioBeatService.analyzeMonoSamples(bassWave, previous: bassFrame, bassBaseline: &base, rollingPeak: &peak)
+    }
+    expect(bassFrame.isLiveAudio, "bass wave marked as live audio")
+    expect(bassFrame.bands[0] > bassFrame.bands[7] * 2.5, "sub-bass band dominates high treble on 94 Hz kick: \(bassFrame.bands[0]) vs \(bassFrame.bands[7])")
+    expect(bassFrame.beatPulse > 0.1, "kick transient triggers beatPulse > 0.1, got \(bassFrame.beatPulse)")
+
+    // Высокие частоты 6500 Гц
+    var hiHatWave = [Float](repeating: 0, count: 512)
+    for i in 0..<512 {
+        hiHatWave[i] = 0.45 * sin(2.0 * .pi * 6500.0 * Float(i) / 48000.0)
+    }
+    var hatFrame = AudioBeatFrame.idle
+    for _ in 0..<4 {
+        hatFrame = AudioBeatService.analyzeMonoSamples(hiHatWave, previous: hatFrame, bassBaseline: &base, rollingPeak: &peak)
+    }
+    expect(hatFrame.bands[7] > hatFrame.bands[0] * 2.0, "treble band dominates sub-bass on 6.5 kHz tone: \(hatFrame.bands[7]) vs \(hatFrame.bands[0])")
+    expect(EqualizerStyle.allCases.count == 4, "4 equalizer styles available (bars, circle, wave, dots)")
+}
+
+// 12. API-квоты (OpenRouter, OpenAI, Anthropic, DeepSeek) и локальные логи токенов Claude Code / Codex
+run("QuotaService API Parsers & Local Token Scanners") {
+    let orJSON = #"{"data":{"usage_monthly":14.25,"limit":50.0}}"#.data(using: .utf8)!
+    let orParsed = QuotaService.parseOpenRouterKeyJSON(orJSON)
+    expect(orParsed?.used == 14.25 && orParsed?.limit == 50.0, "OpenRouter usage & limit parsed")
+
+    let oaiJSON = #"{"data":[{"results":[{"amount":{"value":8.40,"currency":"usd"}},{"amount":{"value":3.10,"currency":"usd"}}]}]}"#.data(using: .utf8)!
+    expect(abs((QuotaService.parseOpenAICostsJSON(oaiJSON) ?? 0) - 11.50) < 0.001, "OpenAI monthly costs summed")
+
+    let antJSON = #"{"data":[{"results":[{"amount":"19.75"}]}]}"#.data(using: .utf8)!
+    expect(abs((QuotaService.parseAnthropicCostsJSON(antJSON) ?? 0) - 19.75) < 0.001, "Anthropic cost_report parsed")
+
+    let dsJSON = #"{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"9.85"}]}"#.data(using: .utf8)!
+    let dsParsed = QuotaService.parseDeepSeekBalanceJSON(dsJSON)
+    expect(dsParsed?.balance == 9.85 && dsParsed?.currency == "USD", "DeepSeek balance parsed")
+
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("quota-scan-\(UUID().uuidString)")
+    let claudeProj = tmp.appendingPathComponent("claude/projA")
+    let codexDir = tmp.appendingPathComponent("codex/2026/12/16")
+    try FileManager.default.createDirectory(at: claudeProj, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    let claudeLog = """
+    {"message":{"usage":{"input_tokens":1200,"output_tokens":300,"cache_creation_input_tokens":500}}}
+    {"message":{"usage":{"input_tokens":800,"output_tokens":200}}}
+    """
+    try claudeLog.write(to: claudeProj.appendingPathComponent("s1.jsonl"), atomically: true, encoding: .utf8)
+
+    let codexLog = """
+    {"payload":{"info":{"total_token_usage":{"total_tokens":15000}}}}
+    {"payload":{"info":{"total_token_usage":{"total_tokens":42000}}}}
+    """
+    try codexLog.write(to: codexDir.appendingPathComponent("rollout.jsonl"), atomically: true, encoding: .utf8)
+
+    let cStats = QuotaService.scanLocalClaudeCodeTokens(rootDir: tmp.appendingPathComponent("claude"), since: Date().addingTimeInterval(-3600))
+    expect(cStats.tokens == 3000 && cStats.messages == 2, "Claude Code local JSONL tokens summed: \(cStats)")
+
+    let xStats = QuotaService.scanLocalCodexTokens(rootDir: tmp.appendingPathComponent("codex"), since: Date().addingTimeInterval(-3600))
+    expect(xStats.tokens == 42000 && xStats.sessions == 1, "Codex local JSONL takes max session cumulative tokens: \(xStats)")
+
+    let acc = QuotaAccount(provider: .openrouter, title: "OpenRouter", used: 45, limit: 50)
+    expect(acc.isNearLimit && abs((acc.usageRatio ?? 0) - 0.9) < 0.001, "90% quota triggers near-limit warning")
+}
+
+// 13. Гибкий таймер Помодоро (произвольные минуты, часы, +/- на лету) и 7-дневный бейдж Календаря
+run("Flexible Pomodoro & Extended Calendar Badges") {
+    let p = PomodoroService()
+    p.applyCustomMinutes(47, startImmediately: false)
+    expect(p.workMinutes == 47 && p.remaining == 47 * 60 && p.formatted == "47:00", "custom 47-min Pomodoro")
+
+    p.applyCustomMinutes(135, startImmediately: false)
+    expect(p.formatted == "2:15:00", "2h 15m Pomodoro formats with hours, got \(p.formatted)")
+
+    p.adjustRemaining(deltaSeconds: 300)
+    expect(p.remaining == 140 * 60, "+5 min live adjustment")
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let ongoing = UpcomingMeeting(title: "Синк", startDate: now.addingTimeInterval(-300), endDate: now.addingTimeInterval(1200), calendarTitle: "Работа")
+    expect(ongoing.badgeText(now: now) == "Синк · сейчас", "ongoing meeting badge")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.5.0"
+    public static let current = "0.6.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -30,6 +30,335 @@ public let dayFmt: DateFormatter = {
     f.dateFormat = "yyyy-MM-dd"
     return f
 }()
+
+// MARK: - Equalizer Styles
+
+public enum EqualizerStyle: String, CaseIterable, Identifiable, Codable {
+    case bars = "bars"
+    case circle = "circle"
+    case wave = "wave"
+    case dots = "dots"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .bars: return "Полоски (iPhone)"
+        case .circle: return "Кружочек (Пульс)"
+        case .wave: return "Звуковая волна"
+        case .dots: return "Точки-спектр"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .bars: return "waveform"
+        case .circle: return "record.circle"
+        case .wave: return "water.waves"
+        case .dots: return "circle.grid.2x2.fill"
+        }
+    }
+}
+
+// MARK: - Bluetooth Connected Devices
+
+public enum BluetoothDeviceKind: String, Codable, Equatable {
+    case airpods
+    case headphones
+    case watch
+    case mouse
+    case keyboard
+    case trackpad
+    case gamepad
+    case speaker
+    case phone
+    case other
+
+    public var symbolName: String {
+        switch self {
+        case .airpods: return "airpodspro"
+        case .headphones: return "headphones"
+        case .watch: return "applewatch"
+        case .mouse: return "computermouse.fill"
+        case .keyboard: return "keyboard.fill"
+        case .trackpad: return "rectangle.and.hand.point.up.left.fill"
+        case .gamepad: return "gamecontroller.fill"
+        case .speaker: return "hifispeaker.fill"
+        case .phone: return "iphone"
+        case .other: return "dot.radiowaves.left.and.right"
+        }
+    }
+
+    public static func detect(name: String, minorType: String) -> BluetoothDeviceKind {
+        let n = name.lowercased()
+        let m = minorType.lowercased()
+        if n.contains("airpods") { return .airpods }
+        if n.contains("watch") || m.contains("watch") { return .watch }
+        if m.contains("headphones") || m.contains("headset") || n.contains("beats") || n.contains("wh-") || n.contains("wf-") || n.contains("bose") || n.contains("buds") || n.contains("headphone") {
+            return .headphones
+        }
+        if m.contains("trackpad") || n.contains("trackpad") { return .trackpad }
+        if m.contains("mouse") || n.contains("mouse") || n.contains("mx master") || n.contains("mx anywhere") || n.contains("deathadder") || n.contains("superlight") {
+            return .mouse
+        }
+        if m.contains("keyboard") || n.contains("keyboard") || n.contains("_kb") || n.contains("keychron") || n.contains("nuphy") || n.contains("node 75") || n.contains("hhkb") {
+            return .keyboard
+        }
+        if m.contains("gamepad") || m.contains("joystick") || n.contains("dualsense") || n.contains("dualshock") || n.contains("xbox") || n.contains("controller") || n.contains("joy-con") {
+            return .gamepad
+        }
+        if m.contains("speaker") || m.contains("loudspeaker") || m.contains("hi-fi") || m.contains("audio") || n.contains("speaker") || n.contains("homepod") || n.contains("jbl") || n.contains("divoom") || n.contains("marshall") {
+            return .speaker
+        }
+        if m.contains("phone") || n.contains("iphone") || n.contains("galaxy") || n.contains("pixel") {
+            return .phone
+        }
+        return .other
+    }
+}
+
+public struct BluetoothDeviceItem: Equatable, Identifiable {
+    public let id: String
+    public var name: String
+    public var kind: BluetoothDeviceKind
+    public var connected: Bool
+    public var battery: Int?
+    public var leftBattery: Int?
+    public var rightBattery: Int?
+    public var caseBattery: Int?
+    public var charging: Bool
+    public var source: String
+
+    public init(
+        id: String,
+        name: String,
+        kind: BluetoothDeviceKind,
+        connected: Bool,
+        battery: Int? = nil,
+        leftBattery: Int? = nil,
+        rightBattery: Int? = nil,
+        caseBattery: Int? = nil,
+        charging: Bool = false,
+        source: String = "Bluetooth"
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.connected = connected
+        self.battery = battery
+        self.leftBattery = leftBattery
+        self.rightBattery = rightBattery
+        self.caseBattery = caseBattery
+        self.charging = charging
+        self.source = source
+    }
+
+    public var shortName: String {
+        let cleaned = name
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\\s*\\([^)]*\\)\\s*", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.count <= 16 { return cleaned }
+        return String(cleaned.prefix(15)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    public var chipLabel: String {
+        if let b = battery {
+            let bolt = charging ? "⚡︎" : ""
+            if kind == .airpods || kind == .watch {
+                return "\(bolt)\(b)%"
+            }
+            return "\(shortName) \(bolt)\(b)%"
+        }
+        return shortName
+    }
+
+    public var detailText: String {
+        var parts: [String] = []
+        if let l = leftBattery { parts.append("L: \(l)%") }
+        if let r = rightBattery { parts.append("R: \(r)%") }
+        if let c = caseBattery { parts.append("Кейс: \(c)%") }
+        if parts.isEmpty, let b = battery {
+            parts.append("\(charging ? "заряжается, " : "")\(b)%")
+        }
+        if parts.isEmpty {
+            parts.append("процент заряда не передаётся устройством")
+        }
+        let state = connected ? "подключено" : "рядом"
+        return "\(name) (\(state), \(source)): " + parts.joined(separator: " · ")
+    }
+
+    public var isLowBattery: Bool {
+        if let b = battery { return b <= 20 }
+        return false
+    }
+}
+
+// MARK: - API Usage & Quota Accounts
+
+public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
+    case openrouter = "openrouter"
+    case openai = "openai"
+    case anthropic = "anthropic"
+    case deepseek = "deepseek"
+    case claudeCodeLocal = "claude_code_local"
+    case codexLocal = "codex_local"
+    case agentManual = "agent_manual"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .openrouter: return "OpenRouter API"
+        case .openai: return "OpenAI API (Admin Key)"
+        case .anthropic: return "Anthropic API (Admin Key)"
+        case .deepseek: return "DeepSeek API (Баланс)"
+        case .claudeCodeLocal: return "Claude Code (локально, без ключа)"
+        case .codexLocal: return "Codex CLI (локально, без ключа)"
+        case .agentManual: return "Агент / Своя квота"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .openrouter: return "OpenRouter"
+        case .openai: return "OpenAI"
+        case .anthropic: return "Anthropic"
+        case .deepseek: return "DeepSeek"
+        case .claudeCodeLocal: return "Claude Code"
+        case .codexLocal: return "Codex"
+        case .agentManual: return "Квота"
+        }
+    }
+
+    public var requiresAPIKey: Bool {
+        switch self {
+        case .openrouter, .openai, .anthropic, .deepseek: return true
+        case .claudeCodeLocal, .codexLocal, .agentManual: return false
+        }
+    }
+
+    public var keyPlaceholder: String {
+        switch self {
+        case .openrouter: return "sk-or-v1-..."
+        case .openai: return "sk-admin-..."
+        case .anthropic: return "sk-ant-admin01-..."
+        case .deepseek: return "sk-..."
+        default: return "Ключ не требуется"
+        }
+    }
+
+    public var defaultUnit: String {
+        switch self {
+        case .openrouter, .openai, .anthropic, .deepseek: return "$"
+        case .claudeCodeLocal, .codexLocal: return "ток."
+        case .agentManual: return "запр."
+        }
+    }
+
+    public var setupHint: String {
+        switch self {
+        case .openrouter:
+            return "Обычный ключ с openrouter.ai/settings/keys сразу показывает точный расход и лимит в $."
+        case .openai:
+            return "Для чтения расходов организации нужен Admin Key с platform.openai.com/settings/organization/admin-keys."
+        case .anthropic:
+            return "Для чтения отчёта о расходах нужен Admin Key с console.anthropic.com/settings/admin-keys."
+        case .deepseek:
+            return "Обычный ключ с platform.deepseek.com/api_keys показывает текущий остаток баланса."
+        case .claudeCodeLocal:
+            return "Ключ не нужен: MyNotch сам считает реальные токены из локальных сессий ~/.claude/projects за 30 дней."
+        case .codexLocal:
+            return "Ключ не нужен: MyNotch считает реальные токены из локальных логов ~/.codex/sessions за 30 дней."
+        case .agentManual:
+            return "Для веб-тарифов (ChatGPT Plus, Claude Pro, Cursor): задайте лимит или обновляйте через ИИ-агента командой `mynotch-sub quota set`."
+        }
+    }
+}
+
+public struct QuotaAccount: Codable, Identifiable, Equatable {
+    public var id: String
+    public var provider: QuotaProviderKind
+    public var title: String
+    public var used: Double
+    public var limit: Double        // 0 = без верхнего лимита (только показ факта / баланса)
+    public var unit: String         // "$", "ток.", "запр.", "¥"
+    public var isBalanceMode: Bool  // true для DeepSeek, где `used` хранит остаток баланса
+    public var keyHint: String
+    public var updatedAt: String
+    public var status: String
+    public var source: String
+
+    public init(
+        id: String = UUID().uuidString,
+        provider: QuotaProviderKind,
+        title: String,
+        used: Double = 0,
+        limit: Double = 0,
+        unit: String? = nil,
+        isBalanceMode: Bool = false,
+        keyHint: String = "",
+        updatedAt: String = "",
+        status: String = "Подключено",
+        source: String = "вручную"
+    ) {
+        self.id = id
+        self.provider = provider
+        self.title = title
+        self.used = used
+        self.limit = limit
+        self.unit = unit ?? provider.defaultUnit
+        self.isBalanceMode = isBalanceMode
+        self.keyHint = keyHint
+        self.updatedAt = updatedAt
+        self.status = status
+        self.source = source
+    }
+
+    public var usageRatio: Double? {
+        guard !isBalanceMode, limit > 0 else { return nil }
+        return min(1.0, max(0.0, used / limit))
+    }
+
+    public var isNearLimit: Bool {
+        if isBalanceMode { return used < 2.0 }
+        if let r = usageRatio { return r >= 0.85 }
+        return false
+    }
+
+    public static func formatCompactNumber(_ value: Double, unit: String) -> String {
+        if unit == "$" || unit == "€" || unit == "¥" {
+            if value >= 100 { return String(format: "%@%.0f", unit, value) }
+            return String(format: "%@%.2f", unit, value)
+        }
+        if unit == "₽" {
+            return String(format: "%.0f₽", value)
+        }
+        if value >= 1_000_000 {
+            return String(format: "%.1fM", value / 1_000_000.0)
+        }
+        if value >= 1_000 {
+            return String(format: "%.0fk", value / 1_000.0)
+        }
+        return String(format: "%.0f", value)
+    }
+
+    public var chipText: String {
+        if isBalanceMode {
+            return "\(title) · ост. \(Self.formatCompactNumber(used, unit: unit))"
+        }
+        let uText = Self.formatCompactNumber(used, unit: unit)
+        if limit > 0 {
+            let lText = Self.formatCompactNumber(limit, unit: unit)
+            let pct = Int(round((used / limit) * 100))
+            return "\(title) \(uText)/\(lText) (\(pct)%)"
+        }
+        let suffix = (unit == "$" || unit == "€" || unit == "¥" || unit == "₽") ? "" : " \(unit)"
+        return "\(title) · \(uText)\(suffix)"
+    }
+}
+
+// MARK: - Subscriptions & Budget
 
 public struct Sub: Codable, Identifiable, Equatable {
     public var id = UUID()
@@ -144,8 +473,6 @@ public enum BudgetCalculator {
 }
 
 public enum QuietHours {
-    /// Проверяет, попадает ли час `hour` (0...23) в тихий интервал `[from, to)`.
-    /// Поддерживает переход через полночь (например, 22 -> 8) и дневной интервал (9 -> 18).
     public static func isQuiet(hour: Int, enabled: Bool, from: Int, to: Int) -> Bool {
         guard enabled else { return false }
         if from == to { return false }
@@ -209,13 +536,8 @@ public struct IslandLayoutMetrics: Equatable {
         self.topRadius = topRadius
     }
 
-    /// Внутренняя ширина между вертикальными стенками острова (без верхних скруглений у рамки).
     public var innerWidth: CGFloat { max(0, width - 2 * topRadius) }
-
-    /// Доступная ширина слева и справа от физического выреза камеры в верхней полосе.
     public var sideSlotWidth: CGFloat { max(0, (innerWidth - notchW) / 2) }
-
-    /// Помещается ли строка ближайшей подписки слева от выреза без захода под физическую чёлку.
     public var showSubInHeader: Bool { sideSlotWidth >= 130 }
 
     public var isCompactHeight: Bool { height < 200 }
@@ -226,13 +548,12 @@ public struct IslandLayoutMetrics: Equatable {
     public var artworkSize: CGFloat { isUltraCompactHeight ? 34 : (isCompactHeight ? 40 : 50) }
     public var chipFontSize: CGFloat { isCompactHeight ? 10 : 11 }
     public var chipVerticalPad: CGFloat { isCompactHeight ? 2.5 : 4.0 }
-    public var eqMaxHeight: CGFloat { isCompactHeight ? 15 : 20 }
+    public var eqMaxHeight: CGFloat { isCompactHeight ? 15 : 22 }
     public var bottomPadding: CGFloat { isCompactHeight ? 8 : 11 }
     public var bottomTrailingForHandle: CGFloat { 34 }
     public var showPlayerBadge: Bool { !isCompactWidth }
     public var useShortClock: Bool { width < 415 }
 
-    /// Оценка суммарной высоты всех 4 активных рядов для проверки отсутствия вертикальных наложений.
     public var estimatedContentHeight: CGFloat {
         let chipRowH = chipFontSize + 2 * chipVerticalPad + 4
         let bottomRowH = max(eqMaxHeight, 16) + bottomPadding

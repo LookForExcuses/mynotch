@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MyNotch для Mac: живой динамический остров в вырезе экрана</title>
-  <meta name="description" content="Нативное SwiftUI-приложение для выреза MacBook: музыка в стиле iPhone 16 Pro Max, заряд AirPods и Apple Watch, встречи, Помодоро и учёт ИИ-подписок через CLI.">
+  <meta name="description" content="Нативное SwiftUI-приложение для выреза MacBook: живой эквалайзер от системного звука (4 стиля), заряд всех Bluetooth-устройств, квоты ИИ по API в 2-3 клика, синхронизация Календаря и гибкий Помодоро.">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
@@ -57,7 +57,7 @@
       <div class="shell hero-content">
         <h1>Превратите вырез MacBook в живой пульт управления</h1>
         <p class="hero-subtitle">
-          В покое вокруг камеры пульсируют обложка и волна в цвет трека, как на iPhone 16 Pro Max. Наведите курсор или нажмите <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd>, чтобы управлять музыкой, видеть заряд AirPods и Apple Watch, ближайшую встречу и бюджет ИИ-подписок.
+          В покое вокруг камеры пульсирует эквалайзер в такт реальному системному звуку (4 стиля на выбор, включая круговой пульс). Наведите курсор или нажмите <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd>, чтобы видеть все активные Bluetooth-устройства Мака и их заряд, реальный расход квот ИИ по API, встречи из Календаря и гибкий таймер Помодоро.
         </p>
 
         <div class="hero-cta-stack">
@@ -74,7 +74,7 @@
           </div>
 
           <p class="hero-req-line">
-            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.5.0 · 1.53 МБ · Открытый код MIT
+            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.6.0 · 1.76 МБ · Открытый код MIT
           </p>
 
           <div class="hero-quick-links">
@@ -515,13 +515,13 @@
         <div class="bp-cell">
           <span class="bp-tag">FIG_01 / NATIVE_BINARY</span>
           <h3>Чистый SwiftUI + AppKit</h3>
-          <p>Никакого Electron и WebView. Бинарный пакет занимает 1.53 МБ, рисует форму выреза на GPU в 60 кадров и не держит сетевых соединений, кроме загрузки обложек Spotify.</p>
+          <p>Никакого Electron и WebView. Бинарный пакет занимает 1.76 МБ, рисует форму выреза на GPU в 60 кадров, а API-ключи квот хранит в системной Связке ключей macOS Keychain.</p>
         </div>
 
         <div class="bp-cell">
           <span class="bp-tag">FIG_02 / SYSTEM_BRIDGES</span>
           <h3>Штатные шины macOS</h3>
-          <p><code>SPBluetoothDataType</code> для AirPods (левый, правый, кейс), <code>EventKit</code> для встреч, <code>IOKit.ps</code> для питания Mac, <code>AppleScript</code> для Spotify, Apple Music и VOX.</p>
+          <p><code>CoreAudio Process Tap</code> + <code>Accelerate vDSP</code> для эквалайзера в такт музыке, <code>SPBluetoothDataType</code> + <code>IORegistry HID</code> для всех Bluetooth-гаджетов, <code>EventKit</code> для синхронизации Календаря.</p>
         </div>
 
         <div class="bp-cell">
@@ -532,9 +532,9 @@
 
         <div class="bp-cell">
           <span class="bp-tag">FIG_04 / VERIFIED_BUILD</span>
-          <h3>Контрольная сумма v0.5.0</h3>
-          <p class="bp-hash">SHA-256: <code>b80b94b6dc397e624ba2e3a951a63c34ffed5d80521dc67bae6fffce12a837dc</code></p>
-          <p>Автотесты перед сборкой: 58 проверок ядра Swift и 6 тестов Python CLI.</p>
+          <h3>Контрольная сумма v0.6.0</h3>
+          <p class="bp-hash">SHA-256: <code>8dedb496d7a8387feffbcbd0c170dd6b846dfb9cf724488b36abc0d40980fb70</code></p>
+          <p>Автотесты перед сборкой: 81 проверка ядра Swift и 7 тестов Python CLI и веба.</p>
         </div>
       </div>
 
@@ -595,7 +595,7 @@
 
   <footer class="site-footer">
     <div class="shell footer-row">
-      <span>MyNotch v0.5.0 · Открытый исходный код (MIT)</span>
+      <span>MyNotch v0.6.0 · Открытый исходный код (MIT)</span>
       <div class="footer-links">
         <a href="/downloads/MyNotch.zip" download="MyNotch.zip">Скачать MyNotch.zip</a>
         <a href="/install.sh">Скрипт install.sh</a>
