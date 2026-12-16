@@ -973,6 +973,29 @@ public struct IslandView: View {
         .onHover { m.setHoverDebounced($0) }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
+            Menu("Питомцы вокруг острова") {
+                ForEach(PetSelection.allCases) { sel in
+                    Button((m.petSelection == sel ? "✓ " : "") + sel.title) {
+                        m.petModeRaw = sel.rawValue
+                    }
+                }
+                if m.petSelection.isEnabled {
+                    Divider()
+                    if m.petBallEnabled {
+                        Button("Бросить мячик сейчас") { PetWorldService.shared.tossBallNow() }
+                    }
+                    if m.petFoodEnabled {
+                        Button("Насыпать полные миски и покормить") { PetWorldService.shared.refillBowlsAndCallToEat() }
+                    }
+                    if m.petPropsEnabled {
+                        Button("Позвать к будке / когтеточке") { PetWorldService.shared.sendPetsHome() }
+                    }
+                    Divider()
+                    Toggle("Миски с едой", isOn: $m.petFoodEnabled)
+                    Toggle("Игра с мячиком", isOn: $m.petBallEnabled)
+                    Toggle("Будка и когтеточка", isOn: $m.petPropsEnabled)
+                }
+            }
             Menu("Стиль эквалайзера") {
                 ForEach(EqualizerStyle.allCases) { st in
                     Button(st.title) { m.eqStyleRaw = st.rawValue }
@@ -997,13 +1020,14 @@ public struct IslandView: View {
     }
 }
 
-// MARK: - Settings Window (4-tab macOS Preferences)
+// MARK: - Settings Window (5-tab macOS Preferences)
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case appearance = "Остров и вид"
+    case pets = "Питомцы"
     case widgets = "Звук, BT и дела"
     case subscriptions = "Подписки и API"
-    case system = "Система и агенты"
+    case system = "Система"
     public var id: String { rawValue }
 }
 
@@ -1067,6 +1091,7 @@ public struct SettingsView: View {
     @ObservedObject var pomo = PomodoroService.shared
     @ObservedObject var quotas = QuotaService.shared
     @ObservedObject var audioBeat = AudioBeatService.shared
+    @ObservedObject var petWorld = PetWorldService.shared
     @ObservedObject var updater = Updater.shared
 
     public init(m: Model) { self.m = m }
@@ -1094,7 +1119,7 @@ public struct SettingsView: View {
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundColor(.secondary)
                         }
-                        Text("BT: \(devices.info.connectedDevices.count) устр. · API-квот: \(quotas.accounts.count) · подписок: \(m.subs.count) · хоткей \(m.hotKeyPreset.title)")
+                        Text("Питомцы: \(m.petSelection.title) · BT: \(devices.info.connectedDevices.count) устр. · API-квот: \(quotas.accounts.count) · хоткей \(m.hotKeyPreset.title)")
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
                     }
@@ -1123,6 +1148,8 @@ public struct SettingsView: View {
                     switch d.tab {
                     case .appearance:
                         appearanceTab
+                    case .pets:
+                        petsTab
                     case .widgets:
                         widgetsTab
                     case .subscriptions:
@@ -1134,7 +1161,158 @@ public struct SettingsView: View {
                 .padding(20)
             }
         }
-        .frame(width: 650, height: 620)
+        .frame(width: 690, height: 640)
+    }
+
+    // MARK: Tab 2 - Pets Around Dynamic Island (Dog, Cat, Doghouse, Scratching Post, Bowls & Ball)
+
+    private var petsTab: some View {
+        Group {
+            Card("Живые питомцы вокруг динамического острова") {
+                PetSettingsPreviewView(m: m)
+
+                HStack(spacing: 8) {
+                    ForEach(PetSelection.allCases) { sel in
+                        let active = m.petSelection == sel
+                        Button {
+                            m.petModeRaw = sel.rawValue
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: sel == .off ? "nosign" : (sel == .dog ? "pawprint.fill" : (sel == .cat ? "cat.fill" : "heart.circle.fill")))
+                                    .font(.system(size: 11.5))
+                                Text(sel.title)
+                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                    .lineLimit(1)
+                            }
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(active ? m.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .stroke(active ? m.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 1.4 : 0.7)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if m.petSelection.isEnabled && !petWorld.uiStatusSummary.isEmpty {
+                    Divider()
+                    ForEach(petWorld.uiStatusSummary) { pet in
+                        HStack(spacing: 10) {
+                            Image(systemName: pet.species == .dog ? "pawprint.fill" : "cat.fill")
+                                .foregroundColor(m.accentColor)
+                            Text(pet.species.displayName)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .frame(width: 42, alignment: .leading)
+                            Text(pet.state.label(for: pet.species))
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            if m.petFoodEnabled {
+                                Text("Сытость \(max(0, 100 - Int(pet.hunger)))%")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(pet.hunger > 70 ? .orange : .secondary)
+                            }
+                            Text("Бодрость \(Int(pet.energy))%")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+
+            Card("Миски и еда (можно выбрать корм или полностью отключить)") {
+                HStack {
+                    Toggle("Показывать миски с едой (питомцы сами подходят кушать, когда проголодаются)", isOn: $m.petFoodEnabled)
+                    Spacer()
+                    if m.petFoodEnabled && m.petSelection.isEnabled {
+                        Button("Насыпать и покормить") {
+                            PetWorldService.shared.refillBowlsAndCallToEat()
+                        }
+                    }
+                }
+
+                if m.petFoodEnabled {
+                    HStack(spacing: 8) {
+                        ForEach(PetFoodKind.allCases) { food in
+                            let chosen = m.petFood == food
+                            Button {
+                                m.petFoodRaw = food.rawValue
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(food.fillColor)
+                                        .frame(width: 9, height: 9)
+                                        .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 0.6))
+                                    Text(food.title)
+                                        .font(.system(size: 11.5, weight: chosen ? .semibold : .regular))
+                                        .lineLimit(1)
+                                }
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 9)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(chosen ? m.accentColor.opacity(0.16) : Color.primary.opacity(0.04))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(chosen ? m.accentColor : Color.primary.opacity(0.10), lineWidth: chosen ? 1.3 : 0.7)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            Card("Мячик, будка у собаки, когтеточка у кота и характер") {
+                HStack {
+                    Toggle("Игра с мячиком (питомцы пинают мячик лапой и гоняют его под островом)", isOn: $m.petBallEnabled)
+                    Spacer()
+                    if m.petBallEnabled && m.petSelection.isEnabled {
+                        Button("Бросить мячик") {
+                            PetWorldService.shared.tossBallNow()
+                        }
+                    }
+                }
+
+                HStack {
+                    Toggle("Маленькая будка для собаки и когтеточка с помпоном для кота", isOn: $m.petPropsEnabled)
+                    Spacer()
+                    if m.petPropsEnabled && m.petSelection.isEnabled {
+                        Button("Отправить отдыхать") {
+                            PetWorldService.shared.sendPetsHome()
+                        }
+                    }
+                }
+
+                Divider()
+
+                HStack {
+                    Text("Темп активности").frame(width: 130, alignment: .leading)
+                    Picker("", selection: $m.petPaceRaw) {
+                        ForEach(PetActivityPace.allCases) { p in
+                            Text(p.title).tag(p.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                HStack {
+                    Text("Размер питомцев").frame(width: 130, alignment: .leading)
+                    Slider(value: $m.petScale, in: 0.75...1.45)
+                    Text("\(Int((m.petScale * 100).rounded()))%")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .frame(width: 48, alignment: .trailing)
+                }
+            }
+        }
     }
 
     // MARK: Tab 1 - Appearance & Equalizer Styles

@@ -6,13 +6,13 @@
 
 <p align="center">
   Нативный Dynamic Island для MacBook с вырезом экрана (macOS 13+, Apple Silicon).<br>
-  Чистый SwiftUI и AppKit, вес архива 1.76 МБ, без Electron и сторонних зависимостей.
+  Чистый SwiftUI и AppKit, вес архива 1.86 МБ, без Electron и сторонних зависимостей.
 </p>
 
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.6.0)</strong></a>
+  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.7.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
 </p>
@@ -44,6 +44,7 @@ curl -fsSL https://mynotch.vercel.app/install.sh | bash
 
 ## Возможности
 
+- **Живые питомцы вокруг острова:** корги и кот гуляют по контуру выреза и раскрытого острова, гоняют и пинают мячик с физикой отскоков, подходят есть из своих мисок (4 вида еды на выбор или полное отключение мисок), собака дремлет у своей маленькой будки, а кот точит когти о сизалевую когтеточку с качающимся помпоном.
 - **Живой эквалайзер в такт музыке (4 стиля):** захват реального ритма системного аудиовыхода через `CoreAudio Process Tap` + `Accelerate vDSP` (БПФ на 9 полос и импульс бас-бочки, 0% нагрузки на паузе). В настройках или кликом прямо на острове переключаются 4 стиля: полоски iPhone, пульсирующий кружочек, звуковая волна и точечный спектр.
 - **Все подключённые Bluetooth-устройства и их заряд:** объединение `SPBluetoothDataType`, `IOBluetooth` и `IORegistry HID BatteryPercent` показывает все активные Bluetooth-соединения Мака (мыши, клавиатуры, трекпады, геймпады, наушники, колонки, AirPods и Apple Watch) с индивидуальными иконками и процентом заряда.
 - **Квоты ИИ по API (в 2-3 клика без агента и через CLI):** прямое подключение `OpenRouter`, `OpenAI`, `Anthropic` и `DeepSeek` с безопасным хранением ключей в macOS Keychain, подсчёт реальных токенов `Claude Code` и `Codex CLI` в 1 клик без ключей по локальным логам, а также команды `tools/mynotch-sub quota` для ИИ-агентов.
@@ -76,7 +77,7 @@ tools/mynotch-sub watch 88
 
 ```bash
 xcode-select --install   # один раз, если инструменты ещё не стоят
-./scripts/test.sh        # запуск 81 проверки Swift + 7 тестов Python CLI и веба
+./scripts/test.sh        # запуск 91 проверки Swift + 7 тестов Python CLI и веба
 ./scripts/build-app.sh   # сборка dist/MyNotch.app и архива dist/MyNotch.zip
 ```
 

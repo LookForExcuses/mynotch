@@ -70,6 +70,15 @@ public final class Model: ObservableObject {
     }
     @Published public var updatesOn: Bool { didSet { ud.set(updatesOn, forKey: "updatesOn") } }
 
+    // Питомцы вокруг острова
+    @Published public var petModeRaw: String { didSet { ud.set(petModeRaw, forKey: "petMode"); onPetsChange?() } }
+    @Published public var petFoodEnabled: Bool { didSet { ud.set(petFoodEnabled, forKey: "petFoodEnabled"); onPetsChange?() } }
+    @Published public var petFoodRaw: String { didSet { ud.set(petFoodRaw, forKey: "petFood"); onPetsChange?() } }
+    @Published public var petBallEnabled: Bool { didSet { ud.set(petBallEnabled, forKey: "petBallEnabled"); onPetsChange?() } }
+    @Published public var petPropsEnabled: Bool { didSet { ud.set(petPropsEnabled, forKey: "petPropsEnabled"); onPetsChange?() } }
+    @Published public var petPaceRaw: String { didSet { ud.set(petPaceRaw, forKey: "petPace"); onPetsChange?() } }
+    @Published public var petScale: Double { didSet { ud.set(petScale, forKey: "petScale"); onPetsChange?() } }
+
     // Геометрия выреза и состояние
     @Published public var notchW: CGFloat = 200
     @Published public var notchH: CGFloat = 32
@@ -90,6 +99,7 @@ public final class Model: ObservableObject {
     public var onChange: (() -> Void)?
     public var onScreenChange: (() -> Void)?
     public var onHotKeyChange: (() -> Void)?
+    public var onPetsChange: (() -> Void)?
     public var startW = 0.0, startH = 0.0, startMouse = CGPoint.zero
 
     private var loading = false
@@ -144,6 +154,14 @@ public final class Model: ObservableObject {
         self.devicesOn = defaults.object(forKey: "devicesOn") as? Bool ?? true
         self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
 
+        self.petModeRaw = defaults.string(forKey: "petMode") ?? PetSelection.both.rawValue
+        self.petFoodEnabled = defaults.object(forKey: "petFoodEnabled") as? Bool ?? true
+        self.petFoodRaw = defaults.string(forKey: "petFood") ?? PetFoodKind.kibble.rawValue
+        self.petBallEnabled = defaults.object(forKey: "petBallEnabled") as? Bool ?? true
+        self.petPropsEnabled = defaults.object(forKey: "petPropsEnabled") as? Bool ?? true
+        self.petPaceRaw = defaults.string(forKey: "petPace") ?? PetActivityPace.normal.rawValue
+        self.petScale = min(1.45, max(0.75, defaults.object(forKey: "petScale") as? Double ?? 1.0))
+
         self.timersActive = startTimers
         loadSubs()
         refresh()
@@ -156,6 +174,9 @@ public final class Model: ObservableObject {
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
     public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
+    public var petSelection: PetSelection { PetSelection(rawValue: petModeRaw) ?? .both }
+    public var petFood: PetFoodKind { PetFoodKind(rawValue: petFoodRaw) ?? .kibble }
+    public var petPace: PetActivityPace { PetActivityPace(rawValue: petPaceRaw) ?? .normal }
 
     public var wingsVisible: Bool { showWings && nowPlaying != nil }
 
@@ -332,6 +353,13 @@ public final class Model: ObservableObject {
                 "updatesOn": updatesOn,
                 "monitor": monitor,
                 "hotKey": hotKeyRaw,
+                "petMode": petModeRaw,
+                "petFoodEnabled": petFoodEnabled,
+                "petFood": petFoodRaw,
+                "petBallEnabled": petBallEnabled,
+                "petPropsEnabled": petPropsEnabled,
+                "petPace": petPaceRaw,
+                "petScale": petScale,
             ] as [String: Any]
         ]
     }
@@ -368,6 +396,13 @@ public final class Model: ObservableObject {
             if let v = st["updatesOn"] as? Bool { updatesOn = v }
             if let v = st["monitor"] as? Int { monitor = v }
             if let v = st["hotKey"] as? String { hotKeyRaw = v }
+            if let v = st["petMode"] as? String { petModeRaw = v }
+            if let v = st["petFoodEnabled"] as? Bool { petFoodEnabled = v }
+            if let v = st["petFood"] as? String { petFoodRaw = v }
+            if let v = st["petBallEnabled"] as? Bool { petBallEnabled = v }
+            if let v = st["petPropsEnabled"] as? Bool { petPropsEnabled = v }
+            if let v = st["petPace"] as? String { petPaceRaw = v }
+            if let v = st["petScale"] as? Double { petScale = min(1.45, max(0.75, v)) }
         }
         if let arr = d["subscriptions"],
            let data = try? JSONSerialization.data(withJSONObject: arr),

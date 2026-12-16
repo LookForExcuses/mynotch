@@ -4,6 +4,7 @@ import MyNotchCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: NSPanel!
+    var petPanel: NSPanel!
     var settingsWindow: NSWindow?
     let model = Model()
     var screen: NSScreen!
@@ -19,6 +20,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func rectFor(_ size: NSSize) -> NSRect {
         let f = screen.frame
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    func syncPetOverlay() {
+        let islandW: CGFloat = model.expanded ? CGFloat(model.width) : model.collapsedWidth
+        let islandH: CGFloat = model.expanded ? model.effectiveExpandedHeight : model.notchH
+        let geom = PetPerimeterGeometry(islandWidth: islandW, islandHeight: islandH, notchHeight: model.notchH)
+        let cfg = PetWorldConfig(
+            selection: model.petSelection,
+            foodEnabled: model.petFoodEnabled,
+            foodKind: model.petFood,
+            ballEnabled: model.petBallEnabled,
+            propsEnabled: model.petPropsEnabled,
+            pace: model.petPace,
+            scale: CGFloat(model.petScale)
+        )
+        PetWorldService.shared.syncConfiguration(geometry: geom, config: cfg)
+
+        guard petPanel != nil else { return }
+        if model.petSelection.isEnabled {
+            petPanel.setFrame(rectFor(NSSize(width: geom.canvasWidth, height: geom.canvasHeight)), display: true)
+            petPanel.orderFrontRegardless()
+        } else {
+            petPanel.orderOut(nil)
+        }
     }
 
     func applyFrame() {
@@ -37,12 +62,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        syncPetOverlay()
     }
 
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 650, height: 620),
+                contentRect: .init(x: 0, y: 0, width: 690, height: 640),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -85,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
         pickScreen()
+
         panel = NSPanel(
             contentRect: rectFor(collapsedSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -100,12 +127,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showSettings()
         }))
 
+        // Прозрачный клик-сквозной оверлей для питомцев вокруг динамического острова
+        petPanel = NSPanel(
+            contentRect: rectFor(NSSize(width: 520, height: 80)),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        petPanel.level = .statusBar + 2
+        petPanel.backgroundColor = .clear
+        petPanel.isOpaque = false
+        petPanel.hasShadow = false
+        petPanel.ignoresMouseEvents = true
+        petPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        petPanel.contentView = NSHostingView(rootView: PetOverlayView(m: model))
+
         model.onChange = { [weak self] in self?.applyFrame() }
+        model.onPetsChange = { [weak self] in self?.syncPetOverlay() }
         model.onScreenChange = { [weak self] in
             guard let self = self else { return }
             self.pickScreen()
             let target = self.model.expanded ? self.expandedPanelSize : self.collapsedSize
             self.panel.setFrame(self.rectFor(target), display: true)
+            self.syncPetOverlay()
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }
 
@@ -119,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         applyFrame()
         panel.orderFrontRegardless()
+        syncPetOverlay()
 
         Notifier.setup()
         registerHotKey()

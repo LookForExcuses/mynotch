@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.6.0"
+    public static let current = "0.7.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -56,6 +56,95 @@ public enum EqualizerStyle: String, CaseIterable, Identifiable, Codable {
         case .circle: return "record.circle"
         case .wave: return "water.waves"
         case .dots: return "circle.grid.2x2.fill"
+        }
+    }
+}
+
+// MARK: - Island Pets (Dog, Cat, Food, Props & Ball)
+
+public enum PetSelection: String, CaseIterable, Identifiable, Codable {
+    case off = "off"
+    case dog = "dog"
+    case cat = "cat"
+    case both = "both"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .off: return "Выключены"
+        case .dog: return "Собака (Корги)"
+        case .cat: return "Кошка"
+        case .both: return "Собака и кошка"
+        }
+    }
+
+    public var hasDog: Bool { self == .dog || self == .both }
+    public var hasCat: Bool { self == .cat || self == .both }
+    public var isEnabled: Bool { self != .off }
+}
+
+public enum PetSpecies: String, Codable, Equatable, Identifiable {
+    case dog = "dog"
+    case cat = "cat"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .dog: return "Пёс"
+        case .cat: return "Кот"
+        }
+    }
+}
+
+public enum PetFoodKind: String, CaseIterable, Identifiable, Codable {
+    case kibble = "kibble"
+    case meat = "meat"
+    case fish = "fish"
+    case milk = "milk"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .kibble: return "Сухой корм"
+        case .meat: return "Мясо с косточкой"
+        case .fish: return "Рыбка (лосось)"
+        case .milk: return "Молочко / сливки"
+        }
+    }
+
+    public var fillColor: Color {
+        switch self {
+        case .kibble: return Color(red: 0.62, green: 0.39, blue: 0.19)
+        case .meat: return Color(red: 0.85, green: 0.28, blue: 0.25)
+        case .fish: return Color(red: 0.96, green: 0.52, blue: 0.42)
+        case .milk: return Color(red: 0.95, green: 0.96, blue: 0.98)
+        }
+    }
+}
+
+public enum PetActivityPace: String, CaseIterable, Identifiable, Codable {
+    case calm = "calm"
+    case normal = "normal"
+    case playful = "playful"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .calm: return "Спокойные"
+        case .normal: return "Обычные"
+        case .playful: return "Игривые"
+        }
+    }
+
+    public var speedMultiplier: CGFloat {
+        switch self {
+        case .calm: return 0.72
+        case .normal: return 1.0
+        case .playful: return 1.32
         }
     }
 }

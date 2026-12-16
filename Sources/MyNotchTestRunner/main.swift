@@ -476,5 +476,90 @@ run("Flexible Pomodoro & Extended Calendar Badges") {
     expect(ongoing.badgeText(now: now) == "Синк · сейчас", "ongoing meeting badge")
 }
 
+// 14. Питомцы вокруг острова: геометрия контура, игра с мячиком, голод/еда, отключение мисок, будка и когтеточка
+run("PetWorldService Dog & Cat Behavior, Ball Physics, Food & Props") {
+    let geom = PetPerimeterGeometry(islandWidth: 220, islandHeight: 34, notchHeight: 34)
+    expect(geom.groundY(at: geom.islandLeft - 50) == 34, "left menu-bar shoulder groundY == notchH")
+    expect(geom.groundY(at: geom.islandRight + 50) == 34, "right menu-bar shoulder groundY == notchH")
+    expect(geom.groundY(at: geom.islandLeft + 110) == 34 + 24, "under-island promenade sits 24pt below island rim")
+
+    let world = PetWorldService()
+    let bothCfg = PetWorldConfig(selection: .both, foodEnabled: true, foodKind: .fish, ballEnabled: true, propsEnabled: true, pace: .playful, scale: 1.1)
+    world.resetWorld(geometry: geom, config: bothCfg)
+
+    var snap = world.stepForTesting(dt: 0.05)
+    expect(snap.pets.count == 2, "both dog and cat spawned")
+
+    // Бросок мячика -> оба питомца бегут играть и пинают мячик
+    world.tossBallNow()
+    var kicked = false
+    for _ in 0..<160 {
+        snap = world.stepForTesting(dt: 0.05)
+        if !snap.particles.filter({ $0.text == "✦" }).isEmpty {
+            kicked = true
+            break
+        }
+    }
+    expect(kicked, "pets chased and kicked the ball, spawning impact spark")
+
+    // Насыпаем еду и зовём кушать -> питомцы доходят до мисок, едят и снижают голод до 0
+    world.refillBowlsAndCallToEat()
+    for _ in 0..<240 {
+        snap = world.stepForTesting(dt: 0.05)
+    }
+    let dogAfterMeal = snap.pets.first { $0.species == .dog }!
+    expect(dogAfterMeal.hunger < 15.0 && snap.dogBowlFill < 0.95, "dog ate food from bowl: hunger=\(dogAfterMeal.hunger), bowl=\(snap.dogBowlFill)")
+
+    // Отключение еды убирает голод и переводит из состояния еды в прогулку
+    var noFoodCfg = bothCfg
+    noFoodCfg.foodEnabled = false
+    noFoodCfg.selection = .cat
+    world.syncConfiguration(geometry: geom, config: noFoodCfg)
+    snap = world.stepForTesting(dt: 0.05)
+    expect(snap.pets.count == 1 && snap.pets[0].species == .cat && snap.pets[0].hunger == 0, "only cat active and hunger=0 when food disabled")
+
+    // Отправка кота к когтеточке -> точит когти и раскачивает помпон
+    world.sendPetsHome()
+    var scratched = false
+    for _ in 0..<180 {
+        snap = world.stepForTesting(dt: 0.05)
+        if snap.pets[0].state == .scratchingPost || snap.pets[0].state == .restingAtHome {
+            scratched = true
+            break
+        }
+    }
+    expect(scratched, "cat reached scratching post and started scratching/resting")
+
+    // Полное выключение питомцев
+    var offCfg = noFoodCfg
+    offCfg.selection = .off
+    world.syncConfiguration(geometry: geom, config: offCfg)
+    snap = world.stepForTesting(dt: 0.05)
+    expect(snap.pets.isEmpty, "turning pets off clears active actors")
+
+    // Экспорт и импорт настроек питомцев в JSON-профиль
+    let s1 = "mynotch.pet1.\(UUID().uuidString)"
+    let s2 = "mynotch.pet2.\(UUID().uuidString)"
+    let ud1 = UserDefaults(suiteName: s1)!
+    let ud2 = UserDefaults(suiteName: s2)!
+    defer {
+        ud1.removePersistentDomain(forName: s1)
+        ud2.removePersistentDomain(forName: s2)
+    }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("petexp-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let m1 = Model(defaults: ud1, subsURL: dir.appendingPathComponent("s1.json"), logURL: dir.appendingPathComponent("l1.jsonl"), startTimers: false)
+    m1.petModeRaw = PetSelection.dog.rawValue
+    m1.petFoodEnabled = false
+    m1.petFoodRaw = PetFoodKind.meat.rawValue
+    m1.petScale = 1.25
+    let exported = try JSONSerialization.jsonObject(with: try m1.exportJSONData()) as! [String: Any]
+
+    let m2 = Model(defaults: ud2, subsURL: dir.appendingPathComponent("s2.json"), logURL: dir.appendingPathComponent("l2.jsonl"), startTimers: false)
+    m2.apply(exported)
+    expect(m2.petSelection == .dog && m2.petFoodEnabled == false && m2.petFood == .meat && abs(m2.petScale - 1.25) < 0.01, "pet settings round-trip export/import")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)
