@@ -561,5 +561,84 @@ run("PetWorldService Dog & Cat Behavior, Ball Physics, Food & Props") {
     expect(m2.petSelection == .dog && m2.petFoodEnabled == false && m2.petFood == .meat && abs(m2.petScale - 1.25) < 0.01, "pet settings round-trip export/import")
 }
 
+// 15. BLE GATT клавиатуры и аксессуары через IOKit Accessory Power Sources + pmset fallback
+run("IOKit Accessory Power Sources BLE Keyboard Battery & pmset Fallback") {
+    let btOnlyNameJSON = """
+    {
+      "SPBluetoothDataType": [
+        {
+          "device_connected": [
+            {
+              "Node 75 LP-1": {
+                "device_address": "AA:00:50:01:BB:CC",
+                "device_minorType": "Keyboard",
+                "device_services": "0x400020 < HID BLE >"
+              }
+            }
+          ]
+        }
+      ]
+    }
+    """.data(using: .utf8)!
+
+    let iopsDicts: [[String: Any]] = [
+        [
+            "Name": "InternalBattery-0",
+            "Type": "InternalBattery",
+            "Transport Type": "Internal",
+            "Current Capacity": 68,
+        ],
+        [
+            "Name": "Node 75 LP-1",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Keyboard",
+            "Power Source State": "Battery Power",
+            "Current Capacity": 17,
+        ],
+        [
+            "Name": "Demo Buds Case",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Audio Battery Case",
+            "Part Identifier": "Case",
+            "Current Capacity": 63,
+        ],
+        [
+            "Name": "Demo Buds",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Headset",
+            "Part Identifier": "Combined",
+            "Is Charging": 1,
+            "Current Capacity": 100,
+            "Combined Parts": [
+                ["Part Identifier": "Left", "Current Capacity": 98],
+                ["Part Identifier": "Right", "Current Capacity": 100],
+            ],
+        ],
+    ]
+
+    let parsedAcc = DevicesService.parseIOPSAccessoryDicts(iopsDicts)
+    expect(parsedAcc.count == 2, "InternalBattery skipped, Case+Combined merged into 1 audio entry + 1 keyboard entry, got \(parsedAcc.count)")
+
+    let merged = DevicesService.parseBluetoothJSON(btOnlyNameJSON, accessoryPower: parsedAcc)
+    let kb = merged.connectedDevices.first { $0.name == "Node 75 LP-1" }
+    expect(kb?.kind == .keyboard && kb?.battery == 17 && kb?.isLowBattery == true, "BLE keyboard Node 75 LP-1 shows 17% battery from IOPS: \(String(describing: kb))")
+    expect(kb?.chipLabel == "Node 75 LP-1 17%", "chipLabel includes keyboard name and 17%, got \(String(describing: kb?.chipLabel))")
+
+    let buds = parsedAcc.first { $0.name == "Demo Buds" }
+    expect(buds?.leftBattery == 98 && buds?.rightBattery == 100 && buds?.caseBattery == 63 && buds?.charging == true, "Combined L/R + Case merged")
+
+    let pmsetSample = """
+    Now drawing from 'AC Power'
+     -InternalBattery-0 (id=23068771)\t67%; charging; 1:06 remaining present: true
+     - (id=42014181)\t63%; discharging present: true
+     -Node 75 LP-1 (id=39589351)\t17%;
+    """
+    let pmParsed = DevicesService.parsePmsetAccpsOutput(pmsetSample)
+    expect(pmParsed.count == 1 && pmParsed[0].name == "Node 75 LP-1" && pmParsed[0].battery == 17, "pmset -g accps fallback parsed 17%")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import EventKit
 import IOBluetooth
+import IOKit.ps
 import UserNotifications
 import Carbon.HIToolbox
 
@@ -125,10 +126,42 @@ public struct DeviceBatteries: Equatable {
     }
 }
 
+public struct AccessoryPowerEntry: Equatable {
+    public var name: String
+    public var category: String
+    public var battery: Int
+    public var leftBattery: Int?
+    public var rightBattery: Int?
+    public var caseBattery: Int?
+    public var charging: Bool
+    public var transport: String
+
+    public init(
+        name: String,
+        category: String = "",
+        battery: Int,
+        leftBattery: Int? = nil,
+        rightBattery: Int? = nil,
+        caseBattery: Int? = nil,
+        charging: Bool = false,
+        transport: String = "Bluetooth LE"
+    ) {
+        self.name = name
+        self.category = category
+        self.battery = battery
+        self.leftBattery = leftBattery
+        self.rightBattery = rightBattery
+        self.caseBattery = caseBattery
+        self.charging = charging
+        self.transport = transport
+    }
+}
+
 public final class DevicesService: ObservableObject {
     public static let shared = DevicesService()
     @Published public var info = DeviceBatteries()
     private var timer: Timer?
+    private var powerRunLoopSource: CFRunLoopSource?
 
     public static var localWatchFile: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/devices.json")
@@ -141,12 +174,26 @@ public final class DevicesService: ObservableObject {
     public func start() {
         stop()
         refresh()
+        // Мгновенная реакция на изменение заряда или подключение BLE-аксессуара в IOKit Power Sources
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        if let src = IOPSNotificationCreateRunLoopSource({ ptr in
+            guard let ptr = ptr else { return }
+            let svc = Unmanaged<DevicesService>.fromOpaque(ptr).takeUnretainedValue()
+            svc.refresh()
+        }, ctx)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+            powerRunLoopSource = src
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
     public func stop() {
         timer?.invalidate()
         timer = nil
+        if let src = powerRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
+            powerRunLoopSource = nil
+        }
         info = DeviceBatteries()
     }
 
@@ -155,11 +202,17 @@ public final class DevicesService: ObservableObject {
             let btData = Self.runProcess("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
             let ioRegData = Self.runProcess("/usr/sbin/ioreg", ["-a", "-r", "-k", "BatteryPercent"])
             let hidEntries = Self.parseIORegBatteryPlist(ioRegData)
+            var iopsEntries = Self.queryIOPSAccessoryBatteries()
+            if iopsEntries.isEmpty {
+                let pmsetOut = String(data: Self.runProcess("/usr/bin/pmset", ["-g", "accps"]), encoding: .utf8) ?? ""
+                iopsEntries = Self.parsePmsetAccpsOutput(pmsetOut)
+            }
             let liveIOBT = Self.queryConnectedIOBluetoothDevices()
 
             var parsed = Self.parseBluetoothJSON(
                 btData,
                 hidBatteries: hidEntries,
+                accessoryPower: iopsEntries,
                 extraConnected: liveIOBT
             )
             if parsed.watchLevel == nil {
@@ -245,6 +298,129 @@ public final class DevicesService: ObservableObject {
         return results
     }
 
+    /// Читает заряд всех BLE GATT и Bluetooth-аксессуаров напрямую из системной шины `IOPSCopyPowerSourcesByType(4)`
+    /// (именно отсюда само меню Bluetooth в macOS берёт заряд BLE-клавиатур вроде Node 75 LP-1, мышей Logitech и кейсов AirPods).
+    public static func queryIOPSAccessoryBatteries() -> [AccessoryPowerEntry] {
+        typealias CopyByTypeFn = @convention(c) (Int32) -> Unmanaged<CFTypeRef>?
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "IOPSCopyPowerSourcesByType") else {
+            return []
+        }
+        let fn = unsafeBitCast(sym, to: CopyByTypeFn.self)
+        // Type 4 = kIOPSSourceTypeAccessory (или 0 = все источники, фильтруем Type == "Accessory Source")
+        let blobUnmanaged = fn(4) ?? fn(0)
+        guard let blob = blobUnmanaged?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {
+            return []
+        }
+        var dicts: [[String: Any]] = []
+        for src in list {
+            if let desc = IOPSGetPowerSourceDescription(blob, src)?.takeUnretainedValue() as? [String: Any] {
+                dicts.append(desc)
+            }
+        }
+        return parseIOPSAccessoryDicts(dicts)
+    }
+
+    /// Чистый парсер словарей `IOPSGetPowerSourceDescription` для аксессуаров (покрыт модульными тестами).
+    public static func parseIOPSAccessoryDicts(_ dicts: [[String: Any]]) -> [AccessoryPowerEntry] {
+        var byBaseName: [String: AccessoryPowerEntry] = [:]
+        var orderedKeys: [String] = []
+
+        for d in dicts {
+            let psType = (d["Type"] as? String) ?? ""
+            let transport = (d["Transport Type"] as? String) ?? ""
+            if psType == "InternalBattery" || transport == "Internal" { continue }
+            if let present = d["Is Present"] as? Int, present == 0 { continue }
+
+            guard let rawName = d["Name"] as? String else { continue }
+            let cleanRaw = rawName.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanRaw.isEmpty, let cap = parsePercent(d["Current Capacity"]) else { continue }
+
+            let category = (d["Accessory Category"] as? String) ?? ""
+            let partID = (d["Part Identifier"] as? String) ?? ""
+            let isCase = partID == "Case" || category.lowercased().contains("case") || cleanRaw.hasSuffix(" Case")
+            let baseName = isCase && cleanRaw.hasSuffix(" Case")
+                ? String(cleanRaw.dropLast(5)).trimmingCharacters(in: .whitespaces)
+                : cleanRaw
+            let key = baseName.lowercased()
+
+            let charging = ((d["Is Charging"] as? Int) == 1)
+                || ((d["Is Charging"] as? Bool) == true)
+                || (((d["Power Source State"] as? String) ?? "") == "AC Power")
+
+            var leftLv: Int?
+            var rightLv: Int?
+            if let parts = d["Combined Parts"] as? [[String: Any]] {
+                for p in parts {
+                    let pid = ((p["Part Identifier"] as? String) ?? "").lowercased()
+                    let pCap = parsePercent(p["Current Capacity"])
+                    if pid == "left" { leftLv = pCap }
+                    else if pid == "right" { rightLv = pCap }
+                }
+            }
+
+            if var existing = byBaseName[key] {
+                if isCase {
+                    existing.caseBattery = cap
+                } else {
+                    existing.battery = cap
+                    existing.charging = charging
+                    if !category.isEmpty { existing.category = category }
+                    if let l = leftLv { existing.leftBattery = l }
+                    if let r = rightLv { existing.rightBattery = r }
+                }
+                byBaseName[key] = existing
+            } else {
+                orderedKeys.append(key)
+                byBaseName[key] = AccessoryPowerEntry(
+                    name: baseName,
+                    category: category,
+                    battery: cap,
+                    leftBattery: leftLv,
+                    rightBattery: rightLv,
+                    caseBattery: isCase ? cap : nil,
+                    charging: isCase ? false : charging,
+                    transport: transport.isEmpty ? "Bluetooth LE" : transport
+                )
+            }
+        }
+
+        return orderedKeys.compactMap { byBaseName[$0] }
+    }
+
+    /// Резервный текстовый парсер `pmset -g accps` (на случай отсутствия символа `IOPSCopyPowerSourcesByType`).
+    public static func parsePmsetAccpsOutput(_ text: String) -> [AccessoryPowerEntry] {
+        var out: [AccessoryPowerEntry] = []
+        for rawLine in text.split(separator: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("-") else { continue }
+            if line.contains("InternalBattery") { continue }
+            // Пример строки: "-Node 75 LP-1 (id=39589351)\t17%; charging;"
+            guard let idRange = line.range(of: "(id=") else { continue }
+            let namePart = line[line.index(after: line.startIndex)..<idRange.lowerBound]
+                .replacingOccurrences(of: "\u{00A0}", with: " ")
+                .trimmingCharacters(in: .whitespaces)
+            guard !namePart.isEmpty else { continue }
+            let afterParen = String(line[idRange.lowerBound...])
+            guard let pctMatch = afterParen.range(of: "[0-9]{1,3}%", options: .regularExpression),
+                  let pct = parsePercent(String(afterParen[pctMatch])) else { continue }
+            let charging = afterParen.lowercased().contains("charging") && !afterParen.lowercased().contains("discharging")
+            out.append(AccessoryPowerEntry(name: namePart, battery: pct, charging: charging))
+        }
+        return out
+    }
+
+    private static func matchAccessoryPower(for name: String, in entries: [AccessoryPowerEntry]) -> AccessoryPowerEntry? {
+        let lower = name.lowercased()
+        if let exact = entries.first(where: { $0.name.lowercased() == lower }) {
+            return exact
+        }
+        return entries.first(where: {
+            let e = $0.name.lowercased()
+            return (e.count >= 4 && lower.contains(e)) || (lower.count >= 4 && e.contains(lower))
+        })
+    }
+
     public static func parsePercent(_ any: Any?) -> Int? {
         if let n = any as? Int { return max(0, min(100, n)) }
         if let n = any as? NSNumber { return max(0, min(100, n.intValue)) }
@@ -276,6 +452,7 @@ public final class DevicesService: ObservableObject {
     public static func parseBluetoothJSON(
         _ data: Data,
         hidBatteries: [(name: String, battery: Int, isBluetooth: Bool, address: String)] = [],
+        accessoryPower: [AccessoryPowerEntry] = [],
         extraConnected: [(name: String, address: String, minorType: String)] = []
     ) -> DeviceBatteries {
         var res = DeviceBatteries()
@@ -336,10 +513,16 @@ public final class DevicesService: ObservableObject {
             let right = parsePercent(c.props["device_batteryLevelRight"])
             let caseLv = parsePercent(c.props["device_batteryLevelCase"])
             let hidLv = matchHIDBattery(for: normName, address: addr, in: hidBatteries)
+            let acc = matchAccessoryPower(for: normName, in: accessoryPower)
 
-            let lr = [left, right].compactMap { $0 }
-            let computedBattery = main ?? (lr.isEmpty ? nil : lr.min()) ?? hidLv
-            let kind = BluetoothDeviceKind.detect(name: normName, minorType: minor)
+            let finalLeft = left ?? acc?.leftBattery
+            let finalRight = right ?? acc?.rightBattery
+            let finalCase = caseLv ?? acc?.caseBattery
+            let lr = [finalLeft, finalRight].compactMap { $0 }
+            let computedBattery = main ?? (lr.isEmpty ? nil : lr.min()) ?? hidLv ?? acc?.battery
+            let isCharging = acc?.charging ?? false
+            let effectiveMinor = minor.isEmpty ? (acc?.category ?? "") : minor
+            let kind = BluetoothDeviceKind.detect(name: normName, minorType: effectiveMinor)
             let hasLiveBeacon = c.connected || c.props["device_rssi"] != nil
 
             // Все реально подключённые к Маку Bluetooth-устройства всегда попадают в список
@@ -350,11 +533,11 @@ public final class DevicesService: ObservableObject {
                     kind: kind,
                     connected: true,
                     battery: computedBattery,
-                    leftBattery: left,
-                    rightBattery: right,
-                    caseBattery: caseLv,
-                    charging: false,
-                    source: "Bluetooth"
+                    leftBattery: finalLeft,
+                    rightBattery: finalRight,
+                    caseBattery: finalCase,
+                    charging: isCharging,
+                    source: acc != nil ? "Bluetooth LE" : "Bluetooth"
                 ))
             }
 
@@ -364,9 +547,9 @@ public final class DevicesService: ObservableObject {
                 if res.airPodsLevel == nil || (c.connected && !res.airPodsConnected) {
                     res.airPodsName = normName
                     res.airPodsLevel = computedBattery
-                    res.airPodsLeft = left
-                    res.airPodsRight = right
-                    res.airPodsCase = caseLv
+                    res.airPodsLeft = finalLeft
+                    res.airPodsRight = finalRight
+                    res.airPodsCase = finalCase
                     res.airPodsConnected = c.connected
                 }
                 if !c.connected && kind == .airpods {
@@ -376,10 +559,10 @@ public final class DevicesService: ObservableObject {
                         kind: .airpods,
                         connected: false,
                         battery: computedBattery,
-                        leftBattery: left,
-                        rightBattery: right,
-                        caseBattery: caseLv,
-                        charging: false,
+                        leftBattery: finalLeft,
+                        rightBattery: finalRight,
+                        caseBattery: finalCase,
+                        charging: isCharging,
                         source: "BLE-маяк"
                     ))
                 }
@@ -409,16 +592,46 @@ public final class DevicesService: ObservableObject {
         // Дополняем активными соединениями из IOBluetooth (если устройство подключилось секунду назад)
         for ext in extraConnected {
             let key = ext.address.isEmpty ? ext.name.lowercased() : ext.address
-            let kind = BluetoothDeviceKind.detect(name: ext.name, minorType: ext.minorType)
-            let hidLv = matchHIDBattery(for: ext.name, address: ext.address, in: hidBatteries)
+            let acc = matchAccessoryPower(for: ext.name, in: accessoryPower)
+            let kind = BluetoothDeviceKind.detect(name: ext.name, minorType: ext.minorType.isEmpty ? (acc?.category ?? "") : ext.minorType)
+            let hidLv = matchHIDBattery(for: ext.name, address: ext.address, in: hidBatteries) ?? acc?.battery
             upsert(BluetoothDeviceItem(
                 id: key,
                 name: ext.name,
                 kind: kind,
                 connected: true,
                 battery: hidLv,
+                leftBattery: acc?.leftBattery,
+                rightBattery: acc?.rightBattery,
+                caseBattery: acc?.caseBattery,
+                charging: acc?.charging ?? false,
                 source: "Bluetooth"
             ))
+        }
+
+        // Дополняем BLE HID аксессуарами из IOKit Accessory Power Sources (клавиатуры, мыши, трекпады, геймпады),
+        // которые активно подключены по GATT, даже если system_profiler ещё не обновил кэш.
+        for acc in accessoryPower {
+            let catLower = acc.category.lowercased()
+            let isBLEInputAccessory = catLower.contains("keyboard") || catLower.contains("mouse") || catLower.contains("trackpad") || catLower.contains("controller") || catLower.contains("gamepad")
+            guard isBLEInputAccessory else { continue }
+            let lower = acc.name.lowercased()
+            let alreadyMatched = itemsByKey.values.contains {
+                let n = $0.name.lowercased()
+                return n == lower || (n.count >= 4 && lower.contains(n)) || (lower.count >= 4 && n.contains(lower))
+            }
+            if !alreadyMatched {
+                let kind = BluetoothDeviceKind.detect(name: acc.name, minorType: acc.category)
+                upsert(BluetoothDeviceItem(
+                    id: "iops:\(lower)",
+                    name: acc.name,
+                    kind: kind,
+                    connected: true,
+                    battery: acc.battery,
+                    charging: acc.charging,
+                    source: acc.transport
+                ))
+            }
         }
 
         // Дополняем BLE HID-устройствами (мыши, клавиатуры, трекпады), которые активны в IORegistry
