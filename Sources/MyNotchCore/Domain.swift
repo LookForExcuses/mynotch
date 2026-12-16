@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.7.1"
+    public static let current = "0.8.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -66,7 +66,11 @@ public enum PetSelection: String, CaseIterable, Identifiable, Codable {
     case off = "off"
     case dog = "dog"
     case cat = "cat"
+    case parrot = "parrot"
+    case fox = "fox"
+    case robodog = "robodog"
     case both = "both"
+    case all = "all"
 
     public var id: String { rawValue }
 
@@ -75,25 +79,76 @@ public enum PetSelection: String, CaseIterable, Identifiable, Codable {
         case .off: return "Выключены"
         case .dog: return "Собака (Корги)"
         case .cat: return "Кошка"
+        case .parrot: return "Попугай"
+        case .fox: return "Лисичка"
+        case .robodog: return "Робо-пёс"
         case .both: return "Собака и кошка"
+        case .all: return "Вся компания (5)"
         }
     }
 
-    public var hasDog: Bool { self == .dog || self == .both }
-    public var hasCat: Bool { self == .cat || self == .both }
-    public var isEnabled: Bool { self != .off }
+    public var activeSpecies: [PetSpecies] {
+        switch self {
+        case .off: return []
+        case .dog: return [.dog]
+        case .cat: return [.cat]
+        case .parrot: return [.parrot]
+        case .fox: return [.fox]
+        case .robodog: return [.robodog]
+        case .both: return [.dog, .cat]
+        case .all: return [.dog, .cat, .parrot, .fox, .robodog]
+        }
+    }
+
+    public var hasDog: Bool { activeSpecies.contains(.dog) }
+    public var hasCat: Bool { activeSpecies.contains(.cat) }
+    public var hasParrot: Bool { activeSpecies.contains(.parrot) }
+    public var hasDoghouse: Bool { hasDog || activeSpecies.contains(.fox) || activeSpecies.contains(.robodog) }
+    public var isEnabled: Bool { !activeSpecies.isEmpty }
 }
 
-public enum PetSpecies: String, Codable, Equatable, Identifiable {
+public enum PetSpecies: String, CaseIterable, Codable, Equatable, Identifiable {
     case dog = "dog"
     case cat = "cat"
+    case parrot = "parrot"
+    case fox = "fox"
+    case robodog = "robodog"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .dog: return "Пёс"
+        case .dog: return "Корги"
         case .cat: return "Кот"
+        case .parrot: return "Попугай"
+        case .fox: return "Лиса"
+        case .robodog: return "Робо-пёс"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .dog: return "pawprint.fill"
+        case .cat: return "cat.fill"
+        case .parrot: return "bird.fill"
+        case .fox: return "flame.fill"
+        case .robodog: return "cpu.fill"
+        }
+    }
+}
+
+public enum NightLanternMode: String, CaseIterable, Identifiable, Codable {
+    case autoQuiet = "auto"
+    case alwaysOn = "on"
+    case off = "off"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .autoQuiet: return "Авто (ночью в тихие часы)"
+        case .alwaysOn: return "Всегда включён"
+        case .off: return "Выключен"
         }
     }
 }

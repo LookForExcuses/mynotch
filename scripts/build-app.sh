@@ -2,7 +2,7 @@
 # Собирает MyNotch.app и MyNotch.zip в папке dist/. Нужны только Command Line Tools (xcode-select --install).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.7.1}"
+VERSION="${1:-0.8.0}"
 swift build -c release --product MyNotch
 APP="dist/MyNotch.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -25,6 +25,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSCalendarsUsageDescription</key><string>Синхронизировать ближайшие встречи из Календаря с островом</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Синхронизировать ближайшие встречи из Календаря с островом</string>
 <key>NSAudioCaptureUsageDescription</key><string>Анализировать ритм системного звука для живого эквалайзера на острове (звук никуда не записывается и не передаётся)</string>
+<key>NSCameraUsageDescription</key><string>Показывать быстрое зеркало с фронтальной камеры только при открытии панели зеркала в острове (видео не записывается)</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"

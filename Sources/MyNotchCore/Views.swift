@@ -293,6 +293,11 @@ public struct ChipsRow: View {
     @ObservedObject var pomo = PomodoroService.shared
     @ObservedObject var downloads = DownloadsService.shared
     @ObservedObject var quotas = QuotaService.shared
+    @ObservedObject var hud = SystemHUDService.shared
+    @ObservedObject var tray = FileTrayService.shared
+    @ObservedObject var clip = ClipboardNotesService.shared
+    @ObservedObject var agents = AgentStatusService.shared
+    @ObservedObject var servers = LocalServersService.shared
 
     public var includeSubscriptionChip: Bool = false
     public var fontSize: CGFloat = 11
@@ -335,6 +340,129 @@ public struct ChipsRow: View {
                         }
                     }
                     .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
+                }
+
+                // 0a. Активный звонок / микрофон (таймер разговора)
+                if hud.micInUse {
+                    chip(accent: .orange) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "mic.fill")
+                                .foregroundColor(.orange)
+                            Text("Звонок \(hud.callDurationText)")
+                                .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
+                        }
+                    }
+                    .help("Микрофон сейчас активен")
+                }
+
+                // 0b. Быстрые инструменты: Полка файлов, Буфер/Заметки, Зеркало камеры
+                if m.fileTrayOn {
+                    Button {
+                        m.toggleDrawer("tray")
+                    } label: {
+                        chip(activeBorder: m.activeInlineDrawer == "tray") {
+                            HStack(spacing: 4) {
+                                Image(systemName: "tray.and.arrow.down.fill")
+                                    .foregroundColor(m.accentColor)
+                                Text(tray.items.isEmpty ? "Полка" : "Полка (\(tray.items.count))")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Полка файлов: перетащите сюда файлы для AirDrop или сжатия картинок")
+                }
+
+                if m.clipboardOn {
+                    Button {
+                        m.toggleDrawer("clipboard")
+                    } label: {
+                        chip(activeBorder: m.activeInlineDrawer == "clipboard") {
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.on.clipboard")
+                                    .foregroundColor(m.accentColor)
+                                Text("Буфер и заметка")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Последние скопированные тексты и быстрая заметка")
+                }
+
+                if m.mirrorOn {
+                    Button {
+                        m.toggleDrawer("mirror")
+                    } label: {
+                        chip(
+                            accent: m.activeInlineDrawer == "mirror" ? m.accentColor : nil,
+                            activeBorder: m.activeInlineDrawer == "mirror"
+                        ) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "web.camera.fill")
+                                    .foregroundColor(m.activeInlineDrawer == "mirror" ? .white : m.accentColor)
+                                Text("Зеркало")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Быстрое зеркало с фронтальной камеры перед созвоном")
+                }
+
+                // 0c. Живой статус фоновых ИИ-агентов (Claude Code, Codex CLI, Gemini CLI)
+                if m.agentStatusOn {
+                    ForEach(agents.activeAgents) { ag in
+                        Button {
+                            agents.dismiss(id: ag.id)
+                        } label: {
+                            chip(accent: ag.state.isAttentionState ? .green : nil) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: ag.state == .done ? "checkmark.seal.fill" : "terminal.fill")
+                                        .foregroundColor(ag.state.isAttentionState ? .green : m.accentColor)
+                                    Text(ag.chipLabel).lineLimit(1)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help("Статус ИИ-агента (клик: скрыть уведомление)")
+                    }
+                }
+
+                // 0d. Запущенные локальные dev-серверы (localhost порты)
+                if m.localServersOn {
+                    ForEach(servers.servers) { srv in
+                        HStack(spacing: 5) {
+                            Button {
+                                servers.openInBrowser(srv)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "globe")
+                                        .foregroundColor(m.accentColor)
+                                    Text(srv.chipText)
+                                        .font(.system(size: fontSize, weight: .medium, design: .monospaced))
+                                        .lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help("Открыть http://localhost:\(srv.port) в браузере")
+
+                            Button {
+                                servers.stopServer(srv)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.white.opacity(0.55))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Остановить процесс \(srv.processName) (PID \(srv.pid))")
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, verticalPad)
+                        .background(
+                            Capsule()
+                                .fill(Color.white.opacity(0.10))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.6))
+                        )
+                    }
                 }
 
                 // 1. Все актуальные Bluetooth-соединения Мака и их процент заряда
@@ -526,6 +654,9 @@ private struct IslandInlineDrawer: View {
     @ObservedObject var m: Model
     @ObservedObject var pomo = PomodoroService.shared
     @ObservedObject var calendar = CalendarService.shared
+    @ObservedObject var tray = FileTrayService.shared
+    @ObservedObject var clip = ClipboardNotesService.shared
+    @ObservedObject var mirror = CameraMirrorService.shared
     var onOpenSettings: () -> Void
 
     var body: some View {
@@ -594,6 +725,243 @@ private struct IslandInlineDrawer: View {
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
                     )
+            )
+            .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "tray" {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "tray.and.arrow.down.fill").foregroundColor(m.accentColor)
+                    Text(tray.items.isEmpty ? "Перетащите любые файлы или картинки прямо сюда на остров" : "Полка файлов (\(tray.items.count)) · потяните карточку в нужное приложение")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.85))
+                        .lineLimit(1)
+                    Spacer()
+                    if !tray.items.isEmpty {
+                        Button("Очистить") { tray.clearAll() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    Button { m.activeInlineDrawer = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !tray.items.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(tray.items) { item in
+                                HStack(spacing: 6) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                                        .resizable()
+                                        .frame(width: 22, height: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.name)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: 115, alignment: .leading)
+                                        Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
+                                            .font(.system(size: 9))
+                                            .foregroundColor(m.accentColor)
+                                    }
+                                    Button {
+                                        tray.shareViaAirDrop(item)
+                                    } label: {
+                                        Image(systemName: "airplayaudio")
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(.white.opacity(0.85))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Отправить по AirDrop")
+
+                                    if item.isCompressibleImage {
+                                        Button {
+                                            tray.compressItem(item)
+                                        } label: {
+                                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                                .font(.system(size: 10))
+                                                .foregroundColor(m.accentColor)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Сжать изображение в JPEG")
+                                    }
+
+                                    Button {
+                                        tray.remove(path: item.path)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(.white.opacity(0.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.white.opacity(0.09))
+                                )
+                                .onDrag {
+                                    NSItemProvider(object: item.url as NSURL)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(tray.isDraggingNearNotch ? m.accentColor : Color.white.opacity(0.14), lineWidth: tray.isDraggingNearNotch ? 1.4 : 0.7)
+                    )
+            )
+            .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "clipboard" {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Буфер обмена (клик: копировать)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.65))
+                    if clip.history.isEmpty {
+                        Text("Скопируйте любой текст (⌘C)")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.5))
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 3) {
+                                ForEach(Array(clip.history.prefix(4))) { entry in
+                                    Button {
+                                        clip.copyEntry(entry)
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
+                                                .font(.system(size: 9.5))
+                                                .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
+                                            Text(entry.previewLine)
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.07)))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .frame(height: 68)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Быстрая заметка")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.65))
+                        Spacer()
+                        Button { m.activeInlineDrawer = "" } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
+                    HStack(spacing: 6) {
+                        Button("Копировать заметку") {
+                            if !clip.scratchpad.isEmpty {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(clip.scratchpad, forType: .string)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(m.accentColor)
+
+                        if !clip.scratchpad.isEmpty {
+                            Button("Очистить") { clip.scratchpad = "" }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 9.5))
+                                .foregroundColor(.white.opacity(0.55))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "mirror" {
+            HStack(spacing: 12) {
+                if mirror.permission == .denied {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Доступ к камере выключен в настройках macOS.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.orange)
+                        Button("Открыть Настройки камеры…") {
+                            mirror.openCameraPrivacySettings()
+                        }
+                    }
+                } else if mirror.permission == .unavailable {
+                    Text("Фронтальная камера не обнаружена (возможно, крышка MacBook закрыта).")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.8))
+                } else {
+                    CameraMirrorPreviewView(session: mirror.session)
+                        .frame(width: 148, height: 86)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(m.accentColor.opacity(0.6), lineWidth: 1.0)
+                        )
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("Быстрое зеркало активно")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(.white)
+                        }
+                        Text(mirror.cameraName.isEmpty ? "Камера отключится сразу при закрытии панели." : "\(mirror.cameraName) · автоотключение при закрытии.")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.65))
+                            .lineLimit(2)
+                        Button("Закрыть зеркало") {
+                            m.activeInlineDrawer = ""
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(m.accentColor))
+                    }
+                }
+                Spacer()
+                Button { m.activeInlineDrawer = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
             )
             .padding(.horizontal, 18)
         } else if m.activeInlineDrawer == "calendar" {
@@ -672,6 +1040,243 @@ private struct IslandInlineDrawer: View {
                     )
             )
             .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "tray" {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "tray.and.arrow.down.fill").foregroundColor(m.accentColor)
+                    Text(tray.items.isEmpty ? "Перетащите любые файлы или картинки прямо сюда на остров" : "Полка файлов (\(tray.items.count)) · потяните карточку в нужное приложение")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.85))
+                        .lineLimit(1)
+                    Spacer()
+                    if !tray.items.isEmpty {
+                        Button("Очистить") { tray.clearAll() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    Button { m.activeInlineDrawer = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !tray.items.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(tray.items) { item in
+                                HStack(spacing: 6) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                                        .resizable()
+                                        .frame(width: 22, height: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.name)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: 115, alignment: .leading)
+                                        Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
+                                            .font(.system(size: 9))
+                                            .foregroundColor(m.accentColor)
+                                    }
+                                    Button {
+                                        tray.shareViaAirDrop(item)
+                                    } label: {
+                                        Image(systemName: "airplayaudio")
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(.white.opacity(0.85))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Отправить по AirDrop")
+
+                                    if item.isCompressibleImage {
+                                        Button {
+                                            tray.compressItem(item)
+                                        } label: {
+                                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                                .font(.system(size: 10))
+                                                .foregroundColor(m.accentColor)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Сжать изображение в JPEG")
+                                    }
+
+                                    Button {
+                                        tray.remove(path: item.path)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(.white.opacity(0.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.white.opacity(0.09))
+                                )
+                                .onDrag {
+                                    NSItemProvider(object: item.url as NSURL)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(tray.isDraggingNearNotch ? m.accentColor : Color.white.opacity(0.14), lineWidth: tray.isDraggingNearNotch ? 1.4 : 0.7)
+                    )
+            )
+            .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "clipboard" {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Буфер обмена (клик: копировать)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.65))
+                    if clip.history.isEmpty {
+                        Text("Скопируйте любой текст (⌘C)")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.5))
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 3) {
+                                ForEach(Array(clip.history.prefix(4))) { entry in
+                                    Button {
+                                        clip.copyEntry(entry)
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
+                                                .font(.system(size: 9.5))
+                                                .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
+                                            Text(entry.previewLine)
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.07)))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .frame(height: 68)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Быстрая заметка")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.65))
+                        Spacer()
+                        Button { m.activeInlineDrawer = "" } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
+                    HStack(spacing: 6) {
+                        Button("Копировать заметку") {
+                            if !clip.scratchpad.isEmpty {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(clip.scratchpad, forType: .string)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(m.accentColor)
+
+                        if !clip.scratchpad.isEmpty {
+                            Button("Очистить") { clip.scratchpad = "" }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 9.5))
+                                .foregroundColor(.white.opacity(0.55))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18)
+        } else if m.activeInlineDrawer == "mirror" {
+            HStack(spacing: 12) {
+                if mirror.permission == .denied {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Доступ к камере выключен в настройках macOS.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.orange)
+                        Button("Открыть Настройки камеры…") {
+                            mirror.openCameraPrivacySettings()
+                        }
+                    }
+                } else if mirror.permission == .unavailable {
+                    Text("Фронтальная камера не обнаружена (возможно, крышка MacBook закрыта).")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.8))
+                } else {
+                    CameraMirrorPreviewView(session: mirror.session)
+                        .frame(width: 148, height: 86)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(m.accentColor.opacity(0.6), lineWidth: 1.0)
+                        )
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("Быстрое зеркало активно")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(.white)
+                        }
+                        Text(mirror.cameraName.isEmpty ? "Камера отключится сразу при закрытии панели." : "\(mirror.cameraName) · автоотключение при закрытии.")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.65))
+                            .lineLimit(2)
+                        Button("Закрыть зеркало") {
+                            m.activeInlineDrawer = ""
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(m.accentColor))
+                    }
+                }
+                Spacer()
+                Button { m.activeInlineDrawer = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18)
         }
     }
 }
@@ -718,6 +1323,7 @@ public struct ArtworkThumb: View {
 public struct IslandView: View {
     @ObservedObject var m: Model
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var hud = SystemHUDService.shared
     public var onOpenSettings: () -> Void
 
     public init(m: Model, onOpenSettings: @escaping () -> Void) {
@@ -761,34 +1367,74 @@ public struct IslandView: View {
             .clipShape(shape)
             .overlay(shape.stroke(rimGradient, lineWidth: 0.9))
 
-            // Свёрнутый режим с музыкой по бокам выреза
-            if wings, let np = m.nowPlaying {
-                let thumbSize = min(max(notchH - 10, 18), 23)
-                HStack(spacing: 0) {
+            // Свёрнутый режим: системный HUD (громкость, яркость, разряд <=15%, статус агента) ИЛИ музыка по бокам выреза
+            if wings {
+                if m.hudOn, let activeHUD = hud.activeHUD {
+                    let hudColor: Color = activeHUD.kind == .lowBattery ? .orange : (activeHUD.kind == .brightness ? .yellow : m.accentColor)
                     HStack(spacing: 0) {
-                        ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
-                        Spacer(minLength: 0)
+                        HStack(spacing: 5) {
+                            Image(systemName: activeHUD.kind.symbolName)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(hudColor)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 12)
+                        .frame(width: m.activeWingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 5) {
+                            Spacer(minLength: 0)
+                            if activeHUD.kind == .volume || activeHUD.kind == .brightness {
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.white.opacity(0.18))
+                                        Capsule()
+                                            .fill(hudColor)
+                                            .frame(width: max(3, geo.size.width * CGFloat(activeHUD.level)))
+                                    }
+                                }
+                                .frame(width: 28, height: 4.5)
+                            }
+                            Text(activeHUD.title)
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
                     }
-                    .padding(.leading, 10)
-                    .frame(width: Model.wingWidth, height: notchH)
-
-                    Color.clear.frame(width: notchW, height: notchH)
-
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: W, height: notchH)
+                    .transition(.opacity)
+                } else if let np = m.nowPlaying {
+                    let thumbSize = min(max(notchH - 10, 18), 23)
                     HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        IOSWaveformView(
-                            active: np.playing,
-                            color: m.waveformColor,
-                            maxHeight: min(notchH - 13, 17),
-                            style: m.eqStyle
-                        )
+                        HStack(spacing: 0) {
+                            ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 10)
+                        .frame(width: Model.wingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            IOSWaveformView(
+                                active: np.playing,
+                                color: m.waveformColor,
+                                maxHeight: min(notchH - 13, 17),
+                                style: m.eqStyle
+                            )
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: Model.wingWidth, height: notchH)
                     }
-                    .padding(.trailing, 10)
-                    .frame(width: Model.wingWidth, height: notchH)
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: W, height: notchH)
+                    .transition(.opacity)
                 }
-                .padding(.horizontal, Model.topFillet)
-                .frame(width: W, height: notchH)
-                .transition(.opacity)
             }
 
             if m.expanded {
@@ -971,6 +1617,40 @@ public struct IslandView: View {
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: m.activeInlineDrawer)
         .animation(.spring(response: 0.34, dampingFraction: 0.80), value: m.wingsVisible)
         .onHover { m.setHoverDebounced($0) }
+        .onDrop(of: [.fileURL, .plainText], isTargeted: nil) { providers in
+            var handled = false
+            for p in providers {
+                if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    handled = true
+                    p.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        var resolved: URL?
+                        if let data = item as? Data {
+                            resolved = URL(dataRepresentation: data, relativeTo: nil)
+                        } else if let u = item as? URL {
+                            resolved = u
+                        }
+                        if let url = resolved {
+                            DispatchQueue.main.async {
+                                FileTrayService.shared.addFileURL(url)
+                                m.activeInlineDrawer = "tray"
+                            }
+                        }
+                    }
+                } else if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                    handled = true
+                    p.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                        let str = (item as? String) ?? ((item as? Data).flatMap { String(data: $0, encoding: .utf8) })
+                        if let s = str {
+                            DispatchQueue.main.async {
+                                _ = FileTrayService.shared.addDroppedText(s)
+                                m.activeInlineDrawer = "tray"
+                            }
+                        }
+                    }
+                }
+            }
+            return handled
+        }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
             Menu("Питомцы вокруг острова") {
@@ -1171,44 +1851,65 @@ public struct SettingsView: View {
             Card("Живые питомцы вокруг динамического острова") {
                 PetSettingsPreviewView(m: m)
 
-                HStack(spacing: 8) {
-                    ForEach(PetSelection.allCases) { sel in
-                        let active = m.petSelection == sel
-                        Button {
-                            m.petModeRaw = sel.rawValue
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: sel == .off ? "nosign" : (sel == .dog ? "pawprint.fill" : (sel == .cat ? "cat.fill" : "heart.circle.fill")))
-                                    .font(.system(size: 11.5))
-                                Text(sel.title)
-                                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                                    .lineLimit(1)
-                            }
-                            .padding(.vertical, 7)
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(active ? m.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .stroke(active ? m.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 1.4 : 0.7)
+                let allSelections = PetSelection.allCases
+                let rows = [Array(allSelections.prefix(4)), Array(allSelections.dropFirst(4))]
+                VStack(spacing: 6) {
+                    ForEach(0..<rows.count, id: \.self) { rIdx in
+                        HStack(spacing: 8) {
+                            ForEach(rows[rIdx]) { sel in
+                                let active = m.petSelection == sel
+                                let icon: String = {
+                                    switch sel {
+                                    case .off: return "nosign"
+                                    case .dog: return "pawprint.fill"
+                                    case .cat: return "cat.fill"
+                                    case .parrot: return "bird.fill"
+                                    case .fox: return "flame.fill"
+                                    case .robodog: return "cpu.fill"
+                                    case .both: return "heart.circle.fill"
+                                    case .all: return "sparkles"
+                                    }
+                                }()
+                                Button {
+                                    m.petModeRaw = sel.rawValue
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: icon).font(.system(size: 11))
+                                        Text(sel.title)
+                                            .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 8)
+                                    .frame(maxWidth: .infinity)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(active ? m.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .stroke(active ? m.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 1.4 : 0.7)
+                                            )
                                     )
-                            )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
                 }
+
+                Text("Интерактив: погладьте любого питомца курсором мыши (пустит сердечки), схватите и бросьте мячик мышкой, а под музыку питомцы пританцовывают в такт басу.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
 
                 if m.petSelection.isEnabled && !petWorld.uiStatusSummary.isEmpty {
                     Divider()
                     ForEach(petWorld.uiStatusSummary) { pet in
                         HStack(spacing: 10) {
-                            Image(systemName: pet.species == .dog ? "pawprint.fill" : "cat.fill")
+                            Image(systemName: pet.species.symbolName)
                                 .foregroundColor(m.accentColor)
                             Text(pet.species.displayName)
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .frame(width: 42, alignment: .leading)
+                                .frame(width: 68, alignment: .leading)
                             Text(pet.state.label(for: pet.species))
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
@@ -1305,7 +2006,16 @@ public struct SettingsView: View {
                 }
 
                 HStack {
-                    Text("Размер питомцев").frame(width: 130, alignment: .leading)
+                    Text("Ночной фонарик будки").frame(width: 145, alignment: .leading)
+                    Picker("", selection: $m.nightLanternRaw) {
+                        ForEach(NightLanternMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                }
+
+                HStack {
+                    Text("Размер питомцев").frame(width: 145, alignment: .leading)
                     Slider(value: $m.petScale, in: 0.75...1.45)
                     Text("\(Int((m.petScale * 100).rounded()))%")
                         .font(.system(size: 11.5, design: .monospaced))
@@ -1599,11 +2309,24 @@ public struct SettingsView: View {
                 }
             }
 
-            Card("Дополнительные индикаторы") {
+            Card("Инструменты продуктивности, системные HUD и ИИ-агенты") {
                 HStack(spacing: 18) {
+                    Toggle("Полка файлов (AirDrop и сжатие JPG)", isOn: $m.fileTrayOn)
+                    Toggle("Буфер обмена и быстрая заметка", isOn: $m.clipboardOn)
+                }
+                HStack(spacing: 18) {
+                    Toggle("Зеркало камеры в 1 клик", isOn: $m.mirrorOn)
+                    Toggle("HUD-ушки громкости и яркости", isOn: $m.hudOn)
+                }
+                HStack(spacing: 18) {
+                    Toggle("Пуш при заряде Bluetooth <= 15%", isOn: $m.lowBatteryAlertsOn)
+                    Toggle("Статус фоновых ИИ-агентов", isOn: $m.agentStatusOn)
+                }
+                HStack(spacing: 18) {
+                    Toggle("Порты localhost dev-серверов", isOn: $m.localServersOn)
                     Toggle("Батарея Mac", isOn: $m.showBattery)
                     Toggle("Часы", isOn: $m.showClock)
-                    Toggle("Индикатор загрузок (~/Downloads)", isOn: $m.showDownloads)
+                    Toggle("Загрузки ~/Downloads", isOn: $m.showDownloads)
                 }
             }
         }

@@ -640,5 +640,139 @@ run("IOKit Accessory Power Sources BLE Keyboard Battery & pmset Fallback") {
     expect(pmParsed.count == 1 && pmParsed[0].name == "Node 75 LP-1" && pmParsed[0].battery == 17, "pmset -g accps fallback parsed 17%")
 }
 
+// 16. Полка файлов (сжатие картинок + текстовые сниппеты) и защита буфера обмена от паролей 1Password/Keychain
+run("FileTrayService Image Compression & ClipboardNotesService Security") {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tray-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    // Генерируем тестовый PNG 120x120 и проверяем сжатие в JPEG
+    let pngURL = tmp.appendingPathComponent("photo.png")
+    let img = NSImage(size: NSSize(width: 120, height: 120))
+    img.lockFocus()
+    NSColor.systemTeal.setFill()
+    NSBezierPath(rect: NSRect(x: 0, y: 0, width: 120, height: 120)).fill()
+    img.unlockFocus()
+    let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!
+    try rep.representation(using: .png, properties: [:])!.write(to: pngURL)
+
+    let tray = FileTrayService(storageURL: tmp.appendingPathComponent("tray.json"))
+    expect(tray.addFileURL(pngURL), "PNG added to FileTray")
+    let comp = FileTrayService.compressImage(at: pngURL)
+    expect(comp != nil && FileManager.default.fileExists(atPath: comp!.outputURL.path), "compressed JPEG written to disk")
+
+    let snippetURL = tray.addDroppedText("Быстрый фрагмент текста на полку")
+    expect(snippetURL != nil && tray.items.count == 2, "dropped text saved as snippet on tray")
+
+    // Буфер обмена: секреты игнорируются, обычный текст и заметка сохраняются
+    expect(ClipboardNotesService.shouldIgnorePasteboardTypes(["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]), "1Password/Keychain concealed clipboard skipped")
+    expect(!ClipboardNotesService.shouldIgnorePasteboardTypes(["public.utf8-plain-text"]), "normal text allowed")
+
+    let notesFile = tmp.appendingPathComponent("scratchpad.txt")
+    let clip = ClipboardNotesService(notesURL: notesFile)
+    clip.recordText("https://mynotch.vercel.app")
+    clip.recordText("вторая строка")
+    clip.recordText("https://mynotch.vercel.app") // повтор поднимается наверх без дубля
+    expect(clip.history.count == 2 && clip.history[0].text == "https://mynotch.vercel.app", "clipboard history deduplicates and orders")
+    clip.scratchpad = "Купить батарейки и проверить PR"
+    let reloaded = ClipboardNotesService(notesURL: notesFile)
+    expect(reloaded.scratchpad == "Купить батарейки и проверить PR", "scratchpad note persisted to disk")
+}
+
+// 17. Системные HUD, пуш низкого заряда Bluetooth <= 15%, статус ИИ-агентов и парсер портов localhost
+run("SystemHUD Low-BT Alerts, AgentStatusService & LocalServers lsof Parser") {
+    let hud = SystemHUDService()
+    var notifications: [(String, String)] = []
+    let lowKB = BluetoothDeviceItem(id: "kb1", name: "Node 75", kind: .keyboard, connected: true, battery: 14)
+
+    hud.tickMicrophoneAndBatteryAlerts(
+        devices: [lowKB],
+        hudEnabled: true,
+        lowBatteryAlertsEnabled: true,
+        isQuietNow: false
+    ) { notifications.append(($0, $1)) }
+
+    expect(notifications.count == 1 && hud.activeHUD?.kind == .lowBattery, "14% BT device fires low-battery HUD & notification")
+
+    // Повторный тик с тем же зарядом не спамит
+    hud.tickMicrophoneAndBatteryAlerts(
+        devices: [lowKB],
+        hudEnabled: true,
+        lowBatteryAlertsEnabled: true,
+        isQuietNow: false
+    ) { notifications.append(($0, $1)) }
+    expect(notifications.count == 1, "low-battery alert deduplicated per charge cycle")
+
+    // Статус ИИ-агентов
+    let now = Date()
+    let rawAgents: [[String: Any]] = [
+        ["agent": "Claude Code", "state": "waiting", "task": "Ждёт ревью", "unix": now.timeIntervalSince1970],
+        ["agent": "Codex", "state": "working", "task": "Билд", "unix": now.timeIntervalSince1970],
+    ]
+    let agents = AgentStatusService.parseAgentStatusJSONArray(rawAgents, now: now)
+    expect(agents.count == 2 && agents.first(where: { $0.agentName == "Claude Code" })?.state == .waiting, "parsed waiting Claude Code status")
+
+    // Локальные dev-серверы из вывода lsof
+    let sampleLsof = """
+    p101
+    cControlCe
+    n*:5000
+    p4321
+    cnode
+    n*:3000
+    p5512
+    cpython3
+    n127.0.0.1:8000
+    p9911
+    cbun
+    n[::1]:5173
+    """
+    let ports = LocalServersService.parseLsofOutput(sampleLsof)
+    expect(ports.map(\.port) == [3000, 5173, 8000], "filtered ControlCenter on :5000 and kept dev servers :3000, :5173, :8000, got \(ports.map(\.port))")
+}
+
+// 18. Все 5 питомцев, интерактив мышкой (погладить + бросить мяч), танцы под бит, флаг агента и ночной фонарик
+run("5 Pets Squad, Mouse Petting, Ball Drag/Fling, Beat Dance & Night Lantern") {
+    let geom = PetPerimeterGeometry(islandWidth: 220, islandHeight: 34, notchHeight: 34)
+    let world = PetWorldService()
+    let allCfg = PetWorldConfig(
+        selection: .all,
+        foodEnabled: true,
+        foodKind: .meat,
+        ballEnabled: true,
+        propsEnabled: true,
+        pace: .playful,
+        scale: 1.0,
+        nightLanternOn: true,
+        musicPlaying: true
+    )
+    world.resetWorld(geometry: geom, config: allCfg)
+    var snap = world.stepForTesting(dt: 0.05, beatPulse: 0.85)
+    expect(snap.pets.count == 5, "all 5 species (dog, cat, parrot, fox, robodog) active")
+    expect(snap.pets.contains(where: { $0.danceBounce < -0.5 }), "pets bounce/dance to live music beatPulse")
+
+    // Поглаживание питомца курсором мыши
+    let firstPet = snap.pets[0]
+    let petHitPoint = CGPoint(x: firstPet.x, y: firstPet.y - 8)
+    expect(world.isInteractiveTarget(at: petHitPoint), "hitTest recognizes cursor over pet")
+    expect(!world.isInteractiveTarget(at: CGPoint(x: 2, y: 2)), "hitTest passes clicks through empty background")
+    expect(world.petAnimal(at: petHitPoint), "petAnimal triggers petting state")
+    snap = world.stepForTesting(dt: 0.02)
+    expect(snap.pets[0].state == .beingPetted, "pet entered .beingPetted happy state")
+
+    // Перетаскивание и бросок мячика мышкой
+    let ballPt = CGPoint(x: snap.ball.x, y: snap.ball.y)
+    world.beginOrUpdateInteraction(at: ballPt, timestamp: 100.0)
+    world.beginOrUpdateInteraction(at: CGPoint(x: ballPt.x + 25, y: ballPt.y - 15), timestamp: 100.08)
+    world.endBallDrag()
+    snap = world.stepForTesting(dt: 0.02)
+    expect(abs(snap.ball.vx) > 20, "mouse fling imparted horizontal velocity to ball: vx=\(snap.ball.vx)")
+
+    // Реакция питомцев на сигнал ИИ-агента
+    world.celebrateAgentEvent(agentName: "Claude Code")
+    snap = world.stepForTesting(dt: 0.02)
+    expect(snap.particles.contains(where: { $0.text == "⚑" }), "agent alert spawned celebration flag above pets")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

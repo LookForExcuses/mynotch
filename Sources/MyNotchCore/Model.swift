@@ -5,6 +5,7 @@ import IOKit.ps
 
 public final class Model: ObservableObject {
     public static let wingWidth: CGFloat = 52
+    public static let hudWingWidth: CGFloat = 76
     public static let topFillet: CGFloat = 6
 
     public let ud: UserDefaults
@@ -13,18 +14,37 @@ public final class Model: ObservableObject {
 
     @Published public var expanded = false {
         didSet {
-            if !expanded && !activeInlineDrawer.isEmpty {
-                activeInlineDrawer = ""
+            if !expanded {
+                if !activeInlineDrawer.isEmpty { activeInlineDrawer = "" }
+                CameraMirrorService.shared.stopMirror()
             }
             if oldValue != expanded { onChange?() }
         }
     }
     @Published public var hover = false { didSet { refresh() } }
+    @Published public var dragHover = false {
+        didSet {
+            if dragHover && fileTrayOn {
+                activeInlineDrawer = "tray"
+            }
+            refresh()
+        }
+    }
     @Published public var pinned: Bool { didSet { ud.set(pinned, forKey: "pinned"); refresh() } }
     @Published public var width: Double { didSet { ud.set(width, forKey: "width"); onChange?() } }
     @Published public var height: Double { didSet { ud.set(height, forKey: "height"); onChange?() } }
     @Published public var resizing = false
-    @Published public var activeInlineDrawer: String = "" { didSet { if oldValue != activeInlineDrawer { onChange?() } } }
+    @Published public var activeInlineDrawer: String = "" {
+        didSet {
+            if oldValue == "mirror" && activeInlineDrawer != "mirror" {
+                CameraMirrorService.shared.stopMirror()
+            }
+            if activeInlineDrawer == "mirror" {
+                CameraMirrorService.shared.startMirror()
+            }
+            if oldValue != activeInlineDrawer { onChange?() }
+        }
+    }
     @Published public var customPomoInput: String = "45"
 
     // Виджеты и оформление
@@ -42,14 +62,30 @@ public final class Model: ObservableObject {
     @Published public var monitor: Int { didSet { ud.set(monitor, forKey: "monitor"); onScreenChange?() } }
     @Published public var hotKeyRaw: String { didSet { ud.set(hotKeyRaw, forKey: "hotKey"); onHotKeyChange?() } }
 
+    // Новые рабочие инструменты v0.8.0
+    @Published public var hudOn: Bool { didSet { ud.set(hudOn, forKey: "hudOn"); onChange?() } }
+    @Published public var lowBatteryAlertsOn: Bool { didSet { ud.set(lowBatteryAlertsOn, forKey: "lowBatteryAlertsOn") } }
+    @Published public var fileTrayOn: Bool { didSet { ud.set(fileTrayOn, forKey: "fileTrayOn") } }
+    @Published public var clipboardOn: Bool { didSet { ud.set(clipboardOn, forKey: "clipboardOn") } }
+    @Published public var mirrorOn: Bool { didSet { ud.set(mirrorOn, forKey: "mirrorOn") } }
+    @Published public var agentStatusOn: Bool { didSet { ud.set(agentStatusOn, forKey: "agentStatusOn") } }
+    @Published public var localServersOn: Bool {
+        didSet {
+            ud.set(localServersOn, forKey: "localServersOn")
+            if timersActive {
+                if localServersOn { LocalServersService.shared.start() } else { LocalServersService.shared.stop() }
+            }
+        }
+    }
+
     // Бюджет и уведомления
     @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
     @Published public var budgetCurrency: String { didSet { ud.set(budgetCurrency, forKey: "budgetCur") } }
     @Published public var convertCurrencies: Bool { didSet { ud.set(convertCurrencies, forKey: "convertCur") } }
     @Published public var notifyEnabled: Bool { didSet { ud.set(notifyEnabled, forKey: "notifyEnabled") } }
-    @Published public var quietEnabled: Bool { didSet { ud.set(quietEnabled, forKey: "quietEnabled") } }
-    @Published public var quietFrom: Int { didSet { ud.set(quietFrom, forKey: "quietFrom") } }
-    @Published public var quietTo: Int { didSet { ud.set(quietTo, forKey: "quietTo") } }
+    @Published public var quietEnabled: Bool { didSet { ud.set(quietEnabled, forKey: "quietEnabled"); onPetsChange?() } }
+    @Published public var quietFrom: Int { didSet { ud.set(quietFrom, forKey: "quietFrom"); onPetsChange?() } }
+    @Published public var quietTo: Int { didSet { ud.set(quietTo, forKey: "quietTo"); onPetsChange?() } }
 
     // Сервисы
     @Published public var calendarOn: Bool {
@@ -78,6 +114,7 @@ public final class Model: ObservableObject {
     @Published public var petPropsEnabled: Bool { didSet { ud.set(petPropsEnabled, forKey: "petPropsEnabled"); onPetsChange?() } }
     @Published public var petPaceRaw: String { didSet { ud.set(petPaceRaw, forKey: "petPace"); onPetsChange?() } }
     @Published public var petScale: Double { didSet { ud.set(petScale, forKey: "petScale"); onPetsChange?() } }
+    @Published public var nightLanternRaw: String { didSet { ud.set(nightLanternRaw, forKey: "nightLantern"); onPetsChange?() } }
 
     // Геометрия выреза и состояние
     @Published public var notchW: CGFloat = 200
@@ -87,6 +124,9 @@ public final class Model: ObservableObject {
     @Published public var nowPlaying: NowPlayingTrack? {
         didSet {
             syncAudioTap()
+            if oldValue?.playing != nowPlaying?.playing {
+                onPetsChange?()
+            }
             if (oldValue != nil) != (nowPlaying != nil) {
                 onChange?()
             }
@@ -111,6 +151,7 @@ public final class Model: ObservableObject {
     private var lastArtImage: NSImage?
     private var lastArtTint: RGBColor?
     private var hoverWorkItem: DispatchWorkItem?
+    private var lastLanternState = false
 
     public static let defaultSubsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/subscriptions.json")
     public static let defaultLogURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".mynotch/changelog.jsonl")
@@ -126,8 +167,8 @@ public final class Model: ObservableObject {
         self.logURL = logURL
 
         self.pinned = defaults.bool(forKey: "pinned")
-        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 480))
-        self.height = min(460, max(160, defaults.object(forKey: "height") as? Double ?? 220))
+        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 500))
+        self.height = min(460, max(160, defaults.object(forKey: "height") as? Double ?? 222))
         self.showWings = defaults.object(forKey: "showWings") as? Bool ?? true
         self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
@@ -141,6 +182,14 @@ public final class Model: ObservableObject {
         self.accent = defaults.string(forKey: "accent") ?? "green"
         self.monitor = defaults.object(forKey: "monitor") as? Int ?? -1
         self.hotKeyRaw = defaults.string(forKey: "hotKey") ?? HotKeyPreset.optCmdN.rawValue
+
+        self.hudOn = defaults.object(forKey: "hudOn") as? Bool ?? true
+        self.lowBatteryAlertsOn = defaults.object(forKey: "lowBatteryAlertsOn") as? Bool ?? true
+        self.fileTrayOn = defaults.object(forKey: "fileTrayOn") as? Bool ?? true
+        self.clipboardOn = defaults.object(forKey: "clipboardOn") as? Bool ?? true
+        self.mirrorOn = defaults.object(forKey: "mirrorOn") as? Bool ?? true
+        self.agentStatusOn = defaults.object(forKey: "agentStatusOn") as? Bool ?? true
+        self.localServersOn = defaults.object(forKey: "localServersOn") as? Bool ?? true
 
         self.budget = defaults.double(forKey: "budget")
         self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
@@ -161,6 +210,7 @@ public final class Model: ObservableObject {
         self.petPropsEnabled = defaults.object(forKey: "petPropsEnabled") as? Bool ?? true
         self.petPaceRaw = defaults.string(forKey: "petPace") ?? PetActivityPace.normal.rawValue
         self.petScale = min(1.45, max(0.75, defaults.object(forKey: "petScale") as? Double ?? 1.0))
+        self.nightLanternRaw = defaults.string(forKey: "nightLantern") ?? NightLanternMode.autoQuiet.rawValue
 
         self.timersActive = startTimers
         loadSubs()
@@ -177,18 +227,48 @@ public final class Model: ObservableObject {
     public var petSelection: PetSelection { PetSelection(rawValue: petModeRaw) ?? .both }
     public var petFood: PetFoodKind { PetFoodKind(rawValue: petFoodRaw) ?? .kibble }
     public var petPace: PetActivityPace { PetActivityPace(rawValue: petPaceRaw) ?? .normal }
+    public var nightLanternMode: NightLanternMode { NightLanternMode(rawValue: nightLanternRaw) ?? .autoQuiet }
 
-    public var wingsVisible: Bool { showWings && nowPlaying != nil }
-
-    public var collapsedWidth: CGFloat {
-        wingsVisible ? (notchW + 2 * Model.wingWidth + 2 * Model.topFillet) : notchW
+    public var isQuietHourNow: Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return QuietHours.isQuiet(hour: hour, enabled: quietEnabled, from: quietFrom, to: quietTo)
     }
 
-    /// Эффективная высота раскрытого острова (плавно добавляет место для открытой мини-панели Помодоро или Календаря).
+    public var isNightLanternLit: Bool {
+        switch nightLanternMode {
+        case .alwaysOn: return true
+        case .off: return false
+        case .autoQuiet:
+            let hour = Calendar.current.component(.hour, from: Date())
+            return QuietHours.isQuiet(hour: hour, enabled: true, from: quietFrom, to: quietTo)
+        }
+    }
+
+    public var hudWingVisible: Bool {
+        hudOn && SystemHUDService.shared.activeHUD != nil
+    }
+
+    public var wingsVisible: Bool {
+        (showWings && nowPlaying != nil) || hudWingVisible
+    }
+
+    public var activeWingWidth: CGFloat {
+        hudWingVisible ? Model.hudWingWidth : Model.wingWidth
+    }
+
+    public var collapsedWidth: CGFloat {
+        wingsVisible ? (notchW + 2 * activeWingWidth + 2 * Model.topFillet) : notchW
+    }
+
     public var effectiveExpandedHeight: CGFloat {
         let base = CGFloat(height)
         guard !activeInlineDrawer.isEmpty else { return base }
-        return min(460, max(base + 58, 255))
+        switch activeInlineDrawer {
+        case "tray", "clipboard", "mirror":
+            return min(460, max(base + 108, 316))
+        default:
+            return min(460, max(base + 58, 255))
+        }
     }
 
     public func toggleDrawer(_ name: String) {
@@ -201,7 +281,7 @@ public final class Model: ObservableObject {
 
     private func syncAudioTap() {
         guard timersActive else { return }
-        let wantTap = (showEQ || showWings) && (nowPlaying?.playing == true)
+        let wantTap = (showEQ || showWings || petSelection.isEnabled) && (nowPlaying?.playing == true)
         AudioBeatService.shared.setPlaying(wantTap)
     }
 
@@ -244,14 +324,15 @@ public final class Model: ObservableObject {
             hoverWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: item)
         } else {
-            // Небольшая задержка закрытия, чтобы курсор не схлопывал остров при клике по чипам
+            // Если открыто поле быстрых заметок, даём спокойно печатать без мгновенного схлопывания
+            let delay = (activeInlineDrawer == "clipboard" || activeInlineDrawer == "mirror") ? 0.85 : 0.24
             let item = DispatchWorkItem { [weak self] in self?.hover = false }
             hoverWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         }
     }
 
-    public func refresh() { expanded = hover || pinned || resizing }
+    public func refresh() { expanded = hover || pinned || resizing || dragHover }
 
     public func loadSubs() {
         let fm = FileManager.default
@@ -324,7 +405,7 @@ public final class Model: ObservableObject {
     public func exportDict() -> [String: Any] {
         let subsJSON = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(subs))) ?? []
         return [
-            "version": 3,
+            "version": 4,
             "subscriptions": subsJSON,
             "settings": [
                 "width": width,
@@ -339,6 +420,13 @@ public final class Model: ObservableObject {
                 "showClock": showClock,
                 "showPomodoro": showPomodoro,
                 "showDownloads": showDownloads,
+                "hudOn": hudOn,
+                "lowBatteryAlertsOn": lowBatteryAlertsOn,
+                "fileTrayOn": fileTrayOn,
+                "clipboardOn": clipboardOn,
+                "mirrorOn": mirrorOn,
+                "agentStatusOn": agentStatusOn,
+                "localServersOn": localServersOn,
                 "theme": themeRaw,
                 "accent": accent,
                 "budget": budget,
@@ -360,6 +448,7 @@ public final class Model: ObservableObject {
                 "petPropsEnabled": petPropsEnabled,
                 "petPace": petPaceRaw,
                 "petScale": petScale,
+                "nightLantern": nightLanternRaw,
             ] as [String: Any]
         ]
     }
@@ -382,6 +471,13 @@ public final class Model: ObservableObject {
             if let v = st["showClock"] as? Bool { showClock = v }
             if let v = st["showPomodoro"] as? Bool { showPomodoro = v }
             if let v = st["showDownloads"] as? Bool { showDownloads = v }
+            if let v = st["hudOn"] as? Bool { hudOn = v }
+            if let v = st["lowBatteryAlertsOn"] as? Bool { lowBatteryAlertsOn = v }
+            if let v = st["fileTrayOn"] as? Bool { fileTrayOn = v }
+            if let v = st["clipboardOn"] as? Bool { clipboardOn = v }
+            if let v = st["mirrorOn"] as? Bool { mirrorOn = v }
+            if let v = st["agentStatusOn"] as? Bool { agentStatusOn = v }
+            if let v = st["localServersOn"] as? Bool { localServersOn = v }
             if let v = st["theme"] as? String { themeRaw = v }
             if let v = st["accent"] as? String { accent = v }
             if let v = st["budget"] as? Double { budget = v }
@@ -403,6 +499,7 @@ public final class Model: ObservableObject {
             if let v = st["petPropsEnabled"] as? Bool { petPropsEnabled = v }
             if let v = st["petPace"] as? String { petPaceRaw = v }
             if let v = st["petScale"] as? Double { petScale = min(1.45, max(0.75, v)) }
+            if let v = st["nightLantern"] as? String { nightLanternRaw = v }
         }
         if let arr = d["subscriptions"],
            let data = try? JSONSerialization.data(withJSONObject: arr),
@@ -417,6 +514,25 @@ public final class Model: ObservableObject {
         time = f.string(from: Date())
         updateMusic()
         loadSubs()
+        if clipboardOn {
+            ClipboardNotesService.shared.pollGeneralPasteboard()
+        }
+        if agentStatusOn && tick % 2 == 0 {
+            AgentStatusService.shared.poll()
+        }
+        SystemHUDService.shared.tickMicrophoneAndBatteryAlerts(
+            devices: DevicesService.shared.info.connectedDevices,
+            hudEnabled: hudOn,
+            lowBatteryAlertsEnabled: lowBatteryAlertsOn,
+            isQuietNow: isQuietHourNow
+        )
+
+        let lanternNow = isNightLanternLit
+        if lanternNow != lastLanternState {
+            lastLanternState = lanternNow
+            onPetsChange?()
+        }
+
         if tick % 2 == 0 {
             QuotaService.shared.reloadFromDiskIfChanged()
             loadLog()

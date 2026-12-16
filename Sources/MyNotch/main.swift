@@ -2,8 +2,14 @@ import SwiftUI
 import AppKit
 import MyNotchCore
 
+/// Панель острова, умеющая временно принимать фокус клавиатуры, когда открыта панель быстрых заметок (Scratchpad).
+final class IslandPanel: NSPanel {
+    var allowKeyInput = false
+    override var canBecomeKey: Bool { allowKeyInput }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var panel: NSPanel!
+    var panel: IslandPanel!
     var petPanel: NSPanel!
     var settingsWindow: NSWindow?
     let model = Model()
@@ -33,7 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ballEnabled: model.petBallEnabled,
             propsEnabled: model.petPropsEnabled,
             pace: model.petPace,
-            scale: CGFloat(model.petScale)
+            scale: CGFloat(model.petScale),
+            nightLanternOn: model.isNightLanternLit,
+            musicPlaying: model.nowPlaying?.playing == true
         )
         PetWorldService.shared.syncConfiguration(geometry: geom, config: cfg)
 
@@ -48,6 +56,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applyFrame() {
         guard panel != nil else { return }
+        let wantsKey = model.expanded && model.activeInlineDrawer == "clipboard"
+        panel.allowKeyInput = wantsKey
+        if wantsKey {
+            panel.makeKey()
+        }
+
         if model.expanded {
             panel.setFrame(rectFor(expandedPanelSize), display: true)
         } else {
@@ -68,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 690, height: 640),
+                contentRect: .init(x: 0, y: 0, width: 700, height: 650),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -112,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         pickScreen()
 
-        panel = NSPanel(
+        panel = IslandPanel(
             contentRect: rectFor(collapsedSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -127,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showSettings()
         }))
 
-        // Прозрачный клик-сквозной оверлей для питомцев вокруг динамического острова
+        // Интерактивный оверлей питомцев: пропускает 99% кликов, но позволяет гладить питомцев и бросать мячик мышкой
         petPanel = NSPanel(
             contentRect: rectFor(NSSize(width: 520, height: 80)),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -138,9 +152,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         petPanel.backgroundColor = .clear
         petPanel.isOpaque = false
         petPanel.hasShadow = false
-        petPanel.ignoresMouseEvents = true
+        petPanel.ignoresMouseEvents = false
         petPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        petPanel.contentView = NSHostingView(rootView: PetOverlayView(m: model))
+        petPanel.contentView = PetInteractiveHostingView(rootView: PetOverlayView(m: model))
 
         model.onChange = { [weak self] in self?.applyFrame() }
         model.onPetsChange = { [weak self] in self?.syncPetOverlay() }
@@ -152,6 +166,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.syncPetOverlay()
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }
+
+        SystemHUDService.shared.onHUDVisibilityChange = { [weak self] in
+            self?.applyFrame()
+        }
+        SystemHUDService.shared.start()
+
+        FileTrayService.shared.onDragNearNotchChanged = { [weak self] near in
+            self?.model.dragHover = near
+        }
+        FileTrayService.shared.startGlobalDragMonitor { [weak self] in self?.screen }
+
+        AgentStatusService.shared.onAttentionTransition = { [weak self] st in
+            guard let self = self, self.model.agentStatusOn else { return }
+            if self.model.hudOn {
+                SystemHUDService.shared.presentHUD(
+                    SystemHUDOverlay(kind: .agentAlert, level: 1.0, title: "\(st.agentName): \(st.state.badgeTitle)"),
+                    duration: 3.0
+                )
+            }
+            if self.model.petSelection.isEnabled {
+                PetWorldService.shared.celebrateAgentEvent(agentName: st.agentName)
+            }
+        }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -169,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKey()
         if model.calendarOn { CalendarService.shared.enable() }
         if model.devicesOn { DevicesService.shared.start() }
+        if model.localServersOn { LocalServersService.shared.start() }
         QuotaService.shared.startPeriodicSync()
     }
 }

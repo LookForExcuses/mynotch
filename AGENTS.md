@@ -36,7 +36,18 @@ tools/mynotch-sub quota list
 tools/mynotch-sub quota remove "Cursor Pro" --by "Claude Code"
 ```
 
-## 3. Мост заряда Apple Watch
+## 3. Сигнал статуса фонового ИИ-агента на острове
+
+Когда запускаешь долгую задачу, заканчиваешь её или ждёшь ответа пользователя, сообщи статус на остров (загорится бейдж агента, а питомец поднимет флажок):
+
+```bash
+tools/mynotch-sub agent set --state working --task "Собираю проект" --by "Claude Code"
+tools/mynotch-sub agent set --state waiting --task "Нужно подтверждение" --by "Claude Code"
+tools/mynotch-sub agent set --state done --task "Тесты зелёные" --by "Claude Code"
+tools/mynotch-sub agent clear --by "Claude Code"
+```
+
+## 4. Мост заряда Apple Watch
 
 ```bash
 tools/mynotch-sub watch 85 --charging

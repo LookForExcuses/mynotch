@@ -13,6 +13,8 @@
   mynotch-sub quota connect PROVIDER [--key KEY] [--limit 50] [--title NAME] [--by AGENT]
   mynotch-sub quota set TITLE --used NUM [--limit NUM] [--unit "$"] [--by AGENT]
   mynotch-sub quota remove TITLE [--by AGENT]
+  mynotch-sub agent set --state working|waiting|done [--task TEXT] [--by AGENT]
+  mynotch-sub agent clear [--by AGENT]
 """
 import argparse
 import glob
@@ -28,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 PATH = os.environ.get("MYNOTCH_SUBS_FILE", os.path.expanduser("~/.mynotch/subscriptions.json"))
 DEVICES_PATH = os.environ.get("MYNOTCH_DEVICES_FILE", os.path.join(os.path.dirname(PATH), "devices.json"))
 QUOTAS_PATH = os.environ.get("MYNOTCH_QUOTAS_FILE", os.path.join(os.path.dirname(PATH), "quotas.json"))
+AGENT_STATUS_PATH = os.environ.get("MYNOTCH_AGENT_STATUS_FILE", os.path.join(os.path.dirname(PATH), "agent_status.json"))
 KEYCHAIN_SERVICE = "io.github.lookforexcuses.mynotch.apikeys"
 CYCLES = ("week", "month", "year")
 PROVIDERS = (
@@ -394,7 +397,35 @@ def main():
     qr.add_argument("title")
     qr.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "agent"))
 
+    ag = sub.add_parser("agent")
+    agsub = ag.add_subparsers(dest="acmd", required=True)
+    ags = agsub.add_parser("set")
+    ags.add_argument("--state", choices=("working", "waiting", "done", "idle"), required=True)
+    ags.add_argument("--task", default="")
+    ags.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "Claude Code"))
+    agc = agsub.add_parser("clear")
+    agc.add_argument("--by", default=os.environ.get("MYNOTCH_AGENT", "Claude Code"))
+
     a = ap.parse_args()
+
+    if a.cmd == "agent":
+        arr = load_json_list(AGENT_STATUS_PATH)
+        arr = [x for x in arr if str(x.get("agent", "")).lower() != a.by.lower()]
+        if a.acmd == "set" and a.state != "idle":
+            now_dt = datetime.now(timezone.utc)
+            arr.append({
+                "agent": a.by,
+                "state": a.state,
+                "task": a.task,
+                "at": now_dt.isoformat().replace("+00:00", "Z"),
+                "unix": now_dt.timestamp(),
+            })
+            save_json_list(AGENT_STATUS_PATH, arr)
+            print(f"agent status saved: {a.by} -> {a.state}")
+        else:
+            save_json_list(AGENT_STATUS_PATH, arr)
+            print(f"agent status cleared: {a.by}")
+        return
 
     if a.cmd == "quota":
         handle_quota(a)
