@@ -52,6 +52,8 @@ public final class Model: ObservableObject {
     @Published public var autoTintWaveform: Bool { didSet { ud.set(autoTintWaveform, forKey: "autoTintWaveform") } }
     @Published public var showEQ: Bool { didSet { ud.set(showEQ, forKey: "showEQ"); syncAudioTap() } }
     @Published public var eqStyleRaw: String { didSet { ud.set(eqStyleRaw, forKey: "eqStyle") } }
+    @Published public var batteryStyleRaw: String { didSet { ud.set(batteryStyleRaw, forKey: "batteryStyle"); onChange?() } }
+    @Published public var topInset: Double { didSet { ud.set(topInset, forKey: "topInset"); onChange?() } }
     @Published public var showQuotas: Bool { didSet { ud.set(showQuotas, forKey: "showQuotas") } }
     @Published public var showBattery: Bool { didSet { ud.set(showBattery, forKey: "showBattery") } }
     @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
@@ -120,6 +122,15 @@ public final class Model: ObservableObject {
     @Published public var notchW: CGFloat = 200
     @Published public var notchH: CGFloat = 32
     @Published public var battery = "--"
+    @Published public var macBatteryPercent: Int? = nil
+    @Published public var macBatteryCharging: Bool = false
+    @Published public var wrappedChipsHeight: CGFloat = 32 {
+        didSet {
+            if abs(oldValue - wrappedChipsHeight) > 1.5 {
+                onChange?()
+            }
+        }
+    }
     @Published public var time = ""
     @Published public var nowPlaying: NowPlayingTrack? {
         didSet {
@@ -173,6 +184,8 @@ public final class Model: ObservableObject {
         self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
         self.eqStyleRaw = defaults.string(forKey: "eqStyle") ?? EqualizerStyle.bars.rawValue
+        self.batteryStyleRaw = defaults.string(forKey: "batteryStyle") ?? BatteryDisplayStyle.rings.rawValue
+        self.topInset = min(20, max(0, defaults.object(forKey: "topInset") as? Double ?? 7))
         self.showQuotas = defaults.object(forKey: "showQuotas") as? Bool ?? true
         self.showBattery = defaults.object(forKey: "showBattery") as? Bool ?? true
         self.showClock = defaults.object(forKey: "showClock") as? Bool ?? true
@@ -223,6 +236,7 @@ public final class Model: ObservableObject {
 
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
     public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
+    public var batteryStyle: BatteryDisplayStyle { BatteryDisplayStyle(rawValue: batteryStyleRaw) ?? .rings }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
     public var petSelection: PetSelection { PetSelection(rawValue: petModeRaw) ?? .both }
     public var petFood: PetFoodKind { PetFoodKind(rawValue: petFoodRaw) ?? .kibble }
@@ -260,15 +274,62 @@ public final class Model: ObservableObject {
         wingsVisible ? (notchW + 2 * activeWingWidth + 2 * Model.topFillet) : notchW
     }
 
-    public var effectiveExpandedHeight: CGFloat {
-        let base = CGFloat(height)
-        guard !activeInlineDrawer.isEmpty else { return base }
-        switch activeInlineDrawer {
-        case "tray", "clipboard", "mirror":
-            return min(460, max(base + 108, 316))
-        default:
-            return min(460, max(base + 58, 255))
+    /// Собирает список колец заряда в стиле виджета macOS: MacBook + AirPods + Кейс AirPods + клавиатура/мышь/часы.
+    public func buildBatteryRingItems(devices: [BluetoothDeviceItem]) -> [BatteryRingItem] {
+        var rings: [BatteryRingItem] = []
+        if showBattery, let macPct = macBatteryPercent {
+            rings.append(BatteryRingItem(
+                id: "mac-internal",
+                title: "MacBook",
+                symbolName: "laptopcomputer",
+                percent: macPct,
+                charging: macBatteryCharging
+            ))
         }
+        if devicesOn {
+            for dev in devices {
+                if let pct = dev.battery {
+                    rings.append(BatteryRingItem(
+                        id: dev.id,
+                        title: dev.shortName,
+                        symbolName: dev.kind.symbolName,
+                        percent: pct,
+                        charging: dev.charging
+                    ))
+                }
+                // Если это AirPods с известным зарядом кейса, добавляем отдельное кольцо кейса рядом (как на виджете Mac!)
+                if dev.kind == .airpods, let casePct = dev.caseBattery {
+                    rings.append(BatteryRingItem(
+                        id: "\(dev.id)-case",
+                        title: "\(dev.shortName) (Кейс)",
+                        symbolName: "airpodspro.chargingcase.wireless.fill",
+                        percent: casePct,
+                        charging: false
+                    ))
+                }
+            }
+        }
+        return rings
+    }
+
+    public var effectiveExpandedHeight: CGFloat {
+        let userBase = CGFloat(height)
+        let topPad = CGFloat(topInset)
+        let headerH = notchH + topPad
+        let musicH: CGFloat = nowPlaying != nil ? 56 : 0
+        let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
+        let ringsH: CGFloat = ringsVisible ? 58 : 0
+        let chipsH = max(28, wrappedChipsHeight)
+        let drawerH: CGFloat = {
+            guard !activeInlineDrawer.isEmpty else { return 0 }
+            switch activeInlineDrawer {
+            case "tray", "clipboard", "mirror": return 112
+            default: return 54
+            }
+        }()
+        let bottomBarH: CGFloat = 32
+        let needed = headerH + musicH + ringsH + chipsH + drawerH + bottomBarH + 22
+        return min(500, max(userBase, needed))
     }
 
     public func toggleDrawer(_ name: String) {
@@ -415,6 +476,8 @@ public final class Model: ObservableObject {
                 "autoTintWaveform": autoTintWaveform,
                 "showEQ": showEQ,
                 "eqStyle": eqStyleRaw,
+                "batteryStyle": batteryStyleRaw,
+                "topInset": topInset,
                 "showQuotas": showQuotas,
                 "showBattery": showBattery,
                 "showClock": showClock,
@@ -466,6 +529,8 @@ public final class Model: ObservableObject {
             if let v = st["autoTintWaveform"] as? Bool { autoTintWaveform = v }
             if let v = st["showEQ"] as? Bool { showEQ = v }
             if let v = st["eqStyle"] as? String { eqStyleRaw = v }
+            if let v = st["batteryStyle"] as? String { batteryStyleRaw = v }
+            if let v = st["topInset"] as? Double { topInset = min(20, max(0, v)) }
             if let v = st["showQuotas"] as? Bool { showQuotas = v }
             if let v = st["showBattery"] as? Bool { showBattery = v }
             if let v = st["showClock"] as? Bool { showClock = v }
@@ -547,6 +612,9 @@ public final class Model: ObservableObject {
            let d = IOPSGetPowerSourceDescription(info, first)?.takeUnretainedValue() as? [String: Any],
            let cap = d[kIOPSCurrentCapacityKey] as? Int {
             let charging = (d[kIOPSIsChargingKey] as? Bool) == true
+                || ((d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue)
+            macBatteryPercent = cap
+            macBatteryCharging = charging
             battery = "\(charging ? "⚡︎ " : "")\(cap)%"
         }
     }

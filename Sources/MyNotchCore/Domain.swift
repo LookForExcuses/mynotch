@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.8.0"
+    public static let current = "0.8.1"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -31,7 +31,37 @@ public let dayFmt: DateFormatter = {
     return f
 }()
 
-// MARK: - Equalizer Styles
+// MARK: - Equalizer & Battery Display Styles
+
+public enum BatteryDisplayStyle: String, CaseIterable, Identifiable, Codable {
+    case rings = "rings"
+    case percentOnly = "percent"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .rings: return "Зелёные кольца (как в виджете Mac)"
+        case .percentOnly: return "Компактно (просто 100%)"
+        }
+    }
+}
+
+public struct BatteryRingItem: Identifiable, Equatable {
+    public let id: String
+    public let title: String
+    public let symbolName: String
+    public let percent: Int
+    public let charging: Bool
+
+    public init(id: String, title: String, symbolName: String, percent: Int, charging: Bool) {
+        self.id = id
+        self.title = title
+        self.symbolName = symbolName
+        self.percent = max(0, min(100, percent))
+        self.charging = charging
+    }
+}
 
 public enum EqualizerStyle: String, CaseIterable, Identifiable, Codable {
     case bars = "bars"

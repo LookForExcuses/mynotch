@@ -609,25 +609,52 @@ public final class DevicesService: ObservableObject {
             ))
         }
 
-        // Дополняем BLE HID аксессуарами из IOKit Accessory Power Sources (клавиатуры, мыши, трекпады, геймпады),
-        // которые активно подключены по GATT, даже если system_profiler ещё не обновил кэш.
+        // Дополняем ВСЕМИ присутствующими аксессуарами из IOKit Accessory Power Sources (Is Present == 1):
+        // наушники AirPods + зарядный кейс, BLE-клавиатуры, мыши, трекпады, геймпады и часы (ровно как системный виджет Батареи macOS).
         for acc in accessoryPower {
-            let catLower = acc.category.lowercased()
-            let isBLEInputAccessory = catLower.contains("keyboard") || catLower.contains("mouse") || catLower.contains("trackpad") || catLower.contains("controller") || catLower.contains("gamepad")
-            guard isBLEInputAccessory else { continue }
             let lower = acc.name.lowercased()
-            let alreadyMatched = itemsByKey.values.contains {
-                let n = $0.name.lowercased()
-                return n == lower || (n.count >= 4 && lower.contains(n)) || (lower.count >= 4 && n.contains(lower))
+            let kind = BluetoothDeviceKind.detect(name: acc.name, minorType: acc.category)
+
+            if kind == .airpods || kind == .headphones {
+                if res.airPodsLevel == nil {
+                    res.airPodsName = acc.name
+                    res.airPodsLevel = acc.battery
+                    res.airPodsLeft = acc.leftBattery
+                    res.airPodsRight = acc.rightBattery
+                    res.airPodsCase = acc.caseBattery
+                    res.airPodsConnected = false
+                } else if res.airPodsCase == nil, let c = acc.caseBattery {
+                    res.airPodsCase = c
+                }
+            } else if kind == .watch, res.watchLevel == nil {
+                res.watchName = acc.name
+                res.watchLevel = acc.battery
+                res.watchCharging = acc.charging
+                res.watchSource = acc.transport
             }
-            if !alreadyMatched {
-                let kind = BluetoothDeviceKind.detect(name: acc.name, minorType: acc.category)
+
+            if let matchKey = itemsByKey.keys.first(where: { k in
+                guard let item = itemsByKey[k] else { return false }
+                let n = item.name.lowercased()
+                return n == lower || (n.count >= 4 && lower.contains(n)) || (lower.count >= 4 && n.contains(lower))
+            }), var existing = itemsByKey[matchKey] {
+                if existing.battery == nil { existing.battery = acc.battery }
+                if existing.leftBattery == nil { existing.leftBattery = acc.leftBattery }
+                if existing.rightBattery == nil { existing.rightBattery = acc.rightBattery }
+                if existing.caseBattery == nil { existing.caseBattery = acc.caseBattery }
+                if acc.charging { existing.charging = true }
+                itemsByKey[matchKey] = existing
+            } else {
+                let isInputPeripheral = (kind == .keyboard || kind == .mouse || kind == .trackpad || kind == .gamepad)
                 upsert(BluetoothDeviceItem(
                     id: "iops:\(lower)",
                     name: acc.name,
                     kind: kind,
-                    connected: true,
+                    connected: isInputPeripheral,
                     battery: acc.battery,
+                    leftBattery: acc.leftBattery,
+                    rightBattery: acc.rightBattery,
+                    caseBattery: acc.caseBattery,
                     charging: acc.charging,
                     source: acc.transport
                 ))

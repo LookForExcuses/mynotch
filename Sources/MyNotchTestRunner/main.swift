@@ -774,5 +774,97 @@ run("5 Pets Squad, Mouse Petting, Ball Drag/Fling, Beat Dance & Night Lantern") 
     expect(snap.particles.contains(where: { $0.text == "⚑" }), "agent alert spawned celebration flag above pets")
 }
 
+// 19. Виджет зелёных колец заряда macOS (MacBook + AirPods + Кейс AirPods + Клавиатура), отступ сверху и автовысота модулей
+run("macOS Battery Rings (MacBook, AirPods, Case, Keyboard), Top Inset & Auto-Height") {
+    // Точная имитация состояния Mac: клавиатура в device_connected, а AirPods + Кейс передают заряд через IOPS Bluetooth LE без device_rssi
+    let btJSON = """
+    {
+      "SPBluetoothDataType": [
+        {
+          "device_connected": [
+            {
+              "Node 75 LP-1": {
+                "device_address": "AA:00:50:01:BB:CC",
+                "device_minorType": "Keyboard"
+              }
+            }
+          ],
+          "device_not_connected": [
+            {
+              "AirPods Pro 2": {
+                "device_address": "EC:73:79:00:11:22",
+                "device_minorType": "Headphones"
+              }
+            }
+          ]
+        }
+      ]
+    }
+    """.data(using: .utf8)!
+
+    let iopsDicts: [[String: Any]] = [
+        [
+            "Name": "AirPods Pro 2 Case",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Audio Battery Case",
+            "Part Identifier": "Case",
+            "Is Present": 1,
+            "Current Capacity": 63,
+        ],
+        [
+            "Name": "AirPods Pro 2",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Headset",
+            "Part Identifier": "Combined",
+            "Is Charging": 1,
+            "Is Present": 1,
+            "Current Capacity": 100,
+        ],
+        [
+            "Name": "Node 75 LP-1",
+            "Type": "Accessory Source",
+            "Transport Type": "Bluetooth LE",
+            "Accessory Category": "Keyboard",
+            "Is Present": 1,
+            "Current Capacity": 17,
+        ],
+    ]
+
+    let acc = DevicesService.parseIOPSAccessoryDicts(iopsDicts)
+    let btParsed = DevicesService.parseBluetoothJSON(btJSON, accessoryPower: acc)
+    expect(btParsed.airPodsLevel == 100 && btParsed.airPodsCase == 63, "AirPods 100% + Case 63% populated from IOPS even without SPBluetooth RSSI")
+
+    let suite = "mynotch.rings.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rings-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let m = Model(defaults: ud, subsURL: dir.appendingPathComponent("s.json"), logURL: dir.appendingPathComponent("l.jsonl"), startTimers: false)
+    m.macBatteryPercent = 91
+    m.macBatteryCharging = true
+
+    let rings = m.buildBatteryRingItems(devices: btParsed.connectedDevices)
+    expect(rings.count == 4, "4 rings built: MacBook, Node 75 LP-1, AirPods Pro 2, AirPods Case, got \(rings.map(\.title))")
+    expect(rings.contains(where: { $0.symbolName == "laptopcomputer" && $0.percent == 91 && $0.charging }), "MacBook 91% charging ring")
+    expect(rings.contains(where: { $0.symbolName == "airpodspro" && $0.percent == 100 && $0.charging }), "AirPods 100% charging ring")
+    expect(rings.contains(where: { $0.symbolName == "airpodspro.chargingcase.wireless.fill" && $0.percent == 63 }), "AirPods Case 63% ring")
+    expect(rings.contains(where: { $0.symbolName == "keyboard.fill" && $0.percent == 17 }), "Keyboard 17% ring")
+
+    // Проверка автоподстройки высоты острова при переносе чипов на 2-3 строки и смене стиля батареи
+    m.height = 190
+    m.topInset = 9
+    m.wrappedChipsHeight = 30
+    let h1 = m.effectiveExpandedHeight
+    m.wrappedChipsHeight = 76
+    let h2 = m.effectiveExpandedHeight
+    expect(h2 >= h1 + 38, "effectiveExpandedHeight dynamically grows when chips wrap onto multiple lines: \(h1) -> \(h2)")
+
+    m.batteryStyleRaw = BatteryDisplayStyle.percentOnly.rawValue
+    expect(m.batteryStyle == .percentOnly && m.effectiveExpandedHeight < h2, "switching to percentOnly reduces needed height")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

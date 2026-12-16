@@ -284,7 +284,159 @@ private struct DotsMatrixVisualizer: View {
     }
 }
 
-// MARK: - Dynamic Island Chips Strip (Bluetooth, Quotas, Calendar, Downloads, Pomodoro)
+// MARK: - Responsive Multi-Row Flow Layout & macOS Battery Rings Widget
+
+private struct ChipsFlowHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 30
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Адаптивная многострочная раскладка: автоматически переносит чипы и кольца на новую строку под текущую ширину острова.
+public struct AdaptiveFlowLayout: Layout {
+    public var hSpacing: CGFloat
+    public var vSpacing: CGFloat
+
+    public init(hSpacing: CGFloat = 6, vSpacing: CGFloat = 6) {
+        self.hSpacing = hSpacing
+        self.vSpacing = vSpacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = max(120, proposal.width ?? 420)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowH: CGFloat = 0
+        var usedW: CGFloat = 0
+
+        for sub in subviews {
+            let sz = sub.sizeThatFits(ProposedViewSize(width: maxW, height: nil))
+            if x > 0 && (x + sz.width) > maxW {
+                x = 0
+                y += rowH + vSpacing
+                rowH = 0
+            }
+            usedW = max(usedW, min(maxW, x + sz.width))
+            rowH = max(rowH, sz.height)
+            x += sz.width + hSpacing
+        }
+        return CGSize(width: proposal.width ?? usedW, height: y + rowH)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxW = max(120, bounds.width)
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowH: CGFloat = 0
+
+        for sub in subviews {
+            let sz = sub.sizeThatFits(ProposedViewSize(width: maxW, height: nil))
+            if x > bounds.minX && (x + sz.width) > bounds.maxX {
+                x = bounds.minX
+                y += rowH + vSpacing
+                rowH = 0
+            }
+            sub.place(
+                at: CGPoint(x: x, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: min(maxW, sz.width), height: sz.height)
+            )
+            rowH = max(rowH, sz.height)
+            x += sz.width + hSpacing
+        }
+    }
+}
+
+/// Зелёное круговое кольцо заряда с иконкой внутри, молнией сверху при зарядке и процентами снизу (стиль виджета macOS).
+public struct MacBatteryRingView: View {
+    public let item: BatteryRingItem
+    public var ringDiameter: CGFloat = 35
+
+    private static let appleBatteryGreen = Color(red: 0.19, green: 0.84, blue: 0.29)
+
+    public init(item: BatteryRingItem, ringDiameter: CGFloat = 35) {
+        self.item = item
+        self.ringDiameter = ringDiameter
+    }
+
+    public var body: some View {
+        let isLow = item.percent <= 20 && !item.charging
+        let ringColor: Color = isLow ? .orange : Self.appleBatteryGreen
+        let strokeW: CGFloat = ringDiameter < 33 ? 2.9 : 3.3
+        let rawFrac = CGFloat(item.percent) / 100.0
+        // При активной зарядке оставляем аккуратный зазор сверху на 12 часах под зелёную молнию (ровно как на виджете Mac)
+        let startTrim: CGFloat = item.charging ? 0.045 : 0.0
+        let endTrim: CGFloat = item.charging
+            ? min(0.955, startTrim + rawFrac * 0.91)
+            : max(0.03, rawFrac)
+
+        VStack(spacing: 3) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.18), lineWidth: strokeW)
+
+                Circle()
+                    .trim(from: startTrim, to: max(startTrim + 0.02, endTrim))
+                    .stroke(
+                        ringColor,
+                        style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+
+                Image(systemName: item.symbolName)
+                    .font(.system(size: ringDiameter * 0.38, weight: .medium))
+                    .foregroundColor(.white.opacity(0.95))
+
+                if item.charging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: max(7.5, ringDiameter * 0.23), weight: .bold))
+                        .foregroundColor(Self.appleBatteryGreen)
+                        .offset(y: -(ringDiameter / 2))
+                }
+            }
+            .frame(width: ringDiameter, height: ringDiameter)
+
+            Text("\(item.percent)%")
+                .font(.system(size: ringDiameter < 33 ? 9.5 : 10.5, weight: .semibold, design: .rounded))
+                .foregroundColor(isLow ? .orange : .white.opacity(0.92))
+                .lineLimit(1)
+        }
+        .help("\(item.title): \(item.percent)%\(item.charging ? " (заряжается)" : "")")
+    }
+}
+
+public struct MacBatteryRingsBar: View {
+    @ObservedObject var m: Model
+    @ObservedObject var devices = DevicesService.shared
+
+    public init(m: Model) {
+        self.m = m
+    }
+
+    public var body: some View {
+        let items = m.buildBatteryRingItems(devices: devices.info.connectedDevices)
+        if !items.isEmpty {
+            let compact = m.width < 430 || items.count >= 5
+            let ringSize: CGFloat = compact ? 31 : 35
+            HStack(spacing: compact ? 12 : 16) {
+                ForEach(items.prefix(6)) { item in
+                    Button {
+                        devices.refresh()
+                    } label: {
+                        MacBatteryRingView(item: item, ringDiameter: ringSize)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 2)
+        }
+    }
+}
+
+// MARK: - Dynamic Island Chips Strip (Adaptive Wrapping + Auto Label Density)
 
 public struct ChipsRow: View {
     @ObservedObject var m: Model
@@ -310,11 +462,14 @@ public struct ChipsRow: View {
         self.verticalPad = verticalPad
     }
 
+    private var isMediumCompact: Bool { m.width < 490 }
+    private var isIconCompact: Bool { m.width < 415 }
+
     private func chip<C: View>(accent: Color? = nil, activeBorder: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
         content()
             .font(.system(size: fontSize, weight: .medium))
             .foregroundColor(.white)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, isIconCompact ? 7.5 : 9)
             .padding(.vertical, verticalPad)
             .background(
                 Capsule()
@@ -329,304 +484,331 @@ public struct ChipsRow: View {
     }
 
     public var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if includeSubscriptionChip && !m.subs.isEmpty {
-                    chip(accent: m.overBudget ? .orange : nil) {
-                        HStack(spacing: 4) {
-                            Image(systemName: m.overBudget ? "exclamationmark.triangle.fill" : "creditcard.fill")
-                                .foregroundColor(m.overBudget ? .orange : m.accentColor)
-                            Text(m.upcoming).lineLimit(1)
-                        }
+        AdaptiveFlowLayout(hSpacing: 6, vSpacing: 6) {
+            if includeSubscriptionChip && !m.subs.isEmpty {
+                chip(accent: m.overBudget ? .orange : nil) {
+                    HStack(spacing: 4) {
+                        Image(systemName: m.overBudget ? "exclamationmark.triangle.fill" : "creditcard.fill")
+                            .foregroundColor(m.overBudget ? .orange : m.accentColor)
+                        Text(m.upcoming).lineLimit(1)
                     }
-                    .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
                 }
+                .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
+            }
 
-                // 0a. Активный звонок / микрофон (таймер разговора)
-                if hud.micInUse {
-                    chip(accent: .orange) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "mic.fill")
-                                .foregroundColor(.orange)
-                            Text("Звонок \(hud.callDurationText)")
-                                .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
-                        }
+            // Активный звонок / микрофон
+            if hud.micInUse {
+                chip(accent: .orange) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "mic.fill")
+                            .foregroundColor(.orange)
+                        Text(isIconCompact ? hud.callDurationText : "Звонок \(hud.callDurationText)")
+                            .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                     }
-                    .help("Микрофон сейчас активен")
                 }
+                .help("Микрофон сейчас активен")
+            }
 
-                // 0b. Быстрые инструменты: Полка файлов, Буфер/Заметки, Зеркало камеры
-                if m.fileTrayOn {
-                    Button {
-                        m.toggleDrawer("tray")
-                    } label: {
-                        chip(activeBorder: m.activeInlineDrawer == "tray") {
-                            HStack(spacing: 4) {
-                                Image(systemName: "tray.and.arrow.down.fill")
-                                    .foregroundColor(m.accentColor)
+            // Быстрые инструменты: автоматически сокращают подписи под текущую ширину острова!
+            if m.fileTrayOn {
+                Button {
+                    m.toggleDrawer("tray")
+                } label: {
+                    chip(activeBorder: m.activeInlineDrawer == "tray") {
+                        HStack(spacing: 4) {
+                            Image(systemName: "tray.and.arrow.down.fill")
+                                .foregroundColor(m.accentColor)
+                            if !isIconCompact {
                                 Text(tray.items.isEmpty ? "Полка" : "Полка (\(tray.items.count))")
+                            } else if !tray.items.isEmpty {
+                                Text("\(tray.items.count)")
                             }
                         }
                     }
-                    .buttonStyle(.plain)
-                    .help("Полка файлов: перетащите сюда файлы для AirDrop или сжатия картинок")
                 }
+                .buttonStyle(.plain)
+                .help("Полка файлов: перетащите сюда файлы для AirDrop или сжатия картинок")
+            }
 
-                if m.clipboardOn {
-                    Button {
-                        m.toggleDrawer("clipboard")
-                    } label: {
-                        chip(activeBorder: m.activeInlineDrawer == "clipboard") {
-                            HStack(spacing: 4) {
-                                Image(systemName: "doc.on.clipboard")
-                                    .foregroundColor(m.accentColor)
-                                Text("Буфер и заметка")
+            if m.clipboardOn {
+                Button {
+                    m.toggleDrawer("clipboard")
+                } label: {
+                    chip(activeBorder: m.activeInlineDrawer == "clipboard") {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.clipboard")
+                                .foregroundColor(m.accentColor)
+                            if !isIconCompact {
+                                Text(isMediumCompact ? "Буфер" : "Буфер и заметка")
                             }
                         }
                     }
-                    .buttonStyle(.plain)
-                    .help("Последние скопированные тексты и быстрая заметка")
                 }
+                .buttonStyle(.plain)
+                .help("Последние скопированные тексты и быстрая заметка")
+            }
 
-                if m.mirrorOn {
-                    Button {
-                        m.toggleDrawer("mirror")
-                    } label: {
-                        chip(
-                            accent: m.activeInlineDrawer == "mirror" ? m.accentColor : nil,
-                            activeBorder: m.activeInlineDrawer == "mirror"
-                        ) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "web.camera.fill")
-                                    .foregroundColor(m.activeInlineDrawer == "mirror" ? .white : m.accentColor)
+            if m.mirrorOn {
+                Button {
+                    m.toggleDrawer("mirror")
+                } label: {
+                    chip(
+                        accent: m.activeInlineDrawer == "mirror" ? m.accentColor : nil,
+                        activeBorder: m.activeInlineDrawer == "mirror"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "web.camera.fill")
+                                .foregroundColor(m.activeInlineDrawer == "mirror" ? .white : m.accentColor)
+                            if !isIconCompact {
                                 Text("Зеркало")
                             }
                         }
                     }
-                    .buttonStyle(.plain)
-                    .help("Быстрое зеркало с фронтальной камеры перед созвоном")
                 }
+                .buttonStyle(.plain)
+                .help("Быстрое зеркало с фронтальной камеры перед созвоном")
+            }
 
-                // 0c. Живой статус фоновых ИИ-агентов (Claude Code, Codex CLI, Gemini CLI)
-                if m.agentStatusOn {
-                    ForEach(agents.activeAgents) { ag in
+            // Статус фоновых ИИ-агентов
+            if m.agentStatusOn {
+                ForEach(agents.activeAgents) { ag in
+                    Button {
+                        agents.dismiss(id: ag.id)
+                    } label: {
+                        chip(accent: ag.state.isAttentionState ? .green : nil) {
+                            HStack(spacing: 4) {
+                                Image(systemName: ag.state == .done ? "checkmark.seal.fill" : "terminal.fill")
+                                    .foregroundColor(ag.state.isAttentionState ? .green : m.accentColor)
+                                Text(isIconCompact ? ag.agentName : ag.chipLabel).lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Статус ИИ-агента: \(ag.chipLabel) (клик: скрыть)")
+                }
+            }
+
+            // Локальные dev-серверы (localhost порты)
+            if m.localServersOn {
+                ForEach(servers.servers) { srv in
+                    HStack(spacing: 4) {
                         Button {
-                            agents.dismiss(id: ag.id)
+                            servers.openInBrowser(srv)
                         } label: {
-                            chip(accent: ag.state.isAttentionState ? .green : nil) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: ag.state == .done ? "checkmark.seal.fill" : "terminal.fill")
-                                        .foregroundColor(ag.state.isAttentionState ? .green : m.accentColor)
-                                    Text(ag.chipLabel).lineLimit(1)
-                                }
+                            HStack(spacing: 4) {
+                                Image(systemName: "globe")
+                                    .foregroundColor(m.accentColor)
+                                Text(isMediumCompact ? ":\(srv.port)" : srv.chipText)
+                                    .font(.system(size: fontSize, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("Статус ИИ-агента (клик: скрыть уведомление)")
-                    }
-                }
+                        .help("Открыть http://localhost:\(srv.port) (\(srv.processName)) в браузере")
 
-                // 0d. Запущенные локальные dev-серверы (localhost порты)
-                if m.localServersOn {
-                    ForEach(servers.servers) { srv in
-                        HStack(spacing: 5) {
-                            Button {
-                                servers.openInBrowser(srv)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "globe")
-                                        .foregroundColor(m.accentColor)
-                                    Text(srv.chipText)
-                                        .font(.system(size: fontSize, weight: .medium, design: .monospaced))
-                                        .lineLimit(1)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .help("Открыть http://localhost:\(srv.port) в браузере")
-
-                            Button {
-                                servers.stopServer(srv)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.55))
-                            }
-                            .buttonStyle(.plain)
-                            .help("Остановить процесс \(srv.processName) (PID \(srv.pid))")
+                        Button {
+                            servers.stopServer(srv)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 10))
+                                .foregroundColor(.white.opacity(0.55))
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, verticalPad)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.10))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.6))
-                        )
+                        .buttonStyle(.plain)
+                        .help("Остановить процесс \(srv.processName) (PID \(srv.pid))")
                     }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, verticalPad)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.10))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.6))
+                    )
                 }
+            }
 
-                // 1. Все актуальные Bluetooth-соединения Мака и их процент заряда
-                if m.devicesOn {
-                    if devices.info.connectedDevices.isEmpty {
+            // Bluetooth-устройства: в режиме колец показываем чипами только устройства без датчика % (колонки),
+            // а в компактном режиме (Просто 100%) выводим все устройства компактными чипами с процентами и кейсом AirPods.
+            if m.devicesOn {
+                let chipDevices = m.batteryStyle == .rings
+                    ? devices.info.connectedDevices.filter { $0.battery == nil && $0.connected }
+                    : devices.info.connectedDevices
+
+                ForEach(chipDevices) { dev in
+                    Button {
+                        devices.refresh()
+                    } label: {
+                        chip(accent: dev.isLowBattery ? .orange : nil) {
+                            HStack(spacing: 4) {
+                                if dev.charging {
+                                    Circle()
+                                        .fill(Color(red: 0.19, green: 0.84, blue: 0.29))
+                                        .frame(width: 6, height: 6)
+                                }
+                                Image(systemName: dev.kind.symbolName)
+                                    .foregroundColor(dev.isLowBattery ? .orange : m.accentColor)
+                                Text(dev.chipLabel)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(dev.detailText)
+
+                    if m.batteryStyle == .percentOnly, dev.kind == .airpods, let casePct = dev.caseBattery {
                         Button {
                             devices.refresh()
                         } label: {
                             chip {
                                 HStack(spacing: 4) {
-                                    Image(systemName: "dot.radiowaves.left.and.right")
-                                        .foregroundColor(.white.opacity(0.55))
-                                    Text("BT: 0")
-                                        .foregroundColor(.white.opacity(0.72))
+                                    Image(systemName: "airpodspro.chargingcase.wireless.fill")
+                                        .foregroundColor(m.accentColor)
+                                    Text("\(casePct)%")
                                 }
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("Нет активных Bluetooth-соединений. Нажмите, чтобы обновить опрос Bluetooth.")
-                    } else {
-                        ForEach(devices.info.connectedDevices) { dev in
-                            Button {
-                                devices.refresh()
-                            } label: {
-                                chip(accent: dev.isLowBattery ? .orange : nil) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: dev.kind.symbolName)
-                                            .foregroundColor(dev.isLowBattery ? .orange : m.accentColor)
-                                        Text(dev.chipLabel)
-                                            .lineLimit(1)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .help(dev.detailText)
-                        }
+                        .help("\(dev.name) (Кейс): \(casePct)%")
                     }
                 }
+            }
 
-                // 2. Реальный расход API-квот и токенов ИИ
-                if m.showQuotas {
-                    ForEach(quotas.accounts) { q in
-                        Button {
-                            quotas.refreshAccount(id: q.id)
-                        } label: {
-                            chip(accent: q.isNearLimit ? .orange : nil) {
-                                HStack(spacing: 5) {
-                                    if let ratio = q.usageRatio {
-                                        QuotaMiniGauge(ratio: ratio, tint: q.isNearLimit ? .orange : m.accentColor)
-                                    } else {
-                                        Image(systemName: "sparkles")
-                                            .foregroundColor(m.accentColor)
-                                    }
-                                    Text(q.chipText)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .help("\(q.provider.title) · \(q.status) (клик: обновить квоту)")
-                    }
-                }
-
-                // 3. Синхронизация с Календарём
-                if m.calendarOn {
+            // API-квоты и токены ИИ
+            if m.showQuotas {
+                ForEach(quotas.accounts) { q in
                     Button {
-                        if calendar.authorized {
-                            m.toggleDrawer("calendar")
-                        } else if calendar.authState == .denied {
-                            calendar.openPrivacySettings()
-                        } else {
-                            calendar.syncNow()
-                        }
+                        quotas.refreshAccount(id: q.id)
                     } label: {
-                        chip(
-                            accent: !calendar.authorized ? .orange : nil,
-                            activeBorder: m.activeInlineDrawer == "calendar"
-                        ) {
-                            HStack(spacing: 4) {
-                                Image(systemName: calendar.authorized ? "calendar" : "calendar.badge.exclamationmark")
-                                    .foregroundColor(!calendar.authorized ? .orange : m.accentColor)
-                                if !calendar.authorized {
-                                    Text(calendar.authState == .denied ? "Календарь: доступ" : "Календарь: подключить")
-                                        .lineLimit(1)
-                                } else if let ev = calendar.nextMeeting {
-                                    Text(ev.badgeText())
-                                        .lineLimit(1)
+                        chip(accent: q.isNearLimit ? .orange : nil) {
+                            HStack(spacing: 5) {
+                                if let ratio = q.usageRatio {
+                                    QuotaMiniGauge(ratio: ratio, tint: q.isNearLimit ? .orange : m.accentColor)
                                 } else {
-                                    Text("Календарь · свободно")
-                                        .foregroundColor(.white.opacity(0.78))
-                                        .lineLimit(1)
+                                    Image(systemName: "sparkles")
+                                        .foregroundColor(m.accentColor)
                                 }
+                                Text(q.chipText)
+                                    .lineLimit(1)
                             }
                         }
                     }
                     .buttonStyle(.plain)
-                    .help(calendar.authorized ? "Клик: показать ближайшие встречи и синхронизировать Календарь" : "Клик: подключить синхронизацию с Календарём macOS")
-                }
-
-                // 4. Активные загрузки ~/Downloads
-                if m.showDownloads, let dl = downloads.active {
-                    chip(accent: dl.finished ? .green : m.accentColor) {
-                        HStack(spacing: 4) {
-                            Image(systemName: dl.finished ? "checkmark.circle.fill" : "arrow.down.circle.fill")
-                            Text(dl.name).lineLimit(1).frame(maxWidth: 110)
-                            if let f = dl.fraction, !dl.finished {
-                                Text("\(Int(f * 100))%").foregroundColor(.white.opacity(0.8))
-                            } else {
-                                Text(dl.bytesText).foregroundColor(.white.opacity(0.8))
-                            }
-                        }
-                    }
-                }
-
-                // 5. Гибкий таймер Помодоро с выбором любого времени
-                if m.showPomodoro {
-                    HStack(spacing: 5) {
-                        Button { pomo.toggle() } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: pomo.running ? "pause.circle.fill" : "timer")
-                                    .foregroundColor(pomo.isBreak ? .orange : m.accentColor)
-                                Text(pomo.formatted)
-                                    .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .help(pomo.isBreak ? "Перерыв (клик: старт/пауза)" : "Помодоро \(pomo.workMinutes) мин (клик: старт/пауза)")
-
-                        if pomo.running || pomo.remaining != pomo.workMinutes * 60 {
-                            Button { pomo.reset() } label: {
-                                Image(systemName: "arrow.counterclockwise")
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.white.opacity(0.65))
-                            }
-                            .buttonStyle(.plain)
-                            .help("Сбросить таймер")
-                        }
-
-                        Button {
-                            m.toggleDrawer("pomodoro")
-                        } label: {
-                            Image(systemName: m.activeInlineDrawer == "pomodoro" ? "chevron.up" : "slider.horizontal.3")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(m.activeInlineDrawer == "pomodoro" ? m.accentColor : .white.opacity(0.7))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Выбрать любое время таймера")
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, verticalPad)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.10))
-                            .overlay(
-                                Capsule().stroke(
-                                    m.activeInlineDrawer == "pomodoro" ? m.accentColor : Color.white.opacity(0.12),
-                                    lineWidth: m.activeInlineDrawer == "pomodoro" ? 1.1 : 0.6
-                                )
-                            )
-                    )
+                    .help("\(q.provider.title) · \(q.status) (клик: обновить квоту)")
                 }
             }
-            .padding(.horizontal, 18)
+
+            // Календарь
+            if m.calendarOn {
+                Button {
+                    if calendar.authorized {
+                        m.toggleDrawer("calendar")
+                    } else if calendar.authState == .denied {
+                        calendar.openPrivacySettings()
+                    } else {
+                        calendar.syncNow()
+                    }
+                } label: {
+                    chip(
+                        accent: !calendar.authorized ? .orange : nil,
+                        activeBorder: m.activeInlineDrawer == "calendar"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: calendar.authorized ? "calendar" : "calendar.badge.exclamationmark")
+                                .foregroundColor(!calendar.authorized ? .orange : m.accentColor)
+                            if !calendar.authorized {
+                                Text(isMediumCompact ? "Календарь" : "Календарь: подключить")
+                                    .lineLimit(1)
+                            } else if let ev = calendar.nextMeeting {
+                                Text(ev.badgeText())
+                                    .lineLimit(1)
+                            } else if !isIconCompact {
+                                Text(isMediumCompact ? "Календарь" : "Календарь · свободно")
+                                    .foregroundColor(.white.opacity(0.78))
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(calendar.authorized ? "Клик: показать ближайшие встречи и синхронизировать Календарь" : "Клик: подключить синхронизацию с Календарём macOS")
+            }
+
+            // Загрузки ~/Downloads
+            if m.showDownloads, let dl = downloads.active {
+                chip(accent: dl.finished ? .green : m.accentColor) {
+                    HStack(spacing: 4) {
+                        Image(systemName: dl.finished ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                        Text(dl.name).lineLimit(1).frame(maxWidth: 96)
+                        if let f = dl.fraction, !dl.finished {
+                            Text("\(Int(f * 100))%").foregroundColor(.white.opacity(0.8))
+                        } else {
+                            Text(dl.bytesText).foregroundColor(.white.opacity(0.8))
+                        }
+                    }
+                }
+            }
+
+            // Гибкий таймер Помодоро
+            if m.showPomodoro {
+                HStack(spacing: 5) {
+                    Button { pomo.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: pomo.running ? "pause.circle.fill" : "timer")
+                                .foregroundColor(pomo.isBreak ? .orange : m.accentColor)
+                            Text(pomo.formatted)
+                                .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(pomo.isBreak ? "Перерыв (клик: старт/пауза)" : "Помодоро \(pomo.workMinutes) мин (клик: старт/пауза)")
+
+                    if pomo.running || pomo.remaining != pomo.workMinutes * 60 {
+                        Button { pomo.reset() } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 9))
+                                .foregroundColor(.white.opacity(0.65))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Сбросить таймер")
+                    }
+
+                    Button {
+                        m.toggleDrawer("pomodoro")
+                    } label: {
+                        Image(systemName: m.activeInlineDrawer == "pomodoro" ? "chevron.up" : "slider.horizontal.3")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(m.activeInlineDrawer == "pomodoro" ? m.accentColor : .white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Выбрать любое время таймера")
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, isIconCompact ? 7.5 : 9)
+                .padding(.vertical, verticalPad)
+                .background(
+                    Capsule()
+                        .fill(Color.white.opacity(0.10))
+                        .overlay(
+                            Capsule().stroke(
+                                m.activeInlineDrawer == "pomodoro" ? m.accentColor : Color.white.opacity(0.12),
+                                lineWidth: m.activeInlineDrawer == "pomodoro" ? 1.1 : 0.6
+                            )
+                        )
+                )
+            }
+        }
+        .padding(.horizontal, 18)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: ChipsFlowHeightKey.self, value: geo.size.height)
+            }
+        )
+        .onPreferenceChange(ChipsFlowHeightKey.self) { newH in
+            if newH > 10 && abs(m.wrappedChipsHeight - newH) > 1.5 {
+                DispatchQueue.main.async {
+                    m.wrappedChipsHeight = newH
+                }
+            }
         }
     }
 }
@@ -1443,6 +1625,7 @@ public struct IslandView: View {
 
                 ZStack(alignment: .bottomTrailing) {
                     VStack(spacing: lay.rowSpacing) {
+                        // Отступ от верхней кромки экрана, чтобы шестерёнка, булавка и текст не прилипали к верхушке
                         HStack(spacing: 0) {
                             HStack(spacing: 0) {
                                 if lay.showSubInHeader && !m.subs.isEmpty {
@@ -1479,7 +1662,8 @@ public struct IslandView: View {
                             .padding(.trailing, 12)
                             .frame(width: lay.sideSlotWidth, height: notchH)
                         }
-                        .frame(width: lay.innerWidth, height: notchH)
+                        .padding(.top, CGFloat(m.topInset))
+                        .frame(width: lay.innerWidth, height: notchH + CGFloat(m.topInset))
 
                         if let np = m.nowPlaying {
                             HStack(spacing: lay.isCompactWidth ? 10 : 12) {
@@ -1525,6 +1709,11 @@ public struct IslandView: View {
                             .padding(.horizontal, 18)
                         }
 
+                        // Зелёные кольца заряда как в виджете macOS (MacBook + AirPods + Кейс AirPods + Клавиатура и гаджеты)
+                        if m.batteryStyle == .rings && (m.showBattery || m.devicesOn) {
+                            MacBatteryRingsBar(m: m)
+                        }
+
                         ChipsRow(
                             m: m,
                             includeSubscriptionChip: !lay.showSubInHeader,
@@ -1540,11 +1729,35 @@ public struct IslandView: View {
 
                         HStack(spacing: 8) {
                             if m.showBattery {
-                                Label(m.battery, systemImage: "battery.100")
-                                    .font(.system(size: lay.isCompactHeight ? 11 : 12, weight: .medium))
-                                    .foregroundColor(Color.white.opacity(0.88))
-                                    .lineLimit(1)
-                                    .fixedSize()
+                                Button {
+                                    // Клик переключает между зелёными кольцами Mac и компактным текстом 100%
+                                    m.batteryStyleRaw = (m.batteryStyle == .rings)
+                                        ? BatteryDisplayStyle.percentOnly.rawValue
+                                        : BatteryDisplayStyle.rings.rawValue
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if m.macBatteryCharging {
+                                            Circle()
+                                                .fill(Color(red: 0.19, green: 0.84, blue: 0.29))
+                                                .frame(width: 7, height: 7)
+                                        }
+                                        if m.batteryStyle == .percentOnly {
+                                            Text("\(m.macBatteryPercent ?? 100)%")
+                                                .font(.system(size: lay.isCompactHeight ? 11.5 : 12.5, weight: .semibold, design: .rounded))
+                                                .foregroundColor(Color.white.opacity(0.92))
+                                        } else {
+                                            Image(systemName: "circle.dashed.inset.filled")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
+                                            Text("Кольца")
+                                                .font(.system(size: 10.5, weight: .medium))
+                                                .foregroundColor(.white.opacity(0.65))
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .help("Клик: переключить стиль индикации заряда (Зелёные кольца Mac / Просто 100%)")
+                                .fixedSize()
                             }
                             Spacer(minLength: 4)
                             if m.showEQ && m.nowPlaying != nil {
@@ -1674,6 +1887,13 @@ public struct IslandView: View {
                     Toggle("Миски с едой", isOn: $m.petFoodEnabled)
                     Toggle("Игра с мячиком", isOn: $m.petBallEnabled)
                     Toggle("Будка и когтеточка", isOn: $m.petPropsEnabled)
+                }
+            }
+            Menu("Стиль индикации заряда") {
+                ForEach(BatteryDisplayStyle.allCases) { bs in
+                    Button((m.batteryStyle == bs ? "✓ " : "") + bs.title) {
+                        m.batteryStyleRaw = bs.rawValue
+                    }
                 }
             }
             Menu("Стиль эквалайзера") {
@@ -2119,12 +2339,39 @@ public struct SettingsView: View {
                 }
             }
 
-            Card("Габариты раскрытого острова") {
-                HStack { Text("Ширина"); Slider(value: $m.width, in: 380...800); Text("\(Int(m.width)) pt").frame(width: 55, alignment: .trailing) }
-                HStack { Text("Высота"); Slider(value: $m.height, in: 160...460); Text("\(Int(m.height)) pt").frame(width: 55, alignment: .trailing) }
+            Card("Стиль индикации заряда (MacBook, AirPods, кейс и клавиатура)") {
+                Picker("", selection: $m.batteryStyleRaw) {
+                    ForEach(BatteryDisplayStyle.allCases) { bs in
+                        Text(bs.title).tag(bs.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Text("В режиме «Зелёные кольца» отображаются круговые индикаторы с зелёной молнией сверху во время зарядки (MacBook, наушники AirPods, кейс AirPods и подключённые Bluetooth-гаджеты). В режиме «Компактно» отображаются лаконичные проценты с зелёной точкой зарядки.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Card("Габариты раскрытого острова и отступ сверху") {
                 HStack {
-                    Button("Сбросить (480×220)") { m.width = 480; m.height = 220 }
-                    Text("Также растягивается за ручку в правом нижнем углу острова.")
+                    Text("Отступ от верха").frame(width: 115, alignment: .leading)
+                    Slider(value: $m.topInset, in: 0...20, step: 1)
+                    Text("\(Int(m.topInset)) pt").frame(width: 55, alignment: .trailing)
+                }
+                HStack {
+                    Text("Ширина").frame(width: 115, alignment: .leading)
+                    Slider(value: $m.width, in: 380...800)
+                    Text("\(Int(m.width)) pt").frame(width: 55, alignment: .trailing)
+                }
+                HStack {
+                    Text("Мин. высота").frame(width: 115, alignment: .leading)
+                    Slider(value: $m.height, in: 160...460)
+                    Text("\(Int(m.height)) pt").frame(width: 55, alignment: .trailing)
+                }
+                HStack {
+                    Button("Сбросить (500×222, отступ 7 pt)") { m.width = 500; m.height = 222; m.topInset = 7 }
+                    Text("Высота и подписи модулей автоматически подстраиваются под текущую ширину острова.")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
