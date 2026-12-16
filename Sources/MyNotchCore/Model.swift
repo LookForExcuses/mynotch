@@ -54,6 +54,7 @@ public final class Model: ObservableObject {
     @Published public var eqStyleRaw: String { didSet { ud.set(eqStyleRaw, forKey: "eqStyle") } }
     @Published public var batteryStyleRaw: String { didSet { ud.set(batteryStyleRaw, forKey: "batteryStyle"); onChange?() } }
     @Published public var topInset: Double { didSet { ud.set(topInset, forKey: "topInset"); onChange?() } }
+    @Published public var uiScale: Double { didSet { ud.set(uiScale, forKey: "uiScale"); onChange?() } }
     @Published public var showQuotas: Bool { didSet { ud.set(showQuotas, forKey: "showQuotas") } }
     @Published public var showBattery: Bool { didSet { ud.set(showBattery, forKey: "showBattery") } }
     @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
@@ -178,14 +179,15 @@ public final class Model: ObservableObject {
         self.logURL = logURL
 
         self.pinned = defaults.bool(forKey: "pinned")
-        self.width = min(800, max(380, defaults.object(forKey: "width") as? Double ?? 500))
-        self.height = min(460, max(160, defaults.object(forKey: "height") as? Double ?? 222))
+        self.width = min(1150, max(360, defaults.object(forKey: "width") as? Double ?? 500))
+        self.height = min(650, max(160, defaults.object(forKey: "height") as? Double ?? 222))
         self.showWings = defaults.object(forKey: "showWings") as? Bool ?? true
         self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
         self.eqStyleRaw = defaults.string(forKey: "eqStyle") ?? EqualizerStyle.bars.rawValue
         self.batteryStyleRaw = defaults.string(forKey: "batteryStyle") ?? BatteryDisplayStyle.rings.rawValue
-        self.topInset = min(20, max(0, defaults.object(forKey: "topInset") as? Double ?? 7))
+        self.topInset = min(24, max(0, defaults.object(forKey: "topInset") as? Double ?? 7))
+        self.uiScale = min(1.75, max(0.85, defaults.object(forKey: "uiScale") as? Double ?? 1.0))
         self.showQuotas = defaults.object(forKey: "showQuotas") as? Bool ?? true
         self.showBattery = defaults.object(forKey: "showBattery") as? Bool ?? true
         self.showClock = defaults.object(forKey: "showClock") as? Bool ?? true
@@ -267,11 +269,18 @@ public final class Model: ObservableObject {
     }
 
     public var activeWingWidth: CGFloat {
-        hudWingVisible ? Model.hudWingWidth : Model.wingWidth
+        let wingScale = CGFloat(min(1.4, max(1.0, uiScale)))
+        return (hudWingVisible ? Model.hudWingWidth : Model.wingWidth) * wingScale
     }
 
     public var collapsedWidth: CGFloat {
         wingsVisible ? (notchW + 2 * activeWingWidth + 2 * Model.topFillet) : notchW
+    }
+
+    /// Итоговая ширина раскрытого острова на экране с учётом масштаба интерфейса `uiScale`.
+    public var effectiveExpandedWidth: CGFloat {
+        let s = CGFloat(min(1.75, max(0.85, uiScale)))
+        return min(1380, max(360 * s, CGFloat(width) * s))
     }
 
     /// Собирает список колец заряда в стиле виджета macOS: MacBook + AirPods + Кейс AirPods + клавиатура/мышь/часы.
@@ -313,23 +322,24 @@ public final class Model: ObservableObject {
     }
 
     public var effectiveExpandedHeight: CGFloat {
-        let userBase = CGFloat(height)
-        let topPad = CGFloat(topInset)
-        let headerH = notchH + topPad
-        let musicH: CGFloat = nowPlaying != nil ? 56 : 0
+        let s = CGFloat(min(1.75, max(0.85, uiScale)))
+        let userBase = CGFloat(height) * s
+        let topPad = CGFloat(topInset) * s
+        let headerH = max(notchH, 28 * s) + topPad
+        let musicH: CGFloat = nowPlaying != nil ? (56 * s) : 0
         let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
-        let ringsH: CGFloat = ringsVisible ? 58 : 0
-        let chipsH = max(28, wrappedChipsHeight)
+        let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
+        let chipsH = max(28 * s, wrappedChipsHeight)
         let drawerH: CGFloat = {
             guard !activeInlineDrawer.isEmpty else { return 0 }
             switch activeInlineDrawer {
-            case "tray", "clipboard", "mirror": return 112
-            default: return 54
+            case "tray", "clipboard", "mirror": return 112 * s
+            default: return 54 * s
             }
         }()
-        let bottomBarH: CGFloat = 32
-        let needed = headerH + musicH + ringsH + chipsH + drawerH + bottomBarH + 22
-        return min(500, max(userBase, needed))
+        let bottomBarH: CGFloat = 32 * s
+        let needed = headerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
+        return min(780, max(userBase, needed))
     }
 
     public func toggleDrawer(_ name: String) {
@@ -478,6 +488,7 @@ public final class Model: ObservableObject {
                 "eqStyle": eqStyleRaw,
                 "batteryStyle": batteryStyleRaw,
                 "topInset": topInset,
+                "uiScale": uiScale,
                 "showQuotas": showQuotas,
                 "showBattery": showBattery,
                 "showClock": showClock,
@@ -522,15 +533,16 @@ public final class Model: ObservableObject {
 
     public func apply(_ d: [String: Any]) {
         if let st = d["settings"] as? [String: Any] {
-            if let v = st["width"] as? Double { width = min(800, max(380, v)) }
-            if let v = st["height"] as? Double { height = min(460, max(160, v)) }
+            if let v = st["width"] as? Double { width = min(1150, max(360, v)) }
+            if let v = st["height"] as? Double { height = min(650, max(160, v)) }
             if let v = st["pinned"] as? Bool { pinned = v }
             if let v = st["showWings"] as? Bool { showWings = v }
             if let v = st["autoTintWaveform"] as? Bool { autoTintWaveform = v }
             if let v = st["showEQ"] as? Bool { showEQ = v }
             if let v = st["eqStyle"] as? String { eqStyleRaw = v }
             if let v = st["batteryStyle"] as? String { batteryStyleRaw = v }
-            if let v = st["topInset"] as? Double { topInset = min(20, max(0, v)) }
+            if let v = st["topInset"] as? Double { topInset = min(24, max(0, v)) }
+            if let v = st["uiScale"] as? Double { uiScale = min(1.75, max(0.85, v)) }
             if let v = st["showQuotas"] as? Bool { showQuotas = v }
             if let v = st["showBattery"] as? Bool { showBattery = v }
             if let v = st["showClock"] as? Bool { showClock = v }

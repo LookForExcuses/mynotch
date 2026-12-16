@@ -148,26 +148,27 @@ public struct EqualizerView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let frame = AudioBeatService.shared.currentFrame(at: t, active: active)
+            let eqScale = max(0.85, maxHeight / 20.0)
             switch style {
             case .bars:
-                HStack(alignment: .center, spacing: 2.8) {
+                HStack(alignment: .center, spacing: 2.8 * eqScale) {
                     ForEach(0..<9, id: \.self) { i in
                         let raw = active ? frame.bands[i] * (1.0 + 0.14 * frame.beatPulse) : 0.16
                         Capsule()
                             .fill(accent.opacity(active ? 0.96 : 0.55))
-                            .frame(width: 3.0, height: max(3.0, maxHeight * CGFloat(min(1.0, raw))))
+                            .frame(width: 3.0 * eqScale, height: max(3.0 * eqScale, maxHeight * CGFloat(min(1.0, raw))))
                     }
                 }
                 .frame(height: maxHeight, alignment: .center)
 
             case .circle:
-                HStack(spacing: 5) {
-                    CircleBeatVisualizer(frame: frame, active: active, color: accent, size: maxHeight + 2)
+                HStack(spacing: 5 * eqScale) {
+                    CircleBeatVisualizer(frame: frame, active: active, color: accent, size: maxHeight + 2 * eqScale)
                 }
-                .frame(height: maxHeight + 2, alignment: .center)
+                .frame(height: maxHeight + 2 * eqScale, alignment: .center)
 
             case .wave:
-                WaveRibbonVisualizer(frame: frame, active: active, color: accent, width: 58, height: maxHeight, time: t)
+                WaveRibbonVisualizer(frame: frame, active: active, color: accent, width: 58 * eqScale, height: maxHeight, time: t)
 
             case .dots:
                 DotsMatrixVisualizer(frame: frame, active: active, color: accent, columns: 7, maxHeight: maxHeight)
@@ -363,7 +364,7 @@ public struct MacBatteryRingView: View {
     public var body: some View {
         let isLow = item.percent <= 20 && !item.charging
         let ringColor: Color = isLow ? .orange : Self.appleBatteryGreen
-        let strokeW: CGFloat = ringDiameter < 33 ? 2.9 : 3.3
+        let strokeW: CGFloat = max(2.6, ringDiameter * 0.095)
         let rawFrac = CGFloat(item.percent) / 100.0
         // При активной зарядке оставляем аккуратный зазор сверху на 12 часах под зелёную молнию (ровно как на виджете Mac)
         let startTrim: CGFloat = item.charging ? 0.045 : 0.0
@@ -371,7 +372,7 @@ public struct MacBatteryRingView: View {
             ? min(0.955, startTrim + rawFrac * 0.91)
             : max(0.03, rawFrac)
 
-        VStack(spacing: 3) {
+        VStack(spacing: max(2.5, ringDiameter * 0.08)) {
             ZStack {
                 Circle()
                     .stroke(Color.white.opacity(0.18), lineWidth: strokeW)
@@ -398,7 +399,7 @@ public struct MacBatteryRingView: View {
             .frame(width: ringDiameter, height: ringDiameter)
 
             Text("\(item.percent)%")
-                .font(.system(size: ringDiameter < 33 ? 9.5 : 10.5, weight: .semibold, design: .rounded))
+                .font(.system(size: max(9.5, ringDiameter * 0.30), weight: .semibold, design: .rounded))
                 .foregroundColor(isLow ? .orange : .white.opacity(0.92))
                 .lineLimit(1)
         }
@@ -417,9 +418,10 @@ public struct MacBatteryRingsBar: View {
     public var body: some View {
         let items = m.buildBatteryRingItems(devices: devices.info.connectedDevices)
         if !items.isEmpty {
+            let s = CGFloat(m.uiScale)
             let compact = m.width < 430 || items.count >= 5
-            let ringSize: CGFloat = compact ? 31 : 35
-            HStack(spacing: compact ? 12 : 16) {
+            let ringSize: CGFloat = (compact ? 31 : 35) * s
+            AdaptiveFlowLayout(hSpacing: (compact ? 11 : 15) * s, vSpacing: 8 * s) {
                 ForEach(items.prefix(6)) { item in
                     Button {
                         devices.refresh()
@@ -428,10 +430,9 @@ public struct MacBatteryRingsBar: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 2)
+            .padding(.horizontal, 18 * s)
+            .padding(.top, 2 * s)
         }
     }
 }
@@ -462,6 +463,7 @@ public struct ChipsRow: View {
         self.verticalPad = verticalPad
     }
 
+    private var s: CGFloat { CGFloat(m.uiScale) }
     private var isMediumCompact: Bool { m.width < 490 }
     private var isIconCompact: Bool { m.width < 415 }
 
@@ -469,7 +471,7 @@ public struct ChipsRow: View {
         content()
             .font(.system(size: fontSize, weight: .medium))
             .foregroundColor(.white)
-            .padding(.horizontal, isIconCompact ? 7.5 : 9)
+            .padding(.horizontal, (isIconCompact ? 7.5 : 9) * s)
             .padding(.vertical, verticalPad)
             .background(
                 Capsule()
@@ -477,14 +479,14 @@ public struct ChipsRow: View {
                     .overlay(
                         Capsule().stroke(
                             activeBorder ? m.accentColor : (accent ?? Color.white).opacity(accent == nil ? 0.12 : 0.35),
-                            lineWidth: activeBorder ? 1.1 : 0.6
+                            lineWidth: activeBorder ? 1.2 : 0.7
                         )
                     )
             )
     }
 
     public var body: some View {
-        AdaptiveFlowLayout(hSpacing: 6, vSpacing: 6) {
+        AdaptiveFlowLayout(hSpacing: 6 * s, vSpacing: 6 * s) {
             if includeSubscriptionChip && !m.subs.isEmpty {
                 chip(accent: m.overBudget ? .orange : nil) {
                     HStack(spacing: 4) {
@@ -765,7 +767,7 @@ public struct ChipsRow: View {
                     if pomo.running || pomo.remaining != pomo.workMinutes * 60 {
                         Button { pomo.reset() } label: {
                             Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 9))
+                                .font(.system(size: 9 * s))
                                 .foregroundColor(.white.opacity(0.65))
                         }
                         .buttonStyle(.plain)
@@ -776,14 +778,14 @@ public struct ChipsRow: View {
                         m.toggleDrawer("pomodoro")
                     } label: {
                         Image(systemName: m.activeInlineDrawer == "pomodoro" ? "chevron.up" : "slider.horizontal.3")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 9.5 * s, weight: .semibold))
                             .foregroundColor(m.activeInlineDrawer == "pomodoro" ? m.accentColor : .white.opacity(0.7))
                     }
                     .buttonStyle(.plain)
                     .help("Выбрать любое время таймера")
                 }
                 .foregroundColor(.white)
-                .padding(.horizontal, isIconCompact ? 7.5 : 9)
+                .padding(.horizontal, (isIconCompact ? 7.5 : 9) * s)
                 .padding(.vertical, verticalPad)
                 .background(
                     Capsule()
@@ -791,13 +793,13 @@ public struct ChipsRow: View {
                         .overlay(
                             Capsule().stroke(
                                 m.activeInlineDrawer == "pomodoro" ? m.accentColor : Color.white.opacity(0.12),
-                                lineWidth: m.activeInlineDrawer == "pomodoro" ? 1.1 : 0.6
+                                lineWidth: m.activeInlineDrawer == "pomodoro" ? 1.2 : 0.7
                             )
                         )
                 )
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 18 * s)
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: ChipsFlowHeightKey.self, value: geo.size.height)
@@ -842,17 +844,18 @@ private struct IslandInlineDrawer: View {
     var onOpenSettings: () -> Void
 
     var body: some View {
+        let s = CGFloat(m.uiScale)
         if m.activeInlineDrawer == "pomodoro" {
-            HStack(spacing: 5) {
+            HStack(spacing: 5 * s) {
                 ForEach([5, 15, 25, 45, 60, 90], id: \.self) { mins in
                     Button {
                         pomo.applyCustomMinutes(mins, startImmediately: true)
                     } label: {
                         Text("\(mins)м")
-                            .font(.system(size: 10.5, weight: pomo.workMinutes == mins ? .bold : .medium))
+                            .font(.system(size: 10.5 * s, weight: pomo.workMinutes == mins ? .bold : .medium))
                             .foregroundColor(pomo.workMinutes == mins ? .black : .white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3.5)
+                            .padding(.horizontal, 7 * s)
+                            .padding(.vertical, 3.5 * s)
                             .background(
                                 Capsule().fill(pomo.workMinutes == mins ? m.accentColor : Color.white.opacity(0.12))
                             )
@@ -860,27 +863,27 @@ private struct IslandInlineDrawer: View {
                     .buttonStyle(.plain)
                 }
 
-                Divider().frame(height: 14).background(Color.white.opacity(0.2))
+                Divider().frame(height: 14 * s).background(Color.white.opacity(0.2))
 
                 Button { pomo.adjustRemaining(deltaSeconds: -60) } label: {
-                    Text("-1м").font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 3.5)
+                    Text("-1м").font(.system(size: 10 * s, weight: .semibold))
+                        .padding(.horizontal, 6 * s).padding(.vertical, 3.5 * s)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
                 .help("Уменьшить оставшееся время на 1 минуту")
 
                 Button { pomo.adjustRemaining(deltaSeconds: 60) } label: {
-                    Text("+1м").font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 3.5)
+                    Text("+1м").font(.system(size: 10 * s, weight: .semibold))
+                        .padding(.horizontal, 6 * s).padding(.vertical, 3.5 * s)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
                 .help("Добавить 1 минуту")
 
                 Button { pomo.adjustRemaining(deltaSeconds: 300) } label: {
-                    Text("+5м").font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 3.5)
+                    Text("+5м").font(.system(size: 10 * s, weight: .semibold))
+                        .padding(.horizontal, 6 * s).padding(.vertical, 3.5 * s)
                         .background(Capsule().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
@@ -892,67 +895,69 @@ private struct IslandInlineDrawer: View {
                     m.activeInlineDrawer = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * s))
                         .foregroundColor(.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
             }
             .foregroundColor(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 6 * s)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                             .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
                     )
             )
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "tray" {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6 * s) {
                 HStack {
-                    Image(systemName: "tray.and.arrow.down.fill").foregroundColor(m.accentColor)
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .font(.system(size: 11.5 * s))
+                        .foregroundColor(m.accentColor)
                     Text(tray.items.isEmpty ? "Перетащите любые файлы или картинки прямо сюда на остров" : "Полка файлов (\(tray.items.count)) · потяните карточку в нужное приложение")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 10.5 * s, weight: .medium))
                         .foregroundColor(.white.opacity(0.85))
                         .lineLimit(1)
                     Spacer()
                     if !tray.items.isEmpty {
                         Button("Очистить") { tray.clearAll() }
                             .buttonStyle(.plain)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 10 * s, weight: .semibold))
                             .foregroundColor(.white.opacity(0.65))
                     }
                     Button { m.activeInlineDrawer = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
                     }
                     .buttonStyle(.plain)
                 }
 
                 if !tray.items.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 8 * s) {
                             ForEach(tray.items) { item in
-                                HStack(spacing: 6) {
+                                HStack(spacing: 6 * s) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
                                         .resizable()
-                                        .frame(width: 22, height: 22)
-                                    VStack(alignment: .leading, spacing: 1) {
+                                        .frame(width: 22 * s, height: 22 * s)
+                                    VStack(alignment: .leading, spacing: 1 * s) {
                                         Text(item.name)
-                                            .font(.system(size: 10.5, weight: .medium))
+                                            .font(.system(size: 10.5 * s, weight: .medium))
                                             .foregroundColor(.white)
                                             .lineLimit(1)
-                                            .frame(maxWidth: 115, alignment: .leading)
+                                            .frame(maxWidth: 115 * s, alignment: .leading)
                                         Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
-                                            .font(.system(size: 9))
+                                            .font(.system(size: 9 * s))
                                             .foregroundColor(m.accentColor)
                                     }
                                     Button {
                                         tray.shareViaAirDrop(item)
                                     } label: {
                                         Image(systemName: "airplayaudio")
-                                            .font(.system(size: 10.5))
+                                            .font(.system(size: 10.5 * s))
                                             .foregroundColor(.white.opacity(0.85))
                                     }
                                     .buttonStyle(.plain)
@@ -963,7 +968,7 @@ private struct IslandInlineDrawer: View {
                                             tray.compressItem(item)
                                         } label: {
                                             Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                                .font(.system(size: 10))
+                                                .font(.system(size: 10 * s))
                                                 .foregroundColor(m.accentColor)
                                         }
                                         .buttonStyle(.plain)
@@ -974,15 +979,15 @@ private struct IslandInlineDrawer: View {
                                         tray.remove(path: item.path)
                                     } label: {
                                         Image(systemName: "trash")
-                                            .font(.system(size: 9.5))
+                                            .font(.system(size: 9.5 * s))
                                             .foregroundColor(.white.opacity(0.5))
                                     }
                                     .buttonStyle(.plain)
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
+                                .padding(.horizontal, 8 * s)
+                                .padding(.vertical, 5 * s)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
                                         .fill(Color.white.opacity(0.09))
                                 )
                                 .onDrag {
@@ -993,72 +998,72 @@ private struct IslandInlineDrawer: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                             .stroke(tray.isDraggingNearNotch ? m.accentColor : Color.white.opacity(0.14), lineWidth: tray.isDraggingNearNotch ? 1.4 : 0.7)
                     )
             )
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "clipboard" {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 10 * s) {
+                VStack(alignment: .leading, spacing: 4 * s) {
                     Text("Буфер обмена (клик: копировать)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10 * s, weight: .semibold))
                         .foregroundColor(.white.opacity(0.65))
                     if clip.history.isEmpty {
                         Text("Скопируйте любой текст (⌘C)")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10.5 * s))
                             .foregroundColor(.white.opacity(0.5))
                     } else {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 3 * s) {
                                 ForEach(Array(clip.history.prefix(4))) { entry in
                                     Button {
                                         clip.copyEntry(entry)
                                     } label: {
-                                        HStack(spacing: 4) {
+                                        HStack(spacing: 4 * s) {
                                             Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
-                                                .font(.system(size: 9.5))
+                                                .font(.system(size: 9.5 * s))
                                                 .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
                                             Text(entry.previewLine)
-                                                .font(.system(size: 10.5))
+                                                .font(.system(size: 10.5 * s))
                                                 .foregroundColor(.white)
                                                 .lineLimit(1)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2.5)
-                                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.07)))
+                                        .padding(.horizontal, 6 * s)
+                                        .padding(.vertical, 2.5 * s)
+                                        .background(RoundedRectangle(cornerRadius: 5 * s).fill(Color.white.opacity(0.07)))
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
                         }
-                        .frame(height: 68)
+                        .frame(height: 68 * s)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * s) {
                     HStack {
                         Text("Быстрая заметка")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 10 * s, weight: .semibold))
                             .foregroundColor(.white.opacity(0.65))
                         Spacer()
                         Button { m.activeInlineDrawer = "" } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
                         }
                         .buttonStyle(.plain)
                     }
                     TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
-                    HStack(spacing: 6) {
+                        .font(.system(size: 11 * s))
+                    HStack(spacing: 6 * s) {
                         Button("Копировать заметку") {
                             if !clip.scratchpad.isEmpty {
                                 NSPasteboard.general.clearContents()
@@ -1066,33 +1071,33 @@ private struct IslandInlineDrawer: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 9.5 * s, weight: .medium))
                         .foregroundColor(m.accentColor)
 
                         if !clip.scratchpad.isEmpty {
                             Button("Очистить") { clip.scratchpad = "" }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 9.5 * s))
                                 .foregroundColor(.white.opacity(0.55))
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
             )
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "mirror" {
-            HStack(spacing: 12) {
+            HStack(spacing: 12 * s) {
                 if mirror.permission == .denied {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 5 * s) {
                         Text("Доступ к камере выключен в настройках macOS.")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11 * s, weight: .medium))
                             .foregroundColor(.orange)
                         Button("Открыть Настройки камеры…") {
                             mirror.openCameraPrivacySettings()
@@ -1100,71 +1105,71 @@ private struct IslandInlineDrawer: View {
                     }
                 } else if mirror.permission == .unavailable {
                     Text("Фронтальная камера не обнаружена (возможно, крышка MacBook закрыта).")
-                        .font(.system(size: 11))
+                        .font(.system(size: 11 * s))
                         .foregroundColor(.white.opacity(0.8))
                 } else {
                     CameraMirrorPreviewView(session: mirror.session)
-                        .frame(width: 148, height: 86)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(width: 148 * s, height: 86 * s)
+                        .clipShape(RoundedRectangle(cornerRadius: 10 * s, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
                                 .stroke(m.accentColor.opacity(0.6), lineWidth: 1.0)
                         )
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                    VStack(alignment: .leading, spacing: 4 * s) {
+                        HStack(spacing: 5 * s) {
+                            Circle().fill(Color.green).frame(width: 6 * s, height: 6 * s)
                             Text("Быстрое зеркало активно")
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(.system(size: 11.5 * s, weight: .semibold))
                                 .foregroundColor(.white)
                         }
                         Text(mirror.cameraName.isEmpty ? "Камера отключится сразу при закрытии панели." : "\(mirror.cameraName) · автоотключение при закрытии.")
-                            .font(.system(size: 10))
+                            .font(.system(size: 10 * s))
                             .foregroundColor(.white.opacity(0.65))
                             .lineLimit(2)
                         Button("Закрыть зеркало") {
                             m.activeInlineDrawer = ""
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 10.5 * s, weight: .semibold))
                         .foregroundColor(.black)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
+                        .padding(.horizontal, 9 * s)
+                        .padding(.vertical, 3.5 * s)
                         .background(Capsule().fill(m.accentColor))
                     }
                 }
                 Spacer()
                 Button { m.activeInlineDrawer = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 13 * s)).foregroundColor(.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 7 * s)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
             )
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "calendar" {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8 * s) {
+                VStack(alignment: .leading, spacing: 2 * s) {
                     if calendar.upcomingMeetings.isEmpty {
                         Text("На ближайшие 7 дней встреч в выбранных календарях нет")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10.5 * s))
                             .foregroundColor(.white.opacity(0.75))
                             .lineLimit(1)
                     } else {
                         ForEach(Array(calendar.upcomingMeetings.prefix(2))) { ev in
-                            HStack(spacing: 5) {
-                                Circle().fill(m.accentColor).frame(width: 5, height: 5)
+                            HStack(spacing: 5 * s) {
+                                Circle().fill(m.accentColor).frame(width: 5 * s, height: 5 * s)
                                 Text(ev.badgeText())
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .font(.system(size: 10.5 * s, weight: .medium))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
                                 if !ev.calendarTitle.isEmpty {
                                     Text("(\(ev.calendarTitle))")
-                                        .font(.system(size: 9.5))
+                                        .font(.system(size: 9.5 * s))
                                         .foregroundColor(.white.opacity(0.5))
                                         .lineLimit(1)
                                 }
@@ -1172,18 +1177,18 @@ private struct IslandInlineDrawer: View {
                         }
                     }
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 4 * s)
                 Button {
                     calendar.syncNow()
                 } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 3 * s) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                         Text("Синхр.")
                     }
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10 * s, weight: .semibold))
                     .foregroundColor(.black)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8 * s)
+                    .padding(.vertical, 4 * s)
                     .background(Capsule().fill(m.accentColor))
                 }
                 .buttonStyle(.plain)
@@ -1194,9 +1199,9 @@ private struct IslandInlineDrawer: View {
                     }
                 } label: {
                     Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11 * s, weight: .semibold))
                         .foregroundColor(.white.opacity(0.8))
-                        .padding(5)
+                        .padding(5 * s)
                         .background(Circle().fill(Color.white.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
@@ -1206,259 +1211,22 @@ private struct IslandInlineDrawer: View {
                     m.activeInlineDrawer = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 12 * s))
                         .foregroundColor(.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 6 * s)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                             .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
                     )
             )
-            .padding(.horizontal, 18)
-        } else if m.activeInlineDrawer == "tray" {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: "tray.and.arrow.down.fill").foregroundColor(m.accentColor)
-                    Text(tray.items.isEmpty ? "Перетащите любые файлы или картинки прямо сюда на остров" : "Полка файлов (\(tray.items.count)) · потяните карточку в нужное приложение")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white.opacity(0.85))
-                        .lineLimit(1)
-                    Spacer()
-                    if !tray.items.isEmpty {
-                        Button("Очистить") { tray.clearAll() }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.65))
-                    }
-                    Button { m.activeInlineDrawer = "" } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if !tray.items.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(tray.items) { item in
-                                HStack(spacing: 6) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
-                                        .resizable()
-                                        .frame(width: 22, height: 22)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(item.name)
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .foregroundColor(.white)
-                                            .lineLimit(1)
-                                            .frame(maxWidth: 115, alignment: .leading)
-                                        Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
-                                            .font(.system(size: 9))
-                                            .foregroundColor(m.accentColor)
-                                    }
-                                    Button {
-                                        tray.shareViaAirDrop(item)
-                                    } label: {
-                                        Image(systemName: "airplayaudio")
-                                            .font(.system(size: 10.5))
-                                            .foregroundColor(.white.opacity(0.85))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Отправить по AirDrop")
-
-                                    if item.isCompressibleImage {
-                                        Button {
-                                            tray.compressItem(item)
-                                        } label: {
-                                            Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                                .font(.system(size: 10))
-                                                .foregroundColor(m.accentColor)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .help("Сжать изображение в JPEG")
-                                    }
-
-                                    Button {
-                                        tray.remove(path: item.path)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .font(.system(size: 9.5))
-                                            .foregroundColor(.white.opacity(0.5))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.white.opacity(0.09))
-                                )
-                                .onDrag {
-                                    NSItemProvider(object: item.url as NSURL)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(tray.isDraggingNearNotch ? m.accentColor : Color.white.opacity(0.14), lineWidth: tray.isDraggingNearNotch ? 1.4 : 0.7)
-                    )
-            )
-            .padding(.horizontal, 18)
-        } else if m.activeInlineDrawer == "clipboard" {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Буфер обмена (клик: копировать)")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.65))
-                    if clip.history.isEmpty {
-                        Text("Скопируйте любой текст (⌘C)")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.white.opacity(0.5))
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ForEach(Array(clip.history.prefix(4))) { entry in
-                                    Button {
-                                        clip.copyEntry(entry)
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
-                                                .font(.system(size: 9.5))
-                                                .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
-                                            Text(entry.previewLine)
-                                                .font(.system(size: 10.5))
-                                                .foregroundColor(.white)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2.5)
-                                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.07)))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .frame(height: 68)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Быстрая заметка")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.65))
-                        Spacer()
-                        Button { m.activeInlineDrawer = "" } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
-                    HStack(spacing: 6) {
-                        Button("Копировать заметку") {
-                            if !clip.scratchpad.isEmpty {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(clip.scratchpad, forType: .string)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundColor(m.accentColor)
-
-                        if !clip.scratchpad.isEmpty {
-                            Button("Очистить") { clip.scratchpad = "" }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 9.5))
-                                .foregroundColor(.white.opacity(0.55))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
-            )
-            .padding(.horizontal, 18)
-        } else if m.activeInlineDrawer == "mirror" {
-            HStack(spacing: 12) {
-                if mirror.permission == .denied {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Доступ к камере выключен в настройках macOS.")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.orange)
-                        Button("Открыть Настройки камеры…") {
-                            mirror.openCameraPrivacySettings()
-                        }
-                    }
-                } else if mirror.permission == .unavailable {
-                    Text("Фронтальная камера не обнаружена (возможно, крышка MacBook закрыта).")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.8))
-                } else {
-                    CameraMirrorPreviewView(session: mirror.session)
-                        .frame(width: 148, height: 86)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(m.accentColor.opacity(0.6), lineWidth: 1.0)
-                        )
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
-                            Text("Быстрое зеркало активно")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundColor(.white)
-                        }
-                        Text(mirror.cameraName.isEmpty ? "Камера отключится сразу при закрытии панели." : "\(mirror.cameraName) · автоотключение при закрытии.")
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.65))
-                            .lineLimit(2)
-                        Button("Закрыть зеркало") {
-                            m.activeInlineDrawer = ""
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.black)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(m.accentColor))
-                    }
-                }
-                Spacer()
-                Button { m.activeInlineDrawer = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundColor(.white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
-            )
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 18 * s)
         }
     }
 }
@@ -1517,11 +1285,12 @@ public struct IslandView: View {
     var notchH: CGFloat { m.notchH }
 
     public var body: some View {
+        let s = CGFloat(m.uiScale)
         let wings = !m.expanded && m.wingsVisible
-        let W: CGFloat = m.expanded ? CGFloat(m.width) : m.collapsedWidth
+        let W: CGFloat = m.expanded ? m.effectiveExpandedWidth : m.collapsedWidth
         let H: CGFloat = m.expanded ? m.effectiveExpandedHeight : notchH
         let topR: CGFloat = m.expanded ? 8 : (wings ? Model.topFillet : 0)
-        let botR: CGFloat = m.expanded ? 22 : (wings ? min(14, notchH * 0.44) : 10)
+        let botR: CGFloat = m.expanded ? min(32, 22 * s) : (wings ? min(14, notchH * 0.44) : 10)
         let shape = NotchShape(topRadius: topR, bottomRadius: botR)
 
         let bottomStrokeColor: Color = (m.expanded && m.theme != .classic)
@@ -1620,8 +1389,10 @@ public struct IslandView: View {
             }
 
             if m.expanded {
-                let lay = IslandLayoutMetrics(width: W, height: H, notchW: notchW, notchH: notchH, topRadius: topR)
+                let lay = IslandLayoutMetrics(width: W, height: H, notchW: notchW, notchH: notchH, topRadius: topR, scale: s)
                 let clockText = lay.useShortClock ? String(m.time.prefix(5)) : m.time
+                let headerContentH = max(notchH, 28 * s)
+                let topPad = CGFloat(m.topInset) * s
 
                 ZStack(alignment: .bottomTrailing) {
                     VStack(spacing: lay.rowSpacing) {
@@ -1630,7 +1401,7 @@ public struct IslandView: View {
                             HStack(spacing: 0) {
                                 if lay.showSubInHeader && !m.subs.isEmpty {
                                     Text((m.overBudget ? "⚠︎ " : "") + m.upcoming)
-                                        .font(.system(size: 11, weight: .medium))
+                                        .font(.system(size: 11 * s, weight: .medium))
                                         .foregroundColor(m.overBudget ? .orange : Color.white.opacity(0.62))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
@@ -1638,53 +1409,53 @@ public struct IslandView: View {
                                 }
                                 Spacer(minLength: 0)
                             }
-                            .padding(.leading, 14)
-                            .padding(.trailing, 6)
-                            .frame(width: lay.sideSlotWidth, height: notchH)
+                            .padding(.leading, 14 * s)
+                            .padding(.trailing, 6 * s)
+                            .frame(width: lay.sideSlotWidth, height: headerContentH)
 
-                            Color.clear.frame(width: notchW, height: notchH)
+                            Color.clear.frame(width: notchW, height: headerContentH)
 
-                            HStack(spacing: 6) {
+                            HStack(spacing: 6 * s) {
                                 Spacer(minLength: 0)
                                 if updater.updateAvailable {
-                                    TactileIconButton("arrow.down.circle.fill", size: 11, pad: 4.5, tint: m.accentColor, helpText: "Доступно обновление \(updater.latestVersion ?? "")") {
+                                    TactileIconButton("arrow.down.circle.fill", size: 11 * s, pad: 4.5 * s, tint: m.accentColor, helpText: "Доступно обновление \(updater.latestVersion ?? "")") {
                                         onOpenSettings()
                                     }
                                 }
-                                TactileIconButton("gearshape.fill", size: 10.5, pad: 4.5, tint: Color.white.opacity(0.68), helpText: "Настройки") {
+                                TactileIconButton("gearshape.fill", size: 10.5 * s, pad: 4.5 * s, tint: Color.white.opacity(0.68), helpText: "Настройки") {
                                     onOpenSettings()
                                 }
-                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5, pad: 4.5, tint: m.pinned ? m.accentColor : Color.white.opacity(0.68), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
+                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5 * s, pad: 4.5 * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.68), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
                                     m.pinned.toggle()
                                 }
                             }
-                            .padding(.leading, 6)
-                            .padding(.trailing, 12)
-                            .frame(width: lay.sideSlotWidth, height: notchH)
+                            .padding(.leading, 6 * s)
+                            .padding(.trailing, 12 * s)
+                            .frame(width: lay.sideSlotWidth, height: headerContentH)
                         }
-                        .padding(.top, CGFloat(m.topInset))
-                        .frame(width: lay.innerWidth, height: notchH + CGFloat(m.topInset))
+                        .padding(.top, topPad)
+                        .frame(width: lay.innerWidth, height: headerContentH + topPad)
 
                         if let np = m.nowPlaying {
-                            HStack(spacing: lay.isCompactWidth ? 10 : 12) {
-                                ArtworkThumb(track: np, size: lay.artworkSize, cornerRadius: lay.isCompactHeight ? 7 : 10)
-                                VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: (lay.isCompactWidth ? 10 : 12) * s) {
+                                ArtworkThumb(track: np, size: lay.artworkSize, cornerRadius: (lay.isCompactHeight ? 7 : 10) * s)
+                                VStack(alignment: .leading, spacing: 2 * s) {
                                     Text(np.track)
-                                        .font(.system(size: lay.isCompactHeight ? 12.5 : 13.5, weight: .semibold))
+                                        .font(.system(size: (lay.isCompactHeight ? 12.5 : 13.5) * s, weight: .semibold))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 6 * s) {
                                         Text(np.artist)
-                                            .font(.system(size: lay.isCompactHeight ? 10.5 : 11.5))
+                                            .font(.system(size: (lay.isCompactHeight ? 10.5 : 11.5) * s))
                                             .foregroundColor(Color.white.opacity(0.62))
                                             .lineLimit(1)
                                             .truncationMode(.tail)
                                         if lay.showPlayerBadge {
                                             Text(np.playerName)
-                                                .font(.system(size: 9, weight: .semibold))
+                                                .font(.system(size: 9 * s, weight: .semibold))
                                                 .foregroundColor(m.waveformColor)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 1.5)
+                                                .padding(.horizontal, 6 * s)
+                                                .padding(.vertical, 1.5 * s)
                                                 .background(Capsule().fill(m.waveformColor.opacity(0.18)))
                                                 .fixedSize()
                                         }
@@ -1693,20 +1464,20 @@ public struct IslandView: View {
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                                HStack(spacing: lay.isCompactWidth ? 5 : 7) {
-                                    TactileIconButton("backward.fill", size: lay.isCompactHeight ? 11.5 : 12.5, pad: lay.isCompactHeight ? 5.5 : 6.5, helpText: "Предыдущий трек") {
+                                HStack(spacing: (lay.isCompactWidth ? 5 : 7) * s) {
+                                    TactileIconButton("backward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Предыдущий трек") {
                                         m.controlMusic("previous track")
                                     }
-                                    TactileIconButton(np.playing ? "pause.fill" : "play.fill", size: lay.isCompactHeight ? 12.5 : 14, pad: lay.isCompactHeight ? 6.5 : 7.5, helpText: np.playing ? "Пауза" : "Воспроизвести") {
+                                    TactileIconButton(np.playing ? "pause.fill" : "play.fill", size: (lay.isCompactHeight ? 12.5 : 14) * s, pad: (lay.isCompactHeight ? 6.5 : 7.5) * s, helpText: np.playing ? "Пауза" : "Воспроизвести") {
                                         m.controlMusic("playpause")
                                     }
-                                    TactileIconButton("forward.fill", size: lay.isCompactHeight ? 11.5 : 12.5, pad: lay.isCompactHeight ? 5.5 : 6.5, helpText: "Следующий трек") {
+                                    TactileIconButton("forward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Следующий трек") {
                                         m.controlMusic("next track")
                                     }
                                 }
                                 .fixedSize()
                             }
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 18 * s)
                         }
 
                         // Зелёные кольца заряда как в виджете macOS (MacBook + AirPods + Кейс AirPods + Клавиатура и гаджеты)
@@ -1727,7 +1498,7 @@ public struct IslandView: View {
 
                         Spacer(minLength: 0)
 
-                        HStack(spacing: 8) {
+                        HStack(spacing: 8 * s) {
                             if m.showBattery {
                                 Button {
                                     // Клик переключает между зелёными кольцами Mac и компактным текстом 100%
@@ -1735,22 +1506,22 @@ public struct IslandView: View {
                                         ? BatteryDisplayStyle.percentOnly.rawValue
                                         : BatteryDisplayStyle.rings.rawValue
                                 } label: {
-                                    HStack(spacing: 5) {
+                                    HStack(spacing: 5 * s) {
                                         if m.macBatteryCharging {
                                             Circle()
                                                 .fill(Color(red: 0.19, green: 0.84, blue: 0.29))
-                                                .frame(width: 7, height: 7)
+                                                .frame(width: 7 * s, height: 7 * s)
                                         }
                                         if m.batteryStyle == .percentOnly {
                                             Text("\(m.macBatteryPercent ?? 100)%")
-                                                .font(.system(size: lay.isCompactHeight ? 11.5 : 12.5, weight: .semibold, design: .rounded))
+                                                .font(.system(size: (lay.isCompactHeight ? 11.5 : 12.5) * s, weight: .semibold, design: .rounded))
                                                 .foregroundColor(Color.white.opacity(0.92))
                                         } else {
                                             Image(systemName: "circle.dashed.inset.filled")
-                                                .font(.system(size: 11))
+                                                .font(.system(size: 11 * s))
                                                 .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
                                             Text("Кольца")
-                                                .font(.system(size: 10.5, weight: .medium))
+                                                .font(.system(size: 10.5 * s, weight: .medium))
                                                 .foregroundColor(.white.opacity(0.65))
                                         }
                                     }
@@ -1759,10 +1530,9 @@ public struct IslandView: View {
                                 .help("Клик: переключить стиль индикации заряда (Зелёные кольца Mac / Просто 100%)")
                                 .fixedSize()
                             }
-                            Spacer(minLength: 4)
+                            Spacer(minLength: 4 * s)
                             if m.showEQ && m.nowPlaying != nil {
                                 Button {
-                                    // Быстрое переключение стиля эквалайзера по клику прямо на острове
                                     let all = EqualizerStyle.allCases
                                     if let idx = all.firstIndex(of: m.eqStyle) {
                                         m.eqStyleRaw = all[(idx + 1) % all.count].rawValue
@@ -1779,25 +1549,25 @@ public struct IslandView: View {
                                 .help("Эквалайзер: \(m.eqStyle.title) (клик: сменить стиль)")
                                 .fixedSize()
                             }
-                            Spacer(minLength: 4)
+                            Spacer(minLength: 4 * s)
                             if m.showClock {
                                 Text(clockText)
-                                    .font(.system(size: lay.isCompactHeight ? 12.5 : 14, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: (lay.isCompactHeight ? 12.5 : 14) * s, weight: .semibold, design: .monospaced))
                                     .foregroundColor(Color.white.opacity(0.90))
                                     .lineLimit(1)
                                     .fixedSize()
                             }
                         }
-                        .padding(.leading, 18)
+                        .padding(.leading, 18 * s)
                         .padding(.trailing, lay.bottomTrailingForHandle)
                         .padding(.bottom, lay.bottomPadding)
                     }
                     .frame(width: lay.innerWidth, height: H, alignment: .top)
 
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 10 * s, weight: .bold))
                         .foregroundColor(.white.opacity(0.65))
-                        .padding(8)
+                        .padding(8 * s)
                         .contentShape(Rectangle())
                         .padding(.trailing, 3)
                         .padding(.bottom, max(4, lay.bottomPadding - 4))
@@ -1811,8 +1581,9 @@ public struct IslandView: View {
                                         m.startH = m.height
                                         m.startMouse = mouse
                                     }
-                                    m.width = min(800, max(380, m.startW + 2 * (mouse.x - m.startMouse.x)))
-                                    m.height = min(460, max(160, m.startH + (m.startMouse.y - mouse.y)))
+                                    let scaleDiv = max(0.85, m.uiScale)
+                                    m.width = min(1150, max(360, m.startW + 2 * (mouse.x - m.startMouse.x) / scaleDiv))
+                                    m.height = min(650, max(160, m.startH + (m.startMouse.y - mouse.y) / scaleDiv))
                                 }
                                 .onEnded { _ in m.resizing = false }
                         )
@@ -1866,6 +1637,15 @@ public struct IslandView: View {
         }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
+            Menu("Масштаб интерфейса (\(Int((m.uiScale * 100).rounded()))%)") {
+                ForEach([0.9, 1.0, 1.15, 1.30, 1.45, 1.60, 1.75], id: \.self) { sc in
+                    let pct = Int((sc * 100).rounded())
+                    let current = abs(m.uiScale - sc) < 0.03
+                    Button((current ? "✓ " : "") + "\(pct)%") {
+                        m.uiScale = sc
+                    }
+                }
+            }
             Menu("Питомцы вокруг острова") {
                 ForEach(PetSelection.allCases) { sel in
                     Button((m.petSelection == sel ? "✓ " : "") + sel.title) {
@@ -2353,25 +2133,47 @@ public struct SettingsView: View {
                     .foregroundColor(.secondary)
             }
 
+            Card("Масштаб интерфейса внутри острова (для 2K / 4K мониторов)") {
+                HStack(spacing: 10) {
+                    Text("Увеличение UI").frame(width: 115, alignment: .leading)
+                    Slider(value: $m.uiScale, in: 0.85...1.75, step: 0.05)
+                    Text("\(Int((m.uiScale * 100).rounded()))%")
+                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(m.accentColor)
+                        .frame(width: 55, alignment: .trailing)
+                }
+                HStack(spacing: 6) {
+                    Text("Быстрый выбор:").font(.caption).foregroundColor(.secondary)
+                    ForEach([1.0, 1.15, 1.30, 1.45, 1.60, 1.75], id: \.self) { sc in
+                        let pct = Int((sc * 100).rounded())
+                        Button("\(pct)%") { m.uiScale = sc }
+                    }
+                }
+                Text("Пропорционально увеличивает шрифты, обложку трека, кнопки, зелёные кольца заряда, чипы модулей и габариты острова без размытия.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
             Card("Габариты раскрытого острова и отступ сверху") {
                 HStack {
                     Text("Отступ от верха").frame(width: 115, alignment: .leading)
-                    Slider(value: $m.topInset, in: 0...20, step: 1)
-                    Text("\(Int(m.topInset)) pt").frame(width: 55, alignment: .trailing)
+                    Slider(value: $m.topInset, in: 0...24, step: 1)
+                    Text("\(Int(m.topInset)) pt").frame(width: 62, alignment: .trailing)
                 }
                 HStack {
-                    Text("Ширина").frame(width: 115, alignment: .leading)
-                    Slider(value: $m.width, in: 380...800)
-                    Text("\(Int(m.width)) pt").frame(width: 55, alignment: .trailing)
+                    Text("Базовая ширина").frame(width: 115, alignment: .leading)
+                    Slider(value: $m.width, in: 360...1150)
+                    Text("\(Int(m.effectiveExpandedWidth)) pt").frame(width: 62, alignment: .trailing)
                 }
                 HStack {
                     Text("Мин. высота").frame(width: 115, alignment: .leading)
-                    Slider(value: $m.height, in: 160...460)
-                    Text("\(Int(m.height)) pt").frame(width: 55, alignment: .trailing)
+                    Slider(value: $m.height, in: 160...650)
+                    Text("\(Int(m.effectiveExpandedHeight)) pt").frame(width: 62, alignment: .trailing)
                 }
                 HStack {
-                    Button("Сбросить (500×222, отступ 7 pt)") { m.width = 500; m.height = 222; m.topInset = 7 }
-                    Text("Высота и подписи модулей автоматически подстраиваются под текущую ширину острова.")
+                    Button("Сбросить (100%, 500×222)") { m.uiScale = 1.0; m.width = 500; m.height = 222; m.topInset = 7 }
+                    Button("Пресет 4K (135%)") { m.uiScale = 1.35 }
+                    Text("Подписи и высота подстраиваются автоматически.")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }

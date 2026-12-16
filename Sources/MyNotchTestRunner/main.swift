@@ -866,5 +866,53 @@ run("macOS Battery Rings (MacBook, AirPods, Case, Keyboard), Top Inset & Auto-He
     expect(m.batteryStyle == .percentOnly && m.effectiveExpandedHeight < h2, "switching to percentOnly reduces needed height")
 }
 
+// 20. Масштабирование интерфейса внутри острова (uiScale 0.85...1.75 для 2K / 4K мониторов)
+run("Dynamic Island Interior UI Scaling (uiScale 85%...175% for 4K Displays)") {
+    let suite = "mynotch.scale.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("scale-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let m = Model(defaults: ud, subsURL: dir.appendingPathComponent("s.json"), logURL: dir.appendingPathComponent("l.jsonl"), startTimers: false)
+    expect(abs(m.uiScale - 1.0) < 0.001, "default uiScale is 1.0 (100%)")
+
+    m.width = 500
+    m.height = 190
+    m.wrappedChipsHeight = 32
+    let baseW = m.effectiveExpandedWidth
+    let baseH = m.effectiveExpandedHeight
+    expect(abs(baseW - 500) < 0.01, "at 100% effectiveExpandedWidth == 500, got \(baseW)")
+
+    // Увеличиваем масштаб интерфейса до 140% (пресет для 4K мониторов)
+    m.uiScale = 1.4
+    let scaledW = m.effectiveExpandedWidth
+    let scaledH = m.effectiveExpandedHeight
+    expect(abs(scaledW - 700) < 0.01, "at 140% effectiveExpandedWidth scales 500 -> 700, got \(scaledW)")
+    expect(scaledH > baseH * 1.30, "effectiveExpandedHeight scales proportionally: \(baseH) -> \(scaledH)")
+
+    // Векторные метрики компоновки увеличивают обложку, чипы и эквалайзер, сохраняя логическую ширину 500 (!isCompactWidth)
+    let lay100 = IslandLayoutMetrics(width: 500, height: 210, notchW: 200, notchH: 32, scale: 1.0)
+    let lay140 = IslandLayoutMetrics(width: 700, height: 294, notchW: 200, notchH: 32, scale: 1.4)
+    expect(!lay140.isCompactWidth && !lay140.isCompactHeight, "logical 500x210 at 140% keeps full layout mode")
+    expect(abs(lay140.artworkSize - lay100.artworkSize * 1.4) < 0.01, "artworkSize scales 50 -> 70: \(lay140.artworkSize)")
+    expect(abs(lay140.chipFontSize - lay100.chipFontSize * 1.4) < 0.01, "chipFontSize scales 11 -> 15.4: \(lay140.chipFontSize)")
+    expect(abs(lay140.eqMaxHeight - lay100.eqMaxHeight * 1.4) < 0.01, "eqMaxHeight scales 22 -> 30.8: \(lay140.eqMaxHeight)")
+
+    // Экспорт и импорт JSON сохраняют uiScale и ограничивают выход за пределы 0.85...1.75
+    m.uiScale = 1.45
+    let exported = try m.exportJSONData()
+    let parsed = try JSONSerialization.jsonObject(with: exported) as! [String: Any]
+    let m2 = Model(defaults: ud, subsURL: dir.appendingPathComponent("s2.json"), logURL: dir.appendingPathComponent("l2.jsonl"), startTimers: false)
+    m2.uiScale = 1.0
+    m2.apply(parsed)
+    expect(abs(m2.uiScale - 1.45) < 0.001, "JSON export/import round-trips uiScale 1.45")
+
+    m2.apply(["settings": ["uiScale": 3.0]])
+    expect(abs(m2.uiScale - 1.75) < 0.001, "apply() clamps uiScale upper bound to 1.75")
+    m2.apply(["settings": ["uiScale": 0.3]])
+    expect(abs(m2.uiScale - 0.85) < 0.001, "apply() clamps uiScale lower bound to 0.85")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

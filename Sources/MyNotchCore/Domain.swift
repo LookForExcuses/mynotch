@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.8.1"
+    public static let current = "0.8.2"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -701,36 +701,42 @@ public struct IslandLayoutMetrics: Equatable {
     public let notchW: CGFloat
     public let notchH: CGFloat
     public let topRadius: CGFloat
+    public let scale: CGFloat
 
-    public init(width: CGFloat, height: CGFloat, notchW: CGFloat, notchH: CGFloat, topRadius: CGFloat = 8) {
+    public init(width: CGFloat, height: CGFloat, notchW: CGFloat, notchH: CGFloat, topRadius: CGFloat = 8, scale: CGFloat = 1.0) {
         self.width = width
         self.height = height
         self.notchW = notchW
         self.notchH = notchH
         self.topRadius = topRadius
+        self.scale = max(0.85, min(1.75, scale))
     }
+
+    /// Логическая ширина с учётом масштаба интерфейса (чтобы адаптация подписей работала одинаково на любом масштабе).
+    public var logicalWidth: CGFloat { width / scale }
+    public var logicalHeight: CGFloat { height / scale }
 
     public var innerWidth: CGFloat { max(0, width - 2 * topRadius) }
     public var sideSlotWidth: CGFloat { max(0, (innerWidth - notchW) / 2) }
-    public var showSubInHeader: Bool { sideSlotWidth >= 130 }
+    public var showSubInHeader: Bool { sideSlotWidth >= 130 * scale }
 
-    public var isCompactHeight: Bool { height < 200 }
-    public var isUltraCompactHeight: Bool { height < 176 }
-    public var isCompactWidth: Bool { width < 430 }
+    public var isCompactHeight: Bool { logicalHeight < 200 }
+    public var isUltraCompactHeight: Bool { logicalHeight < 176 }
+    public var isCompactWidth: Bool { logicalWidth < 430 }
 
-    public var rowSpacing: CGFloat { isUltraCompactHeight ? 3 : (isCompactHeight ? 5 : 8) }
-    public var artworkSize: CGFloat { isUltraCompactHeight ? 34 : (isCompactHeight ? 40 : 50) }
-    public var chipFontSize: CGFloat { isCompactHeight ? 10 : 11 }
-    public var chipVerticalPad: CGFloat { isCompactHeight ? 2.5 : 4.0 }
-    public var eqMaxHeight: CGFloat { isCompactHeight ? 15 : 22 }
-    public var bottomPadding: CGFloat { isCompactHeight ? 8 : 11 }
-    public var bottomTrailingForHandle: CGFloat { 34 }
+    public var rowSpacing: CGFloat { (isUltraCompactHeight ? 3 : (isCompactHeight ? 5 : 8)) * scale }
+    public var artworkSize: CGFloat { (isUltraCompactHeight ? 34 : (isCompactHeight ? 40 : 50)) * scale }
+    public var chipFontSize: CGFloat { (isCompactHeight ? 10 : 11) * scale }
+    public var chipVerticalPad: CGFloat { (isCompactHeight ? 2.5 : 4.2) * scale }
+    public var eqMaxHeight: CGFloat { (isCompactHeight ? 15 : 22) * scale }
+    public var bottomPadding: CGFloat { (isCompactHeight ? 8 : 11) * scale }
+    public var bottomTrailingForHandle: CGFloat { 34 * scale }
     public var showPlayerBadge: Bool { !isCompactWidth }
-    public var useShortClock: Bool { width < 415 }
+    public var useShortClock: Bool { logicalWidth < 415 }
 
     public var estimatedContentHeight: CGFloat {
-        let chipRowH = chipFontSize + 2 * chipVerticalPad + 4
-        let bottomRowH = max(eqMaxHeight, 16) + bottomPadding
+        let chipRowH = chipFontSize + 2 * chipVerticalPad + 4 * scale
+        let bottomRowH = max(eqMaxHeight, 16 * scale) + bottomPadding
         return notchH + rowSpacing + artworkSize + rowSpacing + chipRowH + rowSpacing + bottomRowH
     }
 }

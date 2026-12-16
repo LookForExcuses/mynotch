@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     var expandedPanelSize: NSSize {
-        NSSize(width: model.width + 16, height: Double(model.effectiveExpandedHeight))
+        NSSize(width: Double(model.effectiveExpandedWidth) + 16, height: Double(model.effectiveExpandedHeight))
     }
 
     func rectFor(_ size: NSSize) -> NSRect {
@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func syncPetOverlay() {
-        let islandW: CGFloat = model.expanded ? CGFloat(model.width) : model.collapsedWidth
+        let islandW: CGFloat = model.expanded ? model.effectiveExpandedWidth : model.collapsedWidth
         let islandH: CGFloat = model.expanded ? model.effectiveExpandedHeight : model.notchH
         let geom = PetPerimeterGeometry(islandWidth: islandW, islandHeight: islandH, notchHeight: model.notchH)
         let cfg = PetWorldConfig(
