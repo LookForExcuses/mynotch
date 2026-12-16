@@ -30,6 +30,18 @@
   const root = document.documentElement;
   const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  function trackEvent(name, data) {
+    try {
+      if (typeof window.va === "function") {
+        window.va("event", data ? { name, data } : { name });
+      }
+    } catch (_) {}
+  }
+
+  document.querySelectorAll('a[href="/downloads/MyNotch.zip"]').forEach((link) => {
+    link.addEventListener("click", () => trackEvent("download_macos_zip"));
+  });
+
   // 1. Тема (Светлая / Тёмная) и диагональные световые лучи на Canvas в Hero
   const raysCanvas = document.getElementById("hero-rays");
   const themeBtn = document.getElementById("theme-toggle");
@@ -144,10 +156,12 @@
 
   modalCopyBtn.addEventListener("click", () => {
     modalCmdInput.select();
+    trackEvent("copy_install_command", { source: "modal" });
     copyToClipboard(INSTALL_CMD, modalCopyStatus, "Команда скопирована. Вставьте её в Терминал macOS.");
   });
 
   document.getElementById("step-copy-curl").addEventListener("click", () => {
+    trackEvent("copy_install_command", { source: "onboarding" });
     copyToClipboard(INSTALL_CMD, document.getElementById("step-curl-feedback"), "Скопировано в буфер обмена");
   });
 
@@ -728,6 +742,7 @@
   });
 
   downloadProfileBtn.addEventListener("click", () => {
+    trackEvent("download_starter_profile", { count: profileSubs.length });
     const bundle = {
       version: 2,
       settings: {

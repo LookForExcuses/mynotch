@@ -1,0 +1,16 @@
+.git
+.github
+.build
+dist
+Sources
+Tests
+tests
+assets
+scripts
+tools
+notes
+Package.swift
+README.md
+AGENTS.md
+DESIGN.md
+LICENSE

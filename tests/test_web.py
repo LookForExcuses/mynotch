@@ -32,6 +32,8 @@ class WebSiteQualityTests(unittest.TestCase):
         html = (WEB / "index.html").read_text(encoding="utf-8")
         self.assertIn('<html lang="ru"', html)
         self.assertIn('fetchpriority="high"', html)
+        self.assertIn('defer src="/_vercel/insights/script.js"', html)
+        self.assertIn('defer src="/_vercel/speed-insights/script.js"', html)
         self.assertNotIn("user-scalable=no", html)
         self.assertNotIn("maximum-scale=1", html)
         self.assertEqual(len(re.findall(r"<h1\b", html)), 1)
