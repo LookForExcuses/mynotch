@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MyNotch для macOS: динамический остров у выреза MacBook</title>
-  <meta name="description" content="Нативное SwiftUI-приложение для выреза MacBook на Apple Silicon: музыка в стиле iPhone 16 Pro Max, заряд AirPods и Apple Watch, Помодоро, Календарь и учёт подписок для ИИ-агентов.">
+  <title>MyNotch для Mac: живой динамический остров в вырезе экрана</title>
+  <meta name="description" content="Нативное SwiftUI-приложение для выреза MacBook: музыка в стиле iPhone 16 Pro Max, заряд AirPods и Apple Watch, встречи, Помодоро и учёт ИИ-подписок через CLI.">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
@@ -12,19 +12,16 @@
 <body>
   <a class="skip-link" href="#main">Перейти к основному содержимому</a>
 
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="#stage">
-        <img src="/assets/app-icon.png" width="40" height="40" fetchpriority="high" alt="Иконка приложения MyNotch">
-        <span class="brand-text">
-          <span class="brand-name">MyNotch</span>
-          <span class="brand-meta">macOS 13+ · Apple Silicon</span>
-        </span>
+  <header class="nav-wrapper">
+    <div class="floating-nav">
+      <a class="brand" href="#hero">
+        <img src="/assets/app-icon.png" width="32" height="32" fetchpriority="high" alt="Иконка MyNotch">
+        <span class="brand-name">MyNotch</span>
       </a>
 
       <button
         id="menu-toggle"
-        class="control-btn menu-toggle"
+        class="ghost-btn menu-toggle"
         type="button"
         aria-expanded="false"
         aria-controls="site-nav"
@@ -33,427 +30,577 @@
       </button>
 
       <nav id="site-nav" class="site-nav" aria-label="Основная навигация">
-        <a class="nav-link" href="#stage">Макет</a>
-        <a class="nav-link" href="#specs">Возможности</a>
-        <a class="nav-link" href="#configurator">Подписки и CLI</a>
-        <a class="nav-link" href="#release">Сборка</a>
-        <button id="theme-toggle" class="control-btn theme-btn" type="button" aria-pressed="false">
+        <a class="nav-link" href="#showcase">Как это работает</a>
+        <a class="nav-link" href="#keyboard">Хоткеи</a>
+        <a class="nav-link" href="#onboarding">Быстрая настройка</a>
+        <a class="nav-link" href="#specs">Архитектура и FAQ</a>
+        <button id="theme-toggle" class="ghost-btn" type="button" aria-pressed="false">
           Светлая тема
         </button>
-        <a class="cta-btn nav-cta" href="/downloads/MyNotch.zip" download="MyNotch.zip">
-          Скачать v0.5.0
+        <a class="beveled-cta nav-download" href="/downloads/MyNotch.zip" download="MyNotch.zip">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
+          </svg>
+          <span>Скачать</span>
         </a>
       </nav>
     </div>
   </header>
 
   <main id="main">
-    <section id="stage" class="hero-section shell">
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <h1>Динамический остров, встроенный в вырез MacBook</h1>
-          <p class="hero-lead">
-            В свёрнутом виде вокруг камеры появляются обложка альбома и звуковая волна в цвет трека, как на iPhone 16 Pro Max. При наведении курсора или по нажатию <code>⌥⌘N</code> раскрываются управление плеером, заряд AirPods и Apple Watch, ближайшая встреча, таймер Помодоро и лимит расходов на подписки.
-          </p>
+    <!-- СЕКЦИЯ 1: Центрированный Hero со световыми лучами и мгновенным скачиванием -->
+    <section id="hero" class="hero-section">
+      <div class="hero-backdrop" aria-hidden="true">
+        <canvas id="hero-rays" width="1200" height="720"></canvas>
+      </div>
 
-          <div class="hero-actions">
-            <a class="cta-btn cta-primary" href="/downloads/MyNotch.zip" download="MyNotch.zip">
-              Скачать MyNotch.zip (1.53 МБ)
+      <div class="shell hero-content">
+        <h1>Превратите вырез MacBook в живой пульт управления</h1>
+        <p class="hero-subtitle">
+          В покое вокруг камеры пульсируют обложка и волна в цвет трека, как на iPhone 16 Pro Max. Наведите курсор или нажмите <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd>, чтобы управлять музыкой, видеть заряд AirPods и Apple Watch, ближайшую встречу и бюджет ИИ-подписок.
+        </p>
+
+        <div class="hero-cta-stack">
+          <div class="hero-cta-row">
+            <a class="beveled-cta beveled-cta-lg" href="/downloads/MyNotch.zip" download="MyNotch.zip">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
+              </svg>
+              <span>Скачать для Mac</span>
             </a>
-            <button id="copy-install-btn" class="control-btn" type="button">
-              Скопировать команду установки
+            <button id="open-terminal-modal" class="ghost-btn hero-secondary-btn" type="button">
+              Установить одной командой
             </button>
           </div>
 
-          <div class="install-command-box">
-            <label class="sr-only" for="install-cmd-input">Команда установки для Терминала</label>
-            <input
-              id="install-cmd-input"
-              class="cmd-input"
-              type="text"
-              readonly
-              value="curl -fsSL https://raw.githubusercontent.com/LookForExcuses/mynotch/main/install.sh | bash"
-            >
-            <span id="copy-feedback" class="copy-status" role="status" aria-live="polite"></span>
-          </div>
+          <p class="hero-req-line">
+            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.5.0 · 1.53 МБ · Открытый код MIT
+          </p>
 
-          <dl class="spec-strip">
-            <div>
-              <dt>Архитектура</dt>
-              <dd>arm64 (M1, M2, M3, M4)</dd>
-            </div>
-            <div>
-              <dt>Стек</dt>
-              <dd>Нативный SwiftUI и AppKit, без Electron</dd>
-            </div>
-            <div>
-              <dt>Лицензия</dt>
-              <dd>Открытый код MIT</dd>
-            </div>
-          </dl>
+          <div class="hero-quick-links">
+            <a href="#onboarding">Собрать свой профиль настроек за 30 секунд</a>
+            <span class="sep" aria-hidden="true">|</span>
+            <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">Исходный код на GitHub</a>
+          </div>
         </div>
+      </div>
+    </section>
 
-        <div class="stage-wrapper" aria-label="Интерактивный симулятор выреза MacBook">
-          <div class="stage-toolbar">
-            <div class="mode-group" role="group" aria-label="Режим отображения острова">
-              <button class="mode-btn" type="button" data-mode="wings" aria-pressed="true">
-                Ушки iPhone
-              </button>
-              <button class="mode-btn" type="button" data-mode="expanded" aria-pressed="false">
-                Раскрытый плеер
-              </button>
-              <button class="mode-btn" type="button" data-mode="pomodoro" aria-pressed="false">
-                Помодоро
-              </button>
-              <button class="mode-btn" type="button" data-mode="idle" aria-pressed="false">
-                Только вырез
-              </button>
+    <!-- СЕКЦИЯ 2: Полноширинная сцена macOS с автоанимациями 5 сценариев и плавающим Dock -->
+    <section id="showcase" class="showcase-section shell">
+      <div class="showcase-header">
+        <div>
+          <h2>Смотрите, как остров реагирует на ваши действия</h2>
+          <p>
+            Сцена сама проигрывает 5 реальных рабочих ситуаций с движением курсора, уведомлениями и терминалом ИИ-агента. Нажмите любую иконку в Dock ниже, чтобы переключить сценарий вручную.
+          </p>
+        </div>
+        <button id="demo-autoplay-btn" class="ghost-btn" type="button" aria-pressed="false">
+          Пауза демо
+        </button>
+      </div>
+
+      <div class="frame-outer">
+        <div class="frame-inner" id="desktop-stage">
+          <!-- Строка меню macOS -->
+          <div class="mac-menubar" aria-hidden="true">
+            <div class="menubar-left">
+              <span class="apple-logo">&#63743;</span>
+              <strong id="menubar-app">Spotify</strong>
+              <span class="menubar-menu-item">Файл</span>
+              <span class="menubar-menu-item">Правка</span>
+              <span class="menubar-menu-item">Вид</span>
             </div>
-
-            <div class="stage-aux-controls">
-              <button id="track-cycle-btn" class="control-btn stage-small-btn" type="button">
-                Сменить обложку
-              </button>
-              <button id="wave-motion-btn" class="control-btn stage-small-btn" type="button" aria-pressed="false">
-                Пауза волны
-              </button>
+            <div class="menubar-right">
+              <span>Wi-Fi</span>
+              <span>95%</span>
+              <span id="stage-menubar-time">19:42</span>
             </div>
           </div>
 
-          <div class="macbook-lid">
-            <div class="macbook-screen" id="sim-screen">
-              <div class="mac-menubar" aria-hidden="true">
-                <div class="menubar-left">
-                  <span class="apple-glyph">&#63743;</span>
-                  <span class="menubar-bold">Finder</span>
-                  <span>Файл</span>
-                  <span>Правка</span>
+          <!-- Анимированный динамический остров -->
+          <div
+            id="stage-island"
+            class="stage-island state-wings"
+            style="--wave-tint: #ff6b57;"
+          >
+            <div class="island-ambient" aria-hidden="true"></div>
+
+            <!-- Свёрнутые ушки iPhone 16 Pro Max -->
+            <div id="stage-wings" class="stage-wings">
+              <div class="wing-slot wing-slot-left">
+                <div id="wing-art" class="art-box art-sm"></div>
+              </div>
+              <div class="notch-camera-zone" aria-hidden="true">
+                <span class="camera-optic"></span>
+              </div>
+              <div class="wing-slot wing-slot-right">
+                <div class="ios-wave-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span>
                 </div>
-                <div class="menubar-right">
-                  <span>87%</span>
-                  <span id="menubar-clock">19:58</span>
+              </div>
+            </div>
+
+            <!-- Раскрытое содержимое острова -->
+            <div id="stage-expanded" class="stage-expanded" hidden>
+              <div class="exp-header">
+                <span id="exp-sub-top" class="exp-sub-label">Claude Pro · 20$ · завтра</span>
+                <div class="notch-camera-zone" aria-hidden="true">
+                  <span class="camera-optic"></span>
+                </div>
+                <div class="exp-actions">
+                  <button id="exp-gear-btn" class="exp-circle-btn" type="button" aria-label="Открыть вкладку быстрой настройки">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 4.754a3.246 3.246 0 1 0 0 6.492 3.246 3.246 0 0 0 0-6.492M5.754 8a2.246 2.246 0 1 1 4.492 0 2.246 2.246 0 0 1-4.492 0"/><path d="M9.796 1.343c-.527-1.79-3.065-1.79-3.592 0l-.094.319a.873.873 0 0 1-1.255.52l-.292-.16c-1.64-.892-3.433.902-2.54 2.541l.159.292a.873.873 0 0 1-.52 1.255l-.319.094c-1.79.527-1.79 3.065 0 3.592l.319.094a.873.873 0 0 1 .52 1.255l-.16.292c-.892 1.64.901 3.434 2.541 2.54l.292-.159a.873.873 0 0 1 1.255.52l.094.319c.527 1.79 3.065 1.79 3.592 0l.094-.319a.873.873 0 0 1 1.255-.52l.292.16c1.64.893 3.434-.902 2.54-2.541l-.159-.292a.873.873 0 0 1 .52-1.255l.319-.094c1.79-.527 1.79-3.065 0-3.592l-.319-.094a.873.873 0 0 1-.52-1.255l.16-.292c.893-1.64-.902-3.433-2.541-2.54l-.292.159a.873.873 0 0 1-1.255-.52zm-2.633.283c.246-.835 1.428-.835 1.674 0l.094.319a1.873 1.873 0 0 0 2.693 1.115l.291-.16c.764-.415 1.6.42 1.184 1.185l-.159.292a1.873 1.873 0 0 0 1.116 2.692l.318.094c.835.246.835 1.428 0 1.674l-.319.094a1.873 1.873 0 0 0-1.115 2.693l.16.291c.415.764-.42 1.6-1.185 1.184l-.291-.159a1.873 1.873 0 0 0-2.693 1.116l-.094.318c-.246.835-1.428.835-1.674 0l-.094-.319a1.873 1.873 0 0 0-2.692-1.115l-.292.16c-.764.415-1.6-.42-1.184-1.185l.159-.291A1.873 1.873 0 0 0 1.945 8.93l-.319-.094c-.835-.246-.835-1.428 0-1.674l.319-.094A1.873 1.873 0 0 0 3.06 4.377l-.16-.292c-.415-.764.42-1.6 1.185-1.184l.292.159a1.873 1.873 0 0 0 2.692-1.115z"/></svg>
+                  </button>
+                  <button id="exp-pin-btn" class="exp-circle-btn is-active" type="button" aria-label="Переключить закрепление в макете" aria-pressed="true">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182a.5.5 0 1 1-.707-.708l3.182-3.182L2.398 7.23a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.109-1.022.589-1.503a.5.5 0 0 1 .359-.144z"/></svg>
+                  </button>
                 </div>
               </div>
 
-              <div
-                id="notch-island"
-                class="notch-island is-wings"
-                style="--wave-color: #f06449;"
-              >
-                <div id="ambient-wash" class="ambient-wash" aria-hidden="true"></div>
-
-                <!-- Свёрнутый режим: обложка слева от камеры, 6-полосная волна справа -->
-                <div id="compact-wings" class="compact-wings">
-                  <div class="wing-left">
-                    <div id="mini-cover" class="album-cover mini-cover" aria-hidden="true"></div>
-                  </div>
-                  <div class="hardware-camera-gap" aria-hidden="true">
-                    <span class="camera-lens"></span>
-                  </div>
-                  <div class="wing-right">
-                    <div id="mini-wave" class="ios-waveform" aria-hidden="true">
-                      <span></span><span></span><span></span><span></span><span></span><span></span>
-                    </div>
+              <div class="exp-music-row">
+                <div id="exp-art" class="art-box art-lg"></div>
+                <div class="exp-track-info">
+                  <div id="exp-title" class="exp-track-title">Fake</div>
+                  <div class="exp-track-sub">
+                    <span id="exp-artist">Lo-Pro</span>
+                    <span id="exp-player-badge" class="exp-player-tag">Spotify</span>
                   </div>
                 </div>
-
-                <!-- Раскрытый режим -->
-                <div id="expanded-body" class="expanded-body" hidden>
-                  <div class="island-top-row">
-                    <span id="sim-sub-badge" class="island-sub-text">Claude Pro · 20$ · завтра</span>
-                    <div class="hardware-camera-gap" aria-hidden="true">
-                      <span class="camera-lens"></span>
-                    </div>
-                    <div class="island-top-icons">
-                      <button id="sim-pin-btn" class="island-icon-btn" type="button" aria-label="Закрепить остров в макете" aria-pressed="true">
-                        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                          <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182a.5.5 0 1 1-.707-.708l3.182-3.182L2.398 7.23a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.109-1.022.589-1.503a.5.5 0 0 1 .359-.144z"/>
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="island-player-row">
-                    <div id="full-cover" class="album-cover full-cover" aria-hidden="true"></div>
-                    <div class="track-meta">
-                      <div id="sim-track-title" class="track-title">Fake</div>
-                      <div class="track-sub">
-                        <span id="sim-track-artist">Lo-Pro</span>
-                        <span id="sim-player-pill" class="player-pill">Spotify</span>
-                      </div>
-                    </div>
-                    <div class="transport-row">
-                      <button id="sim-prev-btn" class="island-icon-btn" type="button" aria-label="Предыдущий трек в макете">
-                        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 3.5A.5.5 0 0 1 4 4v3.248l6.267-3.636c.54-.313 1.233.066 1.233.696v7.384c0 .63-.693 1.01-1.233.696L4 8.752V12a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5z"/></svg>
-                      </button>
-                      <button id="sim-play-btn" class="island-icon-btn" type="button" aria-label="Пауза или воспроизведение в макете" aria-pressed="true">
-                        <svg id="sim-play-icon" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z"/></svg>
-                      </button>
-                      <button id="sim-next-btn" class="island-icon-btn" type="button" aria-label="Следующий трек в макете">
-                        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.5 4a.5.5 0 0 0-1 0v3.248L5.233 3.612C4.693 3.3 4 3.678 4 4.308v7.384c0 .63.693 1.01 1.233.696L11.5 8.752V12a.5.5 0 0 0 1 0V4z"/></svg>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="island-chips-row">
-                    <span class="hw-chip" title="AirPods Pro 2: L 87%, R 97%, Кейс 59%">AirPods 87%</span>
-                    <span class="hw-chip">Watch 84%</span>
-                    <button id="sim-pomo-chip" class="hw-chip hw-chip-btn" type="button" aria-label="Запустить или остановить таймер Помодоро">
-                      <span id="sim-pomo-label">Помодоро 25:00</span>
-                    </button>
-                  </div>
-
-                  <div class="island-bottom-row">
-                    <span class="island-stat">Mac 95%</span>
-                    <div id="full-wave" class="full-waveform" aria-hidden="true">
-                      <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-                    </div>
-                    <span id="sim-clock" class="island-clock">19:58:12</span>
-                  </div>
+                <div class="exp-transport">
+                  <button id="exp-prev" class="exp-circle-btn" type="button" aria-label="Предыдущий трек">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 3.5A.5.5 0 0 1 4 4v3.248l6.267-3.636c.54-.313 1.233.066 1.233.696v7.384c0 .63-.693 1.01-1.233.696L4 8.752V12a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5z"/></svg>
+                  </button>
+                  <button id="exp-play" class="exp-circle-btn" type="button" aria-label="Пауза или пуск" aria-pressed="true">
+                    <svg id="exp-play-svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z"/></svg>
+                  </button>
+                  <button id="exp-next" class="exp-circle-btn" type="button" aria-label="Следующий трек">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.5 4a.5.5 0 0 0-1 0v3.248L5.233 3.612C4.693 3.3 4 3.678 4 4.308v7.384c0 .63.693 1.01 1.233.696L11.5 8.752V12a.5.5 0 0 0 1 0V4z"/></svg>
+                  </button>
                 </div>
               </div>
 
-              <div class="sim-wallpaper-caption">
-                <p id="sim-caption-text">
-                  Свёрнутый режим: окно равно высоте строки меню (32..38 pt) и не перекрывает заголовки открытых программ.
-                </p>
+              <div id="exp-chips" class="exp-chips-row">
+                <span id="chip-sub-compact" class="island-chip chip-warn" hidden>⚠︎ Claude Pro · 20$</span>
+                <span id="chip-airpods" class="island-chip">AirPods 87%</span>
+                <span id="chip-watch" class="island-chip">Watch ⚡︎ 84%</span>
+                <span id="chip-meeting" class="island-chip" hidden>Дейли · через 15 мин</span>
+                <span id="chip-download" class="island-chip" hidden>MyNotch.zip · 68%</span>
+                <button id="chip-pomo" class="island-chip chip-interactive" type="button">
+                  <span id="chip-pomo-text">Помодоро 25:00</span>
+                </button>
               </div>
+
+              <div class="exp-footer">
+                <span class="exp-battery">⚡︎ 95%</span>
+                <div class="exp-eq-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span id="exp-clock" class="exp-clock">19:42:08</span>
+              </div>
+
+              <span class="resize-corner-glyph" aria-hidden="true">⤡</span>
+            </div>
+          </div>
+
+          <!-- Всплывающее системное уведомление macOS (справа вверху экрана) -->
+          <div id="macos-toast" class="macos-toast" aria-hidden="true">
+            <img src="/assets/app-icon.png" width="32" height="32" alt="">
+            <div class="toast-copy">
+              <strong id="toast-title">Завтра списание: Claude Pro</strong>
+              <span id="toast-body">20 $ · доставлено после тихого режима (08:00)</span>
+            </div>
+          </div>
+
+          <!-- Всплывающее окно агента Claude Code (Сцена 3) -->
+          <div id="agent-popover" class="agent-popover" hidden aria-hidden="true">
+            <div class="popover-bar">
+              <span class="popover-dots"><i></i><i></i><i></i></span>
+              <span class="popover-title">Claude Code · ~/.mynotch</span>
+            </div>
+            <div class="popover-terminal">
+              <div class="term-line"><span class="term-prompt">$</span> <span id="term-typed"></span><span class="term-caret">|</span></div>
+              <div id="term-output" class="term-result"></div>
+            </div>
+          </div>
+
+          <!-- Анимированный курсор macOS -->
+          <div id="sim-cursor" class="sim-cursor" aria-hidden="true">
+            <span id="cursor-ripple" class="cursor-ripple"></span>
+            <svg width="20" height="24" viewBox="0 0 20 24" fill="none">
+              <path d="M2 2L17 12.5L10.2 13.8L14 21L11.1 22.4L7.4 15.1L2 19.2V2Z" fill="#111214" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round"/>
+            </svg>
+          </div>
+
+          <!-- Подпись активной сцены + плавающий стеклянный Dock из 5 сценариев -->
+          <div class="stage-bottom-zone">
+            <p id="scene-caption" class="scene-caption" role="status" aria-live="polite">
+              Сцена 1 из 5: в свёрнутом виде обложка и 6-полосная волна выезжают по бокам камеры, а при наведении курсора остров плавно раскрывается.
+            </p>
+
+            <div class="macos-dock" role="tablist" aria-label="Сценарии работы MyNotch">
+              <button class="dock-item is-active" type="button" role="tab" aria-selected="true" data-scene="0">
+                <span class="dock-icon dock-music" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M9 13c0 1.105-1.12 2-2.5 2S4 14.105 4 13s1.12-2 2.5-2 2.5.895 2.5 2"/><path fill-rule="evenodd" d="M9 3v10H8V3z"/><path d="M8 2.82a1 1 0 0 1 .804-.98l3-.6A1 1 0 0 1 13 2.22V4L8 5z"/></svg>
+                </span>
+                <span class="dock-label">Музыка iPhone</span>
+              </button>
+
+              <button class="dock-item" type="button" role="tab" aria-selected="false" data-scene="1">
+                <span class="dock-icon dock-devices" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3a5 5 0 0 0-5 5v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a6 6 0 1 1 12 0v5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1V8a5 5 0 0 0-5-5"/></svg>
+                </span>
+                <span class="dock-label">AirPods и Watch</span>
+              </button>
+
+              <button class="dock-item" type="button" role="tab" aria-selected="false" data-scene="2">
+                <span class="dock-icon dock-agents" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M6 9a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3A.5.5 0 0 1 6 9M3.854 4.146a.5.5 0 1 0-.708.708L4.793 6.5 3.146 8.146a.5.5 0 1 0 .708.708l2-2a.5.5 0 0 0 0-.708z"/><path d="M2 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm12 1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/></svg>
+                </span>
+                <span class="dock-label">ИИ-агенты</span>
+              </button>
+
+              <button class="dock-item" type="button" role="tab" aria-selected="false" data-scene="3">
+                <span class="dock-icon dock-focus" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3.5a.5.5 0 0 0-1 0V9a.5.5 0 0 0 .252.434l3.5 2a.5.5 0 0 0 .496-.868L8 8.71z"/><path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16m7-8A7 7 0 1 1 1 8a7 7 0 0 1 14 0"/></svg>
+                </span>
+                <span class="dock-label">Помодоро и дела</span>
+              </button>
+
+              <button class="dock-item" type="button" role="tab" aria-selected="false" data-scene="4">
+                <span class="dock-icon dock-resize" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M5.828 10.172a.5.5 0 0 0-.707 0l-4.096 4.096V11.5a.5.5 0 0 0-1 0v3.975a.5.5 0 0 0 .5.5H4.5a.5.5 0 0 0 0-1H1.732l4.096-4.096a.5.5 0 0 0 0-.707m4.344-4.344a.5.5 0 0 0 .707 0l4.096-4.096V4.5a.5.5 0 1 0 1 0V.525a.5.5 0 0 0-.5-.5H11.5a.5.5 0 0 0 0 1h2.768l-4.096 4.096a.5.5 0 0 0 0 .707"/></svg>
+                </span>
+                <span class="dock-label">Живой размер</span>
+              </button>
+            </div>
+
+            <div class="scene-progress-track" aria-hidden="true">
+              <div id="scene-progress-bar" class="scene-progress-bar"></div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="specs" class="ledger-section shell">
-      <div class="section-intro">
-        <h2>Что встроено в MyNotch и откуда берутся данные</h2>
+    <!-- СЕКЦИЯ 3: Интерактивная тактильная 3D-клавиатура MacBook (Carbon HIToolbox) -->
+    <section id="keyboard" class="keyboard-section shell">
+      <div class="kbd-layout">
+        <div class="kbd-copy">
+          <h2>Одно нажатие. Без запроса лишних прав.</h2>
+          <p>
+            Комбинация закрепления острова работает через системный вызов <code>Carbon RegisterEventHotKey</code>. В отличие от перехватчиков клавиатуры, MyNotch не просит доступ к «Универсальному доступу» и срабатывает поверх любого полноэкранного приложения.
+          </p>
+
+          <div class="preset-pills" role="group" aria-label="Выбор комбинации клавиш">
+            <button class="ghost-btn hk-preset is-selected" type="button" data-hk="opt_cmd_n" aria-pressed="true">
+              <kbd>⌥</kbd> + <kbd>⌘</kbd> + <kbd>N</kbd>
+            </button>
+            <button class="ghost-btn hk-preset" type="button" data-hk="ctrl_opt_n" aria-pressed="false">
+              <kbd>⌃</kbd> + <kbd>⌥</kbd> + <kbd>N</kbd>
+            </button>
+            <button class="ghost-btn hk-preset" type="button" data-hk="shift_cmd_n" aria-pressed="false">
+              <kbd>⇧</kbd> + <kbd>⌘</kbd> + <kbd>N</kbd>
+            </button>
+            <button class="ghost-btn hk-preset" type="button" data-hk="opt_space" aria-pressed="false">
+              <kbd>⌥</kbd> + <kbd>Space</kbd>
+            </button>
+          </div>
+
+          <p id="kbd-live-status" class="kbd-status" role="status" aria-live="polite">
+            Нажмите подсвеченные клавиши мышью или на своей клавиатуре, чтобы закрепить мини-остров.
+          </p>
+        </div>
+
+        <div class="kbd-stage">
+          <div id="kbd-mini-notch" class="kbd-mini-notch">
+            <span class="kbd-mini-dot"></span>
+            <span id="kbd-mini-text">Свёрнут у камеры · нажмите хоткей</span>
+          </div>
+
+          <div class="hw-keyboard" role="group" aria-label="Интерактивный фрагмент клавиатуры MacBook">
+            <div class="hw-row">
+              <button class="hw-key hw-key-dim" type="button" data-key="shift" aria-label="Клавиша Shift">
+                <span class="key-sym">⇧</span>
+                <span class="key-cap">shift</span>
+              </button>
+              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">Z</button>
+              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">X</button>
+              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">C</button>
+              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">V</button>
+              <button class="hw-key is-lit" type="button" data-key="n" aria-label="Клавиша N">
+                <span class="key-main">N</span>
+              </button>
+              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">M</button>
+            </div>
+            <div class="hw-row">
+              <button class="hw-key" type="button" data-key="ctrl" aria-label="Клавиша Control">
+                <span class="key-sym">⌃</span>
+                <span class="key-cap">control</span>
+              </button>
+              <button class="hw-key is-lit" type="button" data-key="opt" aria-label="Клавиша Option">
+                <span class="key-sym">⌥</span>
+                <span class="key-cap">option</span>
+              </button>
+              <button class="hw-key hw-key-cmd is-lit" type="button" data-key="cmd" aria-label="Клавиша Command">
+                <span class="key-sym">⌘</span>
+                <span class="key-cap">command</span>
+              </button>
+              <button class="hw-key hw-key-space" type="button" data-key="space" aria-label="Клавиша Пробел">
+                <span class="key-cap">space</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- СЕКЦИЯ 4: Лёгкая установка и интерактивный сборщик готового профиля за 30 секунд -->
+    <section id="onboarding" class="onboarding-section shell">
+      <div class="onboarding-intro">
+        <h2>Скачайте и настройте под себя за минуту</h2>
         <p>
-          Каждая функция работает через штатные механизмы macOS без фоновых демонов, сетевой телеметрии и сторонних библиотек.
+          Никаких сложных конфигов. Отметьте нужные виджеты и свои подписки прямо на этой странице, скачайте готовый профиль <code>mynotch-backup.json</code> и импортируйте его в один клик.
         </p>
       </div>
 
-      <div class="ledger-table">
-        <article class="ledger-row">
-          <div class="ledger-head">
-            <h3>Звук у самого выреза</h3>
-            <span class="tech-tag">Spotify · Apple Music · VOX</span>
-          </div>
-          <div class="ledger-detail">
-            <p>
-              Слева от камеры выводится обложка трека, справа работает симметричная 6-полосная волна. Модуль <code>ArtworkColorExtractor</code> анализирует пиксели обложки в 16x16 sRGB и подбирает контрастный оттенок волны под текущий альбом. Для Apple Music обложка читается напрямую из <code>raw data of artwork 1</code>.
-            </p>
-          </div>
-        </article>
+      <div class="onboarding-grid">
+        <!-- Левая колонка: 3 понятных шага запуска -->
+        <ol class="setup-steps">
+          <li class="setup-step is-current" data-step="1">
+            <div class="step-num">01</div>
+            <div class="step-body">
+              <h3>Поставьте приложение одним действием</h3>
+              <p>
+                Скачайте <code>MyNotch.zip</code> и перетащите в «Программы» (первый запуск через правый клик и «Открыть») либо вставьте однострочную команду в Терминал: она сама снимет карантин macOS и запустит остров.
+              </p>
+              <div class="step-inline-actions">
+                <a class="beveled-cta" href="/downloads/MyNotch.zip" download="MyNotch.zip">
+                  Скачать MyNotch.zip
+                </a>
+                <button id="step-copy-curl" class="ghost-btn" type="button">
+                  Скопировать команду install.sh
+                </button>
+              </div>
+              <span id="step-curl-feedback" class="inline-feedback" role="status" aria-live="polite"></span>
+            </div>
+          </li>
 
-        <article class="ledger-row">
-          <div class="ledger-head">
-            <h3>Заряд AirPods и Apple Watch</h3>
-            <span class="tech-tag">SPBluetoothDataType · iCloud JSON</span>
-          </div>
-          <div class="ledger-detail">
-            <p>
-              AirPods определяются как при активном аудиосоединении, так и рядом в приоткрытом кейсе по Bluetooth-маяку (отдельно читаются левый наушник, правый и кейс). Для Apple Watch проверяется Bluetooth, а если часы спарены с iPhone, заряд передаётся командой <code>mynotch-sub watch 85</code> или короткой Командой iOS через iCloud Drive.
-            </p>
-          </div>
-        </article>
+          <li class="setup-step" data-step="2">
+            <div class="step-num">02</div>
+            <div class="step-body">
+              <h3>Выберите тему и отметьте свои подписки</h3>
+              <p>
+                В конструкторе справа включите нужные сервисы, задайте месячный бюджет и нажмите «Скачать мой профиль настроек». В приложении откройте шестерёнку, вкладку «Система и агенты» и выберите «Импорт настроек».
+              </p>
+            </div>
+          </li>
 
-        <article class="ledger-row">
-          <div class="ledger-head">
-            <h3>Встречи, Помодоро и загрузки</h3>
-            <span class="tech-tag">EventKit · ~/Downloads</span>
-          </div>
-          <div class="ledger-detail">
-            <p>
-              Остров показывает ближайшую нецелодневную встречу из Календаря на 24 часа вперёд с переходом в <code>Calendar.app</code> по клику, интерактивный таймер Помодоро со звуковым уведомлением о перерыве и живой прогресс скачивания файлов <code>.download</code>, <code>.crdownload</code> и <code>.part</code>.
-            </p>
-          </div>
-        </article>
+          <li id="agents" class="setup-step" data-step="3">
+            <div class="step-num">03</div>
+            <div class="step-body">
+              <h3>Делегируйте рутину ИИ-агентам</h3>
+              <p>
+                Отправьте готовое поручение в Claude Code, Codex или Gemini CLI. Агент сам прочитает <code>AGENTS.md</code> и будет обновлять цены, даты списаний и заряд Apple Watch через <code>tools/mynotch-sub</code>.
+              </p>
+              <div class="agent-prompt-box">
+                <code id="agent-prompt-text">Прочитай AGENTS.md в https://github.com/LookForExcuses/mynotch и добавь мои активные ИИ-подписки через tools/mynotch-sub с флагом --by.</code>
+                <button id="copy-agent-prompt" class="ghost-btn" type="button">Скопировать поручение агенту</button>
+              </div>
+            </div>
+          </li>
+        </ol>
 
-        <article class="ledger-row">
-          <div class="ledger-head">
-            <h3>Адаптивная геометрия и хоткей</h3>
-            <span class="tech-tag">Carbon HIToolbox · NSScreen</span>
-          </div>
-          <div class="ledger-detail">
-            <p>
-              Глобальная комбинация <code>⌥⌘N</code> регистрируется через <code>RegisterEventHotKey</code> и не требует доступа к «Универсальному доступу». При уменьшении острова за угловую ручку до <code>380x160 pt</code> раскладка автоматически переносит подписку под вырез и укорачивает формат часов, исключая наложения.
-            </p>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section id="configurator" class="configurator-section shell">
-      <div class="configurator-header">
-        <div>
-          <h2>Конфигуратор подписок и мост для ИИ-агентов</h2>
-          <p>
-            MyNotch хранит подписки в локальном файле <code>~/.mynotch/subscriptions.json</code> и обновляет экран за секунду. Соберите свой файл прямо здесь или поручите это Claude Code, Codex и Gemini CLI через утилиту <code>tools/mynotch-sub</code>.
-          </p>
-        </div>
-      </div>
-
-      <div class="configurator-grid">
-        <form id="sub-form" class="sub-form" novalidate>
-          <h3>Добавить сервис</h3>
-
-          <div class="field-group">
-            <label for="sub-name">Название сервиса</label>
-            <input id="sub-name" name="name" type="text" placeholder="Например, Claude Pro" required>
+        <!-- Правая колонка: Живой конструктор профиля mynotch-backup.json (с состояниями Empty / Loading / Error) -->
+        <div class="profile-builder">
+          <div class="builder-top">
+            <div>
+              <h3>Конструктор готового профиля</h3>
+              <p class="builder-sub">Файл сразу подходит для кнопки «Импорт настроек» в MyNotch v0.5.0</p>
+            </div>
+            <button id="download-profile-btn" class="beveled-cta" type="button">
+              Скачать мой профиль (.json)
+            </button>
           </div>
 
-          <div class="field-row">
-            <div class="field-group">
-              <label for="sub-price">Стоимость</label>
-              <input id="sub-price" name="price" type="number" min="1" step="0.01" placeholder="20" required>
+          <div class="builder-controls-row">
+            <div class="field">
+              <label for="prof-theme">Тема острова</label>
+              <select id="prof-theme">
+                <option value="classic">Чёрный (сливается с вырезом)</option>
+                <option value="graphite">Графит с контуром</option>
+                <option value="midnight">Полночь</option>
+                <option value="emerald">Изумруд</option>
+              </select>
             </div>
 
-            <div class="field-group">
-              <label for="sub-currency">Валюта</label>
-              <select id="sub-currency" name="currency">
+            <div class="field">
+              <label for="prof-hotkey">Хоткей закрепления</label>
+              <select id="prof-hotkey">
+                <option value="opt_cmd_n">⌥⌘N (по умолчанию)</option>
+                <option value="ctrl_opt_n">⌃⌥N</option>
+                <option value="shift_cmd_n">⇧⌘N</option>
+                <option value="opt_space">⌥Space</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="prof-budget">Лимит в месяц (₽)</label>
+              <input id="prof-budget" type="number" min="0" step="500" value="5000">
+            </div>
+          </div>
+
+          <!-- Быстрые пресеты популярных подписок в 1 клик -->
+          <div class="quick-presets-block">
+            <span class="preset-caption">Быстрый выбор популярных сервисов (1 клик):</span>
+            <div class="quick-preset-chips" role="group" aria-label="Быстрое добавление популярных подписок">
+              <button class="preset-chip is-on" type="button" data-preset="Claude Pro|20|USD|month" aria-pressed="true">Claude Pro · 20$</button>
+              <button class="preset-chip is-on" type="button" data-preset="ChatGPT Plus|20|USD|month" aria-pressed="true">ChatGPT Plus · 20$</button>
+              <button class="preset-chip" type="button" data-preset="Cursor Pro|20|USD|month" aria-pressed="false">Cursor Pro · 20$</button>
+              <button class="preset-chip" type="button" data-preset="Midjourney|30|USD|month" aria-pressed="false">Midjourney · 30$</button>
+              <button class="preset-chip" type="button" data-preset="Яндекс Плюс|399|RUB|month" aria-pressed="false">Яндекс Плюс · 399₽</button>
+            </div>
+          </div>
+
+          <!-- Форма добавления любого своего сервиса -->
+          <form id="custom-sub-form" class="custom-sub-form" novalidate>
+            <div class="field">
+              <label for="c-name">Свой сервис</label>
+              <input id="c-name" type="text" placeholder="Например, Perplexity Pro">
+            </div>
+            <div class="field">
+              <label for="c-price">Цена</label>
+              <input id="c-price" type="number" min="1" step="0.01" placeholder="20">
+            </div>
+            <div class="field">
+              <label for="c-currency">Валюта</label>
+              <select id="c-currency">
                 <option value="USD">$ USD</option>
                 <option value="RUB">₽ RUB</option>
                 <option value="EUR">€ EUR</option>
-                <option value="GBP">£ GBP</option>
               </select>
             </div>
-
-            <div class="field-group">
-              <label for="sub-cycle">Период</label>
-              <select id="sub-cycle" name="cycle">
-                <option value="month">В месяц</option>
-                <option value="year">В год</option>
-                <option value="week">В неделю</option>
-              </select>
+            <div class="field">
+              <label for="c-next">Дата списания</label>
+              <input id="c-next" type="date">
             </div>
+            <button class="ghost-btn add-sub-btn" type="submit">Добавить</button>
+          </form>
+
+          <div id="builder-error" class="data-state state-err" role="alert" hidden></div>
+          <div id="builder-loading" class="data-state state-load" role="status" aria-live="polite" hidden>
+            Проверяю и пересчитываю профиль...
+          </div>
+          <div id="builder-empty" class="data-state state-emp" hidden>
+            В профиле пока нет подписок. Отметьте сервисы выше, добавьте свой или загрузите существующий JSON-файл для проверки.
           </div>
 
-          <div class="field-row">
-            <div class="field-group">
-              <label for="sub-next">Дата следующего списания</label>
-              <input id="sub-next" name="next" type="date" required>
+          <ul id="builder-list" class="builder-list" aria-label="Подписки в вашем профиле"></ul>
+
+          <div class="builder-footer">
+            <span id="builder-total" class="builder-total">Итого в месяц: 3 840 ₽ из 5 000 ₽</span>
+            <div class="builder-aux-btns">
+              <label class="ghost-btn file-btn-label" for="verify-json-file">Проверить свой JSON</label>
+              <input id="verify-json-file" class="sr-only" type="file" accept="application/json,.json">
+              <button id="reset-presets-btn" class="ghost-btn" type="button">Очистить список</button>
             </div>
-
-            <div class="field-group">
-              <label for="budget-limit">Месячный бюджет (₽)</label>
-              <input id="budget-limit" name="budget" type="number" min="0" step="100" value="5000">
-            </div>
-          </div>
-
-          <div id="form-error" class="state-box state-error" role="alert" hidden></div>
-
-          <div class="form-actions">
-            <button class="cta-btn cta-primary" type="submit">Добавить в список</button>
-            <button id="load-preset-btn" class="control-btn" type="button">Загрузить пример ИИ-подписок</button>
-            <label class="control-btn file-label" for="import-json-input">
-              Проверить свой JSON
-            </label>
-            <input id="import-json-input" class="sr-only" type="file" accept="application/json,.json">
-          </div>
-        </form>
-
-        <div class="sub-output-panel">
-          <div class="sub-panel-top">
-            <div>
-              <h3>Предпросмотр файла <code>subscriptions.json</code></h3>
-              <p id="budget-summary" class="budget-summary">Расход за месяц: 0 ₽</p>
-            </div>
-            <div class="sub-panel-actions">
-              <button id="download-json-btn" class="control-btn" type="button">
-                Скачать subscriptions.json
-              </button>
-              <button id="clear-subs-btn" class="control-btn" type="button">
-                Очистить
-              </button>
-            </div>
-          </div>
-
-          <div id="subs-loading" class="state-box state-loading" role="status" aria-live="polite" hidden>
-            Загружаю и проверяю список подписок...
-          </div>
-
-          <div id="subs-empty" class="state-box state-empty" hidden>
-            <p>Список подписок пуст. Заполните форму слева, нажмите «Загрузить пример ИИ-подписок» или выполните команду агента в Терминале.</p>
-          </div>
-
-          <ul id="subs-list" class="subs-list" aria-label="Добавленные подписки"></ul>
-
-          <div class="cli-preview">
-            <div class="cli-preview-head">
-              <span>Команда для Claude Code / Codex / Gemini CLI:</span>
-              <button id="copy-cli-btn" class="control-btn stage-small-btn" type="button">Скопировать CLI</button>
-            </div>
-            <pre id="cli-code" class="cli-code"><code>tools/mynotch-sub add "Claude Pro" 20 --currency USD --cycle month --next 2026-12-28 --by "Claude Code"</code></pre>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="release" class="release-section shell">
-      <div class="release-box">
-        <div class="release-info">
-          <h2>Прямая загрузка сборки v0.5.0</h2>
-          <p>
-            Архив размещён непосредственно на этом сервере Vercel и продублирован в GitHub Releases. Внутри находится подписанный локально пакет <code>MyNotch.app</code> с поддержкой автообновления.
-          </p>
-          <dl class="checksum-list">
-            <div>
-              <dt>Файл</dt>
-              <dd><code>MyNotch.zip</code> (1 600 000 байт / 1.53 МБ)</dd>
-            </div>
-            <div>
-              <dt>SHA-256</dt>
-              <dd><code class="hash-code">b80b94b6dc397e624ba2e3a951a63c34ffed5d80521dc67bae6fffce12a837dc</code></dd>
-            </div>
-          </dl>
+    <!-- СЕКЦИЯ 5: Техническая чертёжная матрица (Blueprint Grid в духе Raycast) + FAQ -->
+    <section id="specs" class="blueprint-section shell">
+      <div class="blueprint-grid">
+        <div class="bp-cell">
+          <span class="bp-tag">FIG_01 / NATIVE_BINARY</span>
+          <h3>Чистый SwiftUI + AppKit</h3>
+          <p>Никакого Electron и WebView. Бинарный пакет занимает 1.53 МБ, рисует форму выреза на GPU в 60 кадров и не держит сетевых соединений, кроме загрузки обложек Spotify.</p>
         </div>
-        <div class="release-buttons">
-          <a class="cta-btn cta-primary" href="/downloads/MyNotch.zip" download="MyNotch.zip">
-            Скачать MyNotch.zip с сайта
-          </a>
-          <a class="control-btn" href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">
-            Исходный код на GitHub
-          </a>
-          <a class="control-btn" href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">
-            Инструкция AGENTS.md
-          </a>
+
+        <div class="bp-cell">
+          <span class="bp-tag">FIG_02 / SYSTEM_BRIDGES</span>
+          <h3>Штатные шины macOS</h3>
+          <p><code>SPBluetoothDataType</code> для AirPods (левый, правый, кейс), <code>EventKit</code> для встреч, <code>IOKit.ps</code> для питания Mac, <code>AppleScript</code> для Spotify, Apple Music и VOX.</p>
+        </div>
+
+        <div class="bp-cell">
+          <span class="bp-tag">FIG_03 / QUIET_BILLING</span>
+          <h3>Тихие часы уведомлений</h3>
+          <p>Проверка списаний за сутки уважает ночной интервал (по умолчанию 22:00..08:00): флаг отправки не ставится ночью, поэтому напоминание гарантированно придёт утром.</p>
+        </div>
+
+        <div class="bp-cell">
+          <span class="bp-tag">FIG_04 / VERIFIED_BUILD</span>
+          <h3>Контрольная сумма v0.5.0</h3>
+          <p class="bp-hash">SHA-256: <code>b80b94b6dc397e624ba2e3a951a63c34ffed5d80521dc67bae6fffce12a837dc</code></p>
+          <p>Автотесты перед сборкой: 58 проверок ядра Swift и 6 тестов Python CLI.</p>
         </div>
       </div>
 
-      <div class="faq-block">
-        <h2>Частые вопросы по macOS</h2>
+      <div class="faq-wrap">
+        <h2>Коротко о главном перед запуском</h2>
+        <div class="faq-list">
+          <details class="faq-card">
+            <summary>Что сделать, если при ручном открытии MyNotch.app появляется окно безопасности macOS?</summary>
+            <p>
+              Установите приложение командой <code>curl -fsSL https://mynotch.vercel.app/install.sh | bash</code> (она снимает флаг карантина автоматически) либо один раз нажмите по иконке <code>MyNotch.app</code> в папке «Программы» правой кнопкой мыши и выберите «Открыть».
+            </p>
+          </details>
 
-        <details class="faq-item">
-          <summary>Почему при ручном скачивании архива macOS просит подтвердить открытие?</summary>
-          <p>
-            MyNotch распространяется бесплатно с открытым кодом и подписан локальной ad-hoc подписью без платной нотаризации Apple Developer. Если вы ставите приложение однострочной командой <code>install.sh</code>, атрибут карантина снимается автоматически. При ручной распаковке <code>MyNotch.zip</code> перетащите приложение в «Программы» и один раз откройте его через правый клик и пункт «Открыть».
-          </p>
-        </details>
+          <details class="faq-card">
+            <summary>Как вывести на остров заряд Apple Watch, если часы подключены к iPhone?</summary>
+            <p>
+              Apple не открывает сторонним приложениям macOS доступ к Continuity-батарее iPhone. Поэтому вы можете передавать процент заряда командой <code>tools/mynotch-sub watch 85</code> или короткой автоматизацией «Команд» на iPhone, сохраняющей JSON в iCloud Drive <code>MyNotch/watch.json</code>.
+            </p>
+          </details>
 
-        <details class="faq-item">
-          <summary>Как передать на остров заряд Apple Watch, если часы подключены к iPhone?</summary>
-          <p>
-            macOS скрывает Continuity-телеметрию часов, спаренных с iPhone, от сторонних программ. Поэтому MyNotch проверяет прямой Bluetooth, а также читает файл <code>~/.mynotch/devices.json</code> и папку iCloud Drive <code>MyNotch/watch.json</code>. Вы можете обновить заряд командой <code>tools/mynotch-sub watch 85</code> или автоматизацией в приложении «Команды» на iPhone при подключении к зарядке.
-          </p>
-        </details>
-
-        <details class="faq-item">
-          <summary>Не мешает ли остров нажимать на меню программ и значки в статус-баре?</summary>
-          <p>
-            Нет. В неактивном состоянии окно сжимается ровно до габаритов аппаратного выреза камеры (или узких боковых ушек внутри пустой зоны строки меню, когда играет трек). Полная панель создаётся только во время наведения курсора или закрепления клавишами <code>⌥⌘N</code>.
-          </p>
-        </details>
+          <details class="faq-card">
+            <summary>Работает ли MyNotch на внешнем мониторе без физической чёлки?</summary>
+            <p>
+              Да. Во вкладке «Остров и вид» можно выбрать любой подключённый дисплей: остров аккуратно закрепится по центру верхней грани выбранного экрана.
+            </p>
+          </details>
+        </div>
       </div>
     </section>
   </main>
 
+  <!-- Модальное окно быстрой установки через Терминал (как Install via Homebrew в Raycast) -->
+  <div id="terminal-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h2 id="modal-title">Установка одной строкой в Терминале</h2>
+        <button id="close-terminal-modal" class="ghost-btn" type="button" aria-label="Закрыть окно установки">
+          Закрыть
+        </button>
+      </div>
+      <p class="modal-desc">
+        Скрипт скачивает <code>MyNotch.zip</code> напрямую с CDN этого сайта, распаковывает в <code>/Applications</code>, снимает карантин Gatekeeper и запускает остров:
+      </p>
+      <div class="modal-cmd-row">
+        <label class="sr-only" for="modal-cmd-input">Однострочная команда установки</label>
+        <input
+          id="modal-cmd-input"
+          class="modal-cmd-input"
+          type="text"
+          readonly
+          value="curl -fsSL https://mynotch.vercel.app/install.sh | bash"
+        >
+        <button id="modal-copy-btn" class="beveled-cta" type="button">Скопировать</button>
+      </div>
+      <span id="modal-copy-status" class="inline-feedback" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+
   <footer class="site-footer">
-    <div class="shell footer-inner">
-      <span>MyNotch v0.5.0 · Лицензия MIT</span>
+    <div class="shell footer-row">
+      <span>MyNotch v0.5.0 · Открытый исходный код (MIT)</span>
       <div class="footer-links">
-        <a href="/downloads/MyNotch.zip" download="MyNotch.zip">Скачать архив (.zip)</a>
+        <a href="/downloads/MyNotch.zip" download="MyNotch.zip">Скачать MyNotch.zip</a>
         <a href="/install.sh">Скрипт install.sh</a>
-        <a href="https://github.com/LookForExcuses/mynotch/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+        <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
       </div>
     </div>
   </footer>
