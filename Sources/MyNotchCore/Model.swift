@@ -343,10 +343,12 @@ public final class Model: ObservableObject {
     }
 
     public func toggleDrawer(_ name: String) {
-        if activeInlineDrawer == name {
-            activeInlineDrawer = ""
-        } else {
-            activeInlineDrawer = name
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            if activeInlineDrawer == name {
+                activeInlineDrawer = ""
+            } else {
+                activeInlineDrawer = name
+            }
         }
     }
 
@@ -391,19 +393,42 @@ public final class Model: ObservableObject {
     public func setHoverDebounced(_ inside: Bool) {
         hoverWorkItem?.cancel()
         if inside {
-            let item = DispatchWorkItem { [weak self] in self?.hover = true }
+            if hover { return }
+            let item = DispatchWorkItem { [weak self] in
+                guard let self = self, !self.hover else { return }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    self.hover = true
+                }
+            }
             hoverWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
         } else {
+            if !hover { return }
             // Если открыто поле быстрых заметок, даём спокойно печатать без мгновенного схлопывания
-            let delay = (activeInlineDrawer == "clipboard" || activeInlineDrawer == "mirror") ? 0.85 : 0.24
-            let item = DispatchWorkItem { [weak self] in self?.hover = false }
+            let delay = (activeInlineDrawer == "clipboard" || activeInlineDrawer == "mirror") ? 0.85 : 0.20
+            let item = DispatchWorkItem { [weak self] in
+                guard let self = self, self.hover else { return }
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    self.hover = false
+                }
+            }
             hoverWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         }
     }
 
-    public func refresh() { expanded = hover || pinned || resizing || dragHover }
+    public func refresh() {
+        let next = hover || pinned || resizing || dragHover
+        if expanded != next {
+            if resizing || !timersActive {
+                expanded = next
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    expanded = next
+                }
+            }
+        }
+    }
 
     public func loadSubs() {
         let fm = FileManager.default
@@ -585,10 +610,17 @@ public final class Model: ObservableObject {
         }
     }
 
-    public func update() {
+    private static let clockFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
-        time = f.string(from: Date())
+        return f
+    }()
+
+    public func update() {
+        let nextTime = Self.clockFormatter.string(from: Date())
+        if (expanded && showClock) || time.isEmpty {
+            if time != nextTime { time = nextTime }
+        }
         updateMusic()
         loadSubs()
         if clipboardOn {
@@ -625,9 +657,10 @@ public final class Model: ObservableObject {
            let cap = d[kIOPSCurrentCapacityKey] as? Int {
             let charging = (d[kIOPSIsChargingKey] as? Bool) == true
                 || ((d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue)
-            macBatteryPercent = cap
-            macBatteryCharging = charging
-            battery = "\(charging ? "⚡︎ " : "")\(cap)%"
+            if macBatteryPercent != cap { macBatteryPercent = cap }
+            if macBatteryCharging != charging { macBatteryCharging = charging }
+            let nextBat = "\(charging ? "⚡︎ " : "")\(cap)%"
+            if battery != nextBat { battery = nextBat }
         }
     }
 

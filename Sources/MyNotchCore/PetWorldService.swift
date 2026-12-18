@@ -76,21 +76,31 @@ public struct PetPerimeterGeometry: Equatable {
     public let islandWidth: CGFloat
     public let islandHeight: CGFloat
     public let notchHeight: CGFloat
+    public let canvasWidthOverride: CGFloat?
+    public let canvasHeightOverride: CGFloat?
 
-    public init(islandWidth: CGFloat, islandHeight: CGFloat, notchHeight: CGFloat) {
+    public init(
+        islandWidth: CGFloat,
+        islandHeight: CGFloat,
+        notchHeight: CGFloat,
+        canvasWidthOverride: CGFloat? = nil,
+        canvasHeightOverride: CGFloat? = nil
+    ) {
         self.islandWidth = max(120, islandWidth)
         self.islandHeight = max(28, islandHeight)
         self.notchHeight = max(28, notchHeight)
+        self.canvasWidthOverride = canvasWidthOverride
+        self.canvasHeightOverride = canvasHeightOverride
     }
 
-    public var canvasWidth: CGFloat { islandWidth + 2 * Self.shoulderWidth }
-    public var canvasHeight: CGFloat { islandHeight + Self.bottomMargin }
+    public var canvasWidth: CGFloat { max(islandWidth + 2 * Self.shoulderWidth, canvasWidthOverride ?? 0) }
+    public var canvasHeight: CGFloat { max(islandHeight + Self.bottomMargin, canvasHeightOverride ?? 0) }
 
-    public var islandLeft: CGFloat { Self.shoulderWidth }
-    public var islandRight: CGFloat { Self.shoulderWidth + islandWidth }
+    public var islandLeft: CGFloat { (canvasWidth - islandWidth) / 2 }
+    public var islandRight: CGFloat { islandLeft + islandWidth }
 
-    public var minWalkX: CGFloat { 22 }
-    public var maxWalkX: CGFloat { canvasWidth - 22 }
+    public var minWalkX: CGFloat { max(22, islandLeft - Self.shoulderWidth + 22) }
+    public var maxWalkX: CGFloat { min(canvasWidth - 22, islandRight + Self.shoulderWidth - 22) }
 
     public func groundY(at x: CGFloat) -> CGFloat {
         let shoulderY = notchHeight

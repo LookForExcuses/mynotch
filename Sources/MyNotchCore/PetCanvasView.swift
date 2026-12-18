@@ -5,9 +5,9 @@ import AppKit
 /// а в остальных 99% прозрачной области пропускает клики сквозь окно в меню macOS и приложения под ним.
 public final class PetInteractiveHostingView<Content: View>: NSHostingView<Content> {
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        // point в координатах superview (origin снизу слева); переводим в локальные сверху вниз
         let local = convert(point, from: superview)
-        let topDown = CGPoint(x: local.x, y: bounds.height - local.y)
+        let yFromTop = isFlipped ? local.y : (bounds.height - local.y)
+        let topDown = CGPoint(x: local.x, y: yFromTop)
         guard PetWorldService.shared.isInteractiveTarget(at: topDown) else {
             return nil
         }

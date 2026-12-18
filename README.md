@@ -6,13 +6,13 @@
 
 <p align="center">
   Нативный Dynamic Island для MacBook с вырезом экрана (macOS 13+, Apple Silicon).<br>
-  Чистый SwiftUI и AppKit, вес архива 2.16 МБ, без Electron и сторонних зависимостей.
+  Чистый SwiftUI и AppKit, вес архива 2.17 МБ, без Electron и сторонних зависимостей.
 </p>
 
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.8.2)</strong></a>
+  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.8.3)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
 </p>
@@ -79,7 +79,7 @@ tools/mynotch-sub watch 88
 
 ```bash
 xcode-select --install   # один раз, если инструменты ещё не стоят
-./scripts/test.sh        # запуск 134 проверок Swift + 8 тестов Python CLI и веба
+./scripts/test.sh        # запуск 143 проверок Swift + 8 тестов Python CLI и веба
 ./scripts/build-app.sh   # сборка dist/MyNotch.app и архива dist/MyNotch.zip
 ```
 

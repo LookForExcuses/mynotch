@@ -8,6 +8,62 @@ final class IslandPanel: NSPanel {
     override var canBecomeKey: Bool { allowKeyInput }
 }
 
+/// NSHostingView с геометрическим пропуском кликов (click-through) за пределами видимой капсулы острова.
+/// Позволяет держать NSPanel заранее выделенного размера и НЕ вызывать setFrame во время анимации раскрытия по наведению курсора.
+final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    weak var model: Model?
+    var onPointerEvent: (() -> Void)?
+    private var trackingAreaRef: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let old = trackingAreaRef {
+            removeTrackingArea(old)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onPointerEvent?()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        onPointerEvent?()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onPointerEvent?()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let model = model else { return super.hitTest(point) }
+        let local = convert(point, from: superview)
+        let yFromTop = isFlipped ? local.y : (bounds.height - local.y)
+        let activeW = model.expanded ? (model.effectiveExpandedWidth + 8) : (model.collapsedWidth + 6)
+        let activeH = model.expanded ? (model.effectiveExpandedHeight + 6) : (model.notchH + 4)
+        let minX = (bounds.width - activeW) * 0.5
+        let maxX = minX + activeW
+        guard local.x >= minX, local.x <= maxX, yFromTop >= -2, yFromTop <= activeH else {
+            return nil
+        }
+        return super.hitTest(point)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var panel: IslandPanel!
     var petPanel: NSPanel!
@@ -15,23 +71,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = Model()
     var screen: NSScreen!
 
-    var collapsedSize: NSSize {
-        NSSize(width: model.collapsedWidth + 6, height: model.notchH)
-    }
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var lastHoverInside = false
 
-    var expandedPanelSize: NSSize {
-        NSSize(width: Double(model.effectiveExpandedWidth) + 16, height: Double(model.effectiveExpandedHeight))
+    /// Постоянный размер буфера панели: не зависит от `model.expanded`, поэтому наведение мыши не пересоздаёт текстуру окна (0 вызовов setFrame на hover).
+    var canvasPanelSize: NSSize {
+        let w = max(Double(model.effectiveExpandedWidth) + 24, Double(model.collapsedWidth) + 16)
+        let h = Double(model.effectiveExpandedHeight) + 12
+        return NSSize(width: ceil(w), height: ceil(h))
     }
 
     func rectFor(_ size: NSSize) -> NSRect {
         let f = screen.frame
-        return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
+        return NSRect(x: round(f.midX - size.width / 2), y: round(f.maxY - size.height), width: size.width, height: size.height)
+    }
+
+    private func frameDiffers(_ a: NSRect, _ b: NSRect) -> Bool {
+        abs(a.origin.x - b.origin.x) > 0.5 ||
+        abs(a.origin.y - b.origin.y) > 0.5 ||
+        abs(a.size.width - b.size.width) > 0.5 ||
+        abs(a.size.height - b.size.height) > 0.5
     }
 
     func syncPetOverlay() {
         let islandW: CGFloat = model.expanded ? model.effectiveExpandedWidth : model.collapsedWidth
         let islandH: CGFloat = model.expanded ? model.effectiveExpandedHeight : model.notchH
-        let geom = PetPerimeterGeometry(islandWidth: islandW, islandHeight: islandH, notchHeight: model.notchH)
+        let maxIslandW = max(model.effectiveExpandedWidth, model.collapsedWidth)
+        let fixedPetW = ceil(maxIslandW + 2 * PetPerimeterGeometry.shoulderWidth)
+        let fixedPetH = ceil(model.effectiveExpandedHeight + PetPerimeterGeometry.bottomMargin)
+
+        let geom = PetPerimeterGeometry(
+            islandWidth: islandW,
+            islandHeight: islandH,
+            notchHeight: model.notchH,
+            canvasWidthOverride: fixedPetW,
+            canvasHeightOverride: fixedPetH
+        )
         let cfg = PetWorldConfig(
             selection: model.petSelection,
             foodEnabled: model.petFoodEnabled,
@@ -47,9 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard petPanel != nil else { return }
         if model.petSelection.isEnabled {
-            petPanel.setFrame(rectFor(NSSize(width: geom.canvasWidth, height: geom.canvasHeight)), display: true)
-            petPanel.orderFrontRegardless()
-        } else {
+            let targetRect = rectFor(NSSize(width: geom.canvasWidth, height: geom.canvasHeight))
+            if frameDiffers(petPanel.frame, targetRect) {
+                petPanel.setFrame(targetRect, display: false)
+            }
+            if !petPanel.isVisible {
+                petPanel.orderFrontRegardless()
+            }
+        } else if petPanel.isVisible {
             petPanel.orderOut(nil)
         }
     }
@@ -62,21 +143,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.makeKey()
         }
 
-        if model.expanded {
-            panel.setFrame(rectFor(expandedPanelSize), display: true)
-        } else {
-            let target = collapsedSize
-            if panel.frame.width < target.width {
-                panel.setFrame(rectFor(target), display: true)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    if !self.model.expanded {
-                        self.panel.setFrame(self.rectFor(self.collapsedSize), display: true)
-                    }
-                }
-            }
+        let targetRect = rectFor(canvasPanelSize)
+        if frameDiffers(panel.frame, targetRect) {
+            panel.setFrame(targetRect, display: model.resizing)
         }
         syncPetOverlay()
+    }
+
+    private func evaluateMouseHover() {
+        guard let screen = screen, panel != nil else { return }
+        let mouse = NSEvent.mouseLocation
+        let f = screen.frame
+        let activeW = model.expanded ? (model.effectiveExpandedWidth + 10) : (model.collapsedWidth + 6)
+        let activeH = model.expanded ? (model.effectiveExpandedHeight + 8) : (model.notchH + 4)
+        let inside = mouse.x >= (f.midX - activeW * 0.5)
+            && mouse.x <= (f.midX + activeW * 0.5)
+            && mouse.y >= (f.maxY - activeH)
+            && mouse.y <= (f.maxY + 4)
+
+        if inside != lastHoverInside {
+            lastHoverInside = inside
+            model.setHoverDebounced(inside)
+        }
+    }
+
+    private func startHoverMonitors() {
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            self?.evaluateMouseHover()
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+            self?.evaluateMouseHover()
+            return event
+        }
     }
 
     func showSettings() {
@@ -127,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pickScreen()
 
         panel = IslandPanel(
-            contentRect: rectFor(collapsedSize),
+            contentRect: rectFor(canvasPanelSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -136,10 +234,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
+        panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: IslandView(m: model, onOpenSettings: { [weak self] in
+        let hosting = IslandHostingView(rootView: IslandView(m: model, onOpenSettings: { [weak self] in
             self?.showSettings()
         }))
+        hosting.model = model
+        hosting.onPointerEvent = { [weak self] in self?.evaluateMouseHover() }
+        panel.contentView = hosting
 
         // Интерактивный оверлей питомцев: пропускает 99% кликов, но позволяет гладить питомцев и бросать мячик мышкой
         petPanel = NSPanel(
@@ -161,11 +263,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onScreenChange = { [weak self] in
             guard let self = self else { return }
             self.pickScreen()
-            let target = self.model.expanded ? self.expandedPanelSize : self.collapsedSize
-            self.panel.setFrame(self.rectFor(target), display: true)
+            self.panel.setFrame(self.rectFor(self.canvasPanelSize), display: true)
             self.syncPetOverlay()
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }
+
+        startHoverMonitors()
 
         SystemHUDService.shared.onHUDVisibilityChange = { [weak self] in
             self?.applyFrame()

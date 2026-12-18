@@ -914,5 +914,62 @@ run("Dynamic Island Interior UI Scaling (uiScale 85%...175% for 4K Displays)") {
     expect(abs(m2.uiScale - 0.85) < 0.001, "apply() clamps uiScale lower bound to 0.85")
 }
 
+// 21. Полноширинный реалистичный эквалайзер на реальном миксе (бочка + вокал + хэты одновременно) и стабильный холст без ресайза на hover
+run("Full-Spectrum Mixed Music Equalizer (Left/Center/Right Active) & Zero-Resize Hover Canvas") {
+    var base = 0.08
+    var peak = 0.04
+    var bPeaks = Array(repeating: 0.03, count: 9)
+
+    // Реальный музыкальный микс: мощная бочка 94 Гц (0.65) + вокал 1050 Гц (0.11) + синт 3200 Гц (0.06) + хай-хэт 6800 Гц (0.036) + воздух 9500 Гц (0.024) одновременно!
+    var mix = [Float](repeating: 0, count: 1024)
+    for i in 0..<1024 {
+        let t = Float(i) / 48000.0
+        mix[i] =
+            0.65 * sin(2.0 * .pi * 94.0 * t) +
+            0.11 * sin(2.0 * .pi * 1050.0 * t) +
+            0.06 * sin(2.0 * .pi * 3200.0 * t) +
+            0.036 * sin(2.0 * .pi * 6800.0 * t) +
+            0.024 * sin(2.0 * .pi * 9500.0 * t)
+    }
+
+    var frame = AudioBeatFrame.idle
+    for _ in 0..<5 {
+        frame = AudioBeatService.analyzeMonoSamples(
+            mix,
+            previous: frame,
+            bassBaseline: &base,
+            rollingPeak: &peak,
+            bandPeaks: &bPeaks,
+            stereoBalance: 0.0
+        )
+    }
+
+    // Проверяем, что мощный суб-бас НЕ подавляет средние и высокие частоты на правой стороне эквалайзера
+    expect(frame.bands[0] > 0.65, "sub-bass band active on mixed track: \(frame.bands[0])")
+    expect(frame.bands[4] > 0.60, "center vocal band active despite heavy kick: \(frame.bands[4])")
+    expect(frame.bands[6] > 0.58, "presence band active despite heavy kick: \(frame.bands[6])")
+    expect(frame.bands[7] > 0.58, "hi-hat treble band active despite heavy kick: \(frame.bands[7])")
+    expect(frame.bands[8] > 0.55, "air brilliance band active despite heavy kick: \(frame.bands[8])")
+
+    let nine = frame.visualNineBars
+    let leftAvg = (nine[0] + nine[1] + nine[2]) / 3.0
+    let centerAvg = (nine[3] + nine[4] + nine[5]) / 3.0
+    let rightAvg = (nine[6] + nine[7] + nine[8]) / 3.0
+    expect(leftAvg > 0.50 && centerAvg > 0.50 && rightAvg > 0.50, "all 3 zones (left=\(leftAvg), center=\(centerAvg), right=\(rightAvg)) dance lively on mixed music")
+
+    // Стереопанорама вправо (+0.85) поднимает правое крыло выше левого при равных частотах
+    let pannedRight = AudioBeatFrame(bands: Array(repeating: 0.65, count: 9), beatPulse: 0.3, rms: 0.5, stereoBalance: 0.85, isLiveAudio: true)
+    let prNine = pannedRight.visualNineBars
+    expect(prNine[8] > prNine[0] + 0.12, "right stereo pan boosts right bars over left bars: R=\(prNine[8]) vs L=\(prNine[0])")
+
+    // Проверка инвариантности размера холста PetPerimeterGeometry при раскрытии по наведению (0 вызовов setFrame)
+    let fixedW: CGFloat = 700 + 2 * PetPerimeterGeometry.shoulderWidth
+    let fixedH: CGFloat = 310 + PetPerimeterGeometry.bottomMargin
+    let collapsedGeom = PetPerimeterGeometry(islandWidth: 200, islandHeight: 32, notchHeight: 32, canvasWidthOverride: fixedW, canvasHeightOverride: fixedH)
+    let expandedGeom = PetPerimeterGeometry(islandWidth: 700, islandHeight: 310, notchHeight: 32, canvasWidthOverride: fixedW, canvasHeightOverride: fixedH)
+    expect(collapsedGeom.canvasWidth == expandedGeom.canvasWidth && collapsedGeom.canvasHeight == expandedGeom.canvasHeight, "pet canvas frame size stays 100% constant across hover expand/collapse")
+    expect(abs((collapsedGeom.islandLeft + collapsedGeom.islandRight) * 0.5 - (expandedGeom.islandLeft + expandedGeom.islandRight) * 0.5) < 0.01, "island remains centered inside fixed pet canvas")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

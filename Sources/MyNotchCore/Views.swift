@@ -99,7 +99,7 @@ public struct IOSWaveformView: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let frame = AudioBeatService.shared.currentFrame(at: t, active: active)
             switch style {
@@ -108,10 +108,10 @@ public struct IOSWaveformView: View {
                 HStack(alignment: .center, spacing: 2.2) {
                     ForEach(0..<6, id: \.self) { i in
                         let h: CGFloat = active
-                            ? max(3.5, maxHeight * CGFloat(min(1.0, six[i] * (1.0 + 0.12 * frame.beatPulse))))
+                            ? max(3.5, maxHeight * CGFloat(min(1.0, six[i] * (1.0 + 0.14 * frame.beatPulse))))
                             : Self.idleHeights[i]
                         Capsule()
-                            .fill(color.opacity(active ? (i % 2 == 0 ? 0.88 : 1.0) : 0.55))
+                            .fill(color.opacity(active ? (i % 2 == 0 ? 0.90 : 1.0) : 0.55))
                             .frame(width: 2.5, height: h)
                     }
                 }
@@ -145,15 +145,17 @@ public struct EqualizerView: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let frame = AudioBeatService.shared.currentFrame(at: t, active: active)
             let eqScale = max(0.85, maxHeight / 20.0)
             switch style {
             case .bars:
+                let nine = frame.visualNineBars
                 HStack(alignment: .center, spacing: 2.8 * eqScale) {
                     ForEach(0..<9, id: \.self) { i in
-                        let raw = active ? frame.bands[i] * (1.0 + 0.14 * frame.beatPulse) : 0.16
+                        let centerBoost: Double = (i >= 3 && i <= 5) ? 0.16 : 0.10
+                        let raw = active ? nine[i] * (1.0 + centerBoost * frame.beatPulse) : 0.16
                         Capsule()
                             .fill(accent.opacity(active ? 0.96 : 0.55))
                             .frame(width: 3.0 * eqScale, height: max(3.0 * eqScale, maxHeight * CGFloat(min(1.0, raw))))
@@ -267,10 +269,11 @@ private struct DotsMatrixVisualizer: View {
     var body: some View {
         let rows = 4
         let dotSize = max(2.4, min(3.4, (maxHeight - 5) / CGFloat(rows)))
+        let nine = frame.visualNineBars
         HStack(spacing: 2.6) {
             ForEach(0..<columns, id: \.self) { col in
                 let bandIdx = min(8, Int(round(Double(col) * 8.0 / Double(max(1, columns - 1)))))
-                let level = active ? min(1.0, frame.bands[bandIdx] * (1.0 + 0.15 * frame.beatPulse)) : 0.18
+                let level = active ? min(1.0, nine[bandIdx] * (1.0 + 0.15 * frame.beatPulse)) : 0.18
                 let litRows = max(1, Int(round(level * Double(rows))))
                 VStack(spacing: 1.6) {
                     ForEach((0..<rows).reversed(), id: \.self) { r in
@@ -1287,8 +1290,10 @@ public struct IslandView: View {
     public var body: some View {
         let s = CGFloat(m.uiScale)
         let wings = !m.expanded && m.wingsVisible
-        let W: CGFloat = m.expanded ? m.effectiveExpandedWidth : m.collapsedWidth
-        let H: CGFloat = m.expanded ? m.effectiveExpandedHeight : notchH
+        let expW = m.effectiveExpandedWidth
+        let expH = m.effectiveExpandedHeight
+        let W: CGFloat = m.expanded ? expW : m.collapsedWidth
+        let H: CGFloat = m.expanded ? expH : notchH
         let topR: CGFloat = m.expanded ? 8 : (wings ? Model.topFillet : 0)
         let botR: CGFloat = m.expanded ? min(32, 22 * s) : (wings ? min(14, notchH * 0.44) : 10)
         let shape = NotchShape(topRadius: topR, bottomRadius: botR)
@@ -1308,14 +1313,20 @@ public struct IslandView: View {
 
                 if m.expanded, m.nowPlaying != nil {
                     Circle()
-                        .fill(m.waveformColor.opacity(0.18))
-                        .frame(width: 120, height: 120)
-                        .blur(radius: 28)
-                        .offset(x: 16, y: notchH - 6)
+                        .fill(
+                            RadialGradient(
+                                colors: [m.waveformColor.opacity(0.24), m.waveformColor.opacity(0.0)],
+                                center: .center,
+                                startRadius: 4,
+                                endRadius: 90 * s
+                            )
+                        )
+                        .frame(width: 180 * s, height: 180 * s)
+                        .offset(x: -10 * s, y: notchH - 28 * s)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: W, height: H)
-            .clipShape(shape)
             .overlay(shape.stroke(rimGradient, lineWidth: 0.9))
 
             // Свёрнутый режим: системный HUD (громкость, яркость, разряд <=15%, статус агента) ИЛИ музыка по бокам выреза
@@ -1366,7 +1377,7 @@ public struct IslandView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.leading, 10)
-                        .frame(width: Model.wingWidth, height: notchH)
+                        .frame(width: m.activeWingWidth, height: notchH)
 
                         Color.clear.frame(width: notchW, height: notchH)
 
@@ -1380,16 +1391,18 @@ public struct IslandView: View {
                             )
                         }
                         .padding(.trailing, 10)
-                        .frame(width: Model.wingWidth, height: notchH)
+                        .frame(width: m.activeWingWidth, height: notchH)
                     }
                     .padding(.horizontal, Model.topFillet)
-                    .frame(width: W, height: notchH)
+                    .frame(width: m.collapsedWidth, height: notchH)
                     .transition(.opacity)
                 }
             }
 
             if m.expanded {
-                let lay = IslandLayoutMetrics(width: W, height: H, notchW: notchW, notchH: notchH, topRadius: topR, scale: s)
+                // ВАЖНО: внутренний контент всегда верстается под финальную ширину expW и высоту expH,
+                // чтобы AdaptiveFlowLayout (чипы и кольца) не пересчитывал перенос строк на каждом кадре пружины!
+                let lay = IslandLayoutMetrics(width: expW, height: expH, notchW: notchW, notchH: notchH, topRadius: 8, scale: s)
                 let clockText = lay.useShortClock ? String(m.time.prefix(5)) : m.time
                 let headerContentH = max(notchH, 28 * s)
                 let topPad = CGFloat(m.topInset) * s
@@ -1562,7 +1575,7 @@ public struct IslandView: View {
                         .padding(.trailing, lay.bottomTrailingForHandle)
                         .padding(.bottom, lay.bottomPadding)
                     }
-                    .frame(width: lay.innerWidth, height: H, alignment: .top)
+                    .frame(width: lay.innerWidth, height: expH, alignment: .top)
 
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10 * s, weight: .bold))
@@ -1588,19 +1601,15 @@ public struct IslandView: View {
                                 .onEnded { _ in m.resizing = false }
                         )
                 }
-                .padding(.horizontal, topR)
-                .frame(width: W, height: H, alignment: .top)
-                .clipShape(shape)
-                .transition(.opacity)
+                .padding(.horizontal, 8)
+                .frame(width: expW, height: expH, alignment: .top)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
         .frame(width: W, height: H, alignment: .top)
+        .clipShape(shape)
+        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: m.wingsVisible)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .contentShape(Rectangle())
-        .animation(m.resizing ? nil : .spring(response: 0.34, dampingFraction: 0.80), value: m.expanded)
-        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: m.activeInlineDrawer)
-        .animation(.spring(response: 0.34, dampingFraction: 0.80), value: m.wingsVisible)
-        .onHover { m.setHoverDebounced($0) }
         .onDrop(of: [.fileURL, .plainText], isTargeted: nil) { providers in
             var handled = false
             for p in providers {

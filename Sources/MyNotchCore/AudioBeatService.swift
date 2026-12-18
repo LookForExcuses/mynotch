@@ -3,45 +3,61 @@ import CoreAudio
 import Accelerate
 
 public struct AudioBeatFrame: Equatable {
-    /// 9 частотных полос от суб-баса (бочка) до высоких частот, диапазон 0.0...1.0
+    /// 9 частотных полос от суб-баса (45 Гц) до высоких частот (12.4 кГц), диапазон 0.0...1.0
     public var bands: [Double]
     /// Импульс удара баса/бочки (0.0...1.0) для пульсации круга и акцентов
     public var beatPulse: Double
     /// Общая громкость (RMS, нормализованная 0.0...1.0)
     public var rms: Double
+    /// Реальный стереобаланс сигнала (-1.0 = левый канал ярче, +1.0 = правый канал ярче)
+    public var stereoBalance: Double
     /// Получен ли реальный ненулевой сигнал с системного аудиовыхода
     public var isLiveAudio: Bool
 
     public static let idle = AudioBeatFrame(
-        bands: Array(repeating: 0.14, count: 9),
+        bands: Array(repeating: 0.12, count: 9),
         beatPulse: 0.0,
         rms: 0.0,
+        stereoBalance: 0.0,
         isLiveAudio: false
     )
 
-    public init(bands: [Double], beatPulse: Double, rms: Double, isLiveAudio: Bool) {
-        self.bands = bands.count == 9 ? bands : Array(repeating: 0.14, count: 9)
+    public init(bands: [Double], beatPulse: Double, rms: Double, stereoBalance: Double = 0.0, isLiveAudio: Bool) {
+        self.bands = bands.count == 9 ? bands : Array(repeating: 0.12, count: 9)
         self.beatPulse = beatPulse
         self.rms = rms
+        self.stereoBalance = min(1.0, max(-1.0, stereoBalance))
         self.isLiveAudio = isLiveAudio
     }
 
-    /// 6 полос для компактного правого крыла у выреза (стиль iPhone 16 Pro Max)
+    /// Сбалансированная 9-полосная раскладка для раскрытого острова:
+    /// бас и вокал сфокусированы ближе к центру, средние и высокие частоты распределены на ОБА крыла с учётом реальной стереопанорамы L/R.
+    public var visualNineBars: [Double] {
+        guard bands.count == 9 else { return Array(repeating: 0.14, count: 9) }
+        let order = [7, 4, 2, 0, 3, 1, 5, 6, 8]
+        let leftGain = 1.0 - 0.18 * stereoBalance
+        let rightGain = 1.0 + 0.18 * stereoBalance
+        return order.enumerated().map { idx, bandIdx in
+            let pan: Double = idx < 4 ? leftGain : (idx > 4 ? rightGain : 1.0)
+            return min(1.0, max(0.10, bands[bandIdx] * pan))
+        }
+    }
+
+    /// Сбалансированные 6 полос для компактного правого крыла у выреза (стиль iPhone 16 Pro Max)
     public var compactSixBands: [Double] {
         guard bands.count == 9 else { return [0.2, 0.3, 0.25, 0.35, 0.3, 0.2] }
-        return [
-            bands[0],
-            (bands[1] + bands[2]) * 0.5,
-            bands[3],
-            (bands[4] + bands[5]) * 0.5,
-            bands[6],
-            (bands[7] + bands[8]) * 0.5,
-        ]
+        let order = [5, 2, 0, 3, 1, 7]
+        let leftGain = 1.0 - 0.14 * stereoBalance
+        let rightGain = 1.0 + 0.14 * stereoBalance
+        return order.enumerated().map { idx, bandIdx in
+            let pan: Double = idx < 3 ? leftGain : rightGain
+            return min(1.0, max(0.10, bands[bandIdx] * pan))
+        }
     }
 }
 
 /// Захватывает системный аудиопоток macOS 14.2+ через CoreAudio Process Tap (без виртуальных драйверов и записи на диск)
-/// и раскладывает звук на 9 частотных полос + детектор удара бочки (beatPulse) через Accelerate vDSP.
+/// и раскладывает звук на 9 частотных полос с перцептивной dB-шкалой, стереопанорамой и детектором удара бочки через Accelerate vDSP.
 public final class AudioBeatService: ObservableObject {
     public static let shared = AudioBeatService()
 
@@ -49,39 +65,48 @@ public final class AudioBeatService: ObservableObject {
 
     private let lock = NSLock()
     private var latestFrame: AudioBeatFrame = .idle
+    private var previousLiveFrame: AudioBeatFrame = .idle
+    private var latestFrameTime: TimeInterval = 0
     private var lastNonZeroSampleTime: TimeInterval = 0
     private var bassBaseline: Double = 0.08
     private var rollingPeak: Double = 0.04
+    private var bandPeaks: [Double] = Array(repeating: 0.03, count: 9)
+    private var monoRing: [Float] = Array(repeating: 0, count: 1024)
     private var captureRunning: Bool = false
 
     private var tapID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
 
-    private static let fftLog2N: vDSP_Length = 9 // 2^9 = 512 сэмплов
-    private static let fftN: Int = 512
-    private static let fftSetup: FFTSetup? = vDSP_create_fftsetup(9, FFTRadix(kFFTRadix2))
-    private static let hannWindow: [Float] = {
+    private static let fftLog2N: vDSP_Length = 10 // 2^10 = 1024 сэмпла (~46.875 Гц на бин при 48 кГц)
+    private static let fftN: Int = 1024
+    private static let fftSetup: FFTSetup? = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2))
+    private static let hannWindow1024: [Float] = {
+        var w = [Float](repeating: 0, count: 1024)
+        vDSP_hann_window(&w, 1024, Int32(vDSP_HANN_NORM))
+        return w
+    }()
+    private static let hannWindow512: [Float] = {
         var w = [Float](repeating: 0, count: 512)
         vDSP_hann_window(&w, 512, Int32(vDSP_HANN_NORM))
         return w
     }()
 
-    /// Границы бинов БПФ (при 48 кГц шаг бина ~93.75 Гц): от бочки/баса до тарелок.
+    /// Границы бинов 1024-точечного БПФ (шаг ~46.875 Гц при 48 кГц): покрывают 45 Гц .. 12.4 кГц (весь реальный музыкальный спектр).
     private static let binRanges: [ClosedRange<Int>] = [
-        1...1,      // ~45..140 Hz (Sub-bass / Kick)
-        2...2,      // ~140..235 Hz (Bass)
-        3...4,      // ~235..420 Hz (Low-mid)
-        5...8,      // ~420..800 Hz (Mid)
-        9...15,     // ~800..1.45 kHz (Upper-mid)
-        16...28,    // ~1.45..2.7 kHz (Presence)
-        29...52,    // ~2.7..5.0 kHz (High-mid)
-        53...96,    // ~5.0..9.1 kHz (Treble / Hats)
-        97...170,   // ~9.1..16.0 kHz (Air)
+        1...2,      // ~47..115 Hz   (Sub-bass / 808 Kick)
+        3...4,      // ~120..210 Hz  (Punch Bass)
+        5...8,      // ~220..390 Hz  (Low-mid / Snare body)
+        9...15,     // ~400..730 Hz  (Midrange / Guitar & Vocal chest)
+        16...27,    // ~740..1.3 kHz (Lead Vocal / Keys core)
+        28...48,    // ~1.3..2.3 kHz (Upper-mid / Snare crack)
+        49...85,    // ~2.3..4.0 kHz (Vocal presence / Synth bite)
+        86...152,   // ~4.0..7.2 kHz (Crisp Treble / Closed Hi-Hats)
+        153...265,  // ~7.2..12.4 kHz (Brilliance / Open Hats / Air)
     ]
 
-    /// Весовые коэффициенты компенсации розового спектра музыки (высокие частоты естественно тише баса).
-    private static let bandTilt: [Double] = [1.0, 1.15, 1.35, 1.65, 2.0, 2.5, 3.1, 3.8, 4.5]
+    /// Перцептивная компенсация наклона розового спектра музыки (~ +4.2 дБ на октаву), чтобы вокал, синты и хэты не подавлялись суб-басом.
+    private static let bandTilt: [Double] = [1.0, 1.30, 1.75, 2.45, 3.45, 4.90, 6.90, 9.60, 13.20]
 
     public init() {}
 
@@ -94,15 +119,30 @@ public final class AudioBeatService: ObservableObject {
         }
     }
 
-    /// Возвращает актуальный кадр спектра для отрисовки в TimelineView (30/60 FPS) без лишних перерисовок всего окна.
+    /// Возвращает плавно интерполированный кадр спектра для отрисовки в TimelineView (60 FPS) без перерисовки всего окна.
     public func currentFrame(at timestamp: TimeInterval, active: Bool) -> AudioBeatFrame {
         guard active else { return .idle }
         lock.lock()
         let frame = latestFrame
+        let prev = previousLiveFrame
+        let frameT = latestFrameTime
         let lastLive = lastNonZeroSampleTime
         lock.unlock()
 
-        if frame.isLiveAudio && (Date().timeIntervalSinceReferenceDate - lastLive) < 0.75 {
+        let nowRef = Date().timeIntervalSinceReferenceDate
+        if frame.isLiveAudio && (nowRef - lastLive) < 0.75 {
+            // Мягкая 60-FPS интерполяция между соседними аудио-буферами CoreAudio (~10.6 мс)
+            let alpha = min(1.0, max(0.0, (nowRef - frameT) / 0.016))
+            if prev.isLiveAudio && alpha < 1.0 {
+                let blended = zip(prev.bands, frame.bands).map { $0 + ($1 - $0) * alpha }
+                return AudioBeatFrame(
+                    bands: blended,
+                    beatPulse: prev.beatPulse + (frame.beatPulse - prev.beatPulse) * alpha,
+                    rms: prev.rms + (frame.rms - prev.rms) * alpha,
+                    stereoBalance: prev.stereoBalance + (frame.stereoBalance - prev.stereoBalance) * alpha,
+                    isLiveAudio: true
+                )
+            }
             return frame
         }
         return Self.rhythmFallbackFrame(at: timestamp)
@@ -241,33 +281,64 @@ public final class AudioBeatService: ObservableObject {
 
         let floatPtr = mData.assumingMemoryBound(to: Float.self)
         let count = min(Self.fftN, frames)
-        var mono = [Float](repeating: 0, count: Self.fftN)
+        var incoming = [Float](repeating: 0, count: count)
+        var leftSq: Double = 0
+        var rightSq: Double = 0
 
         if channels >= 2 {
             for i in 0..<count {
-                mono[i] = 0.5 * (floatPtr[i * channels] + floatPtr[i * channels + 1])
+                let l = floatPtr[i * channels]
+                let r = floatPtr[i * channels + 1]
+                incoming[i] = 0.5 * (l + r)
+                leftSq += Double(l * l)
+                rightSq += Double(r * r)
             }
         } else if abl.count >= 2, let secondData = abl[1].mData {
             let rightPtr = secondData.assumingMemoryBound(to: Float.self)
             let rightCount = min(count, Int(abl[1].mDataByteSize) / MemoryLayout<Float>.size)
             for i in 0..<rightCount {
-                mono[i] = 0.5 * (floatPtr[i] + rightPtr[i])
+                let l = floatPtr[i]
+                let r = rightPtr[i]
+                incoming[i] = 0.5 * (l + r)
+                leftSq += Double(l * l)
+                rightSq += Double(r * r)
             }
         } else {
             for i in 0..<count {
-                mono[i] = floatPtr[i]
+                incoming[i] = floatPtr[i]
             }
         }
 
+        let lrTotal = leftSq + rightSq
+        let balance: Double = lrTotal > 1e-7 ? min(1.0, max(-1.0, (rightSq - leftSq) / lrTotal * 1.8)) : 0.0
+
         lock.lock()
+        if count >= Self.fftN {
+            monoRing = Array(incoming.suffix(Self.fftN))
+        } else {
+            monoRing.removeFirst(count)
+            monoRing.append(contentsOf: incoming)
+        }
+        let ringSnapshot = monoRing
         let prev = latestFrame
         var base = bassBaseline
         var peak = rollingPeak
-        let analyzed = Self.analyzeMonoSamples(mono, previous: prev, bassBaseline: &base, rollingPeak: &peak)
+        var bPeaks = bandPeaks
+        let analyzed = Self.analyzeMonoSamples(
+            ringSnapshot,
+            previous: prev,
+            bassBaseline: &base,
+            rollingPeak: &peak,
+            bandPeaks: &bPeaks,
+            stereoBalance: balance
+        )
         bassBaseline = base
         rollingPeak = peak
+        bandPeaks = bPeaks
+        previousLiveFrame = prev
         latestFrame = analyzed
         let nowRef = Date().timeIntervalSinceReferenceDate
+        latestFrameTime = nowRef
         if analyzed.isLiveAudio {
             lastNonZeroSampleTime = nowRef
         }
@@ -283,14 +354,38 @@ public final class AudioBeatService: ObservableObject {
         }
     }
 
-    /// Детерминированный спектральный анализатор 512 моно-сэмплов (чистая функция для рантайма и модульных тестов).
+    /// Обратная совместимость для модульных тестов с 4 аргументами.
     public static func analyzeMonoSamples(
         _ samples: [Float],
         previous: AudioBeatFrame = .idle,
         bassBaseline: inout Double,
         rollingPeak: inout Double
     ) -> AudioBeatFrame {
+        var tempBandPeaks = Array(repeating: max(0.01, rollingPeak * 0.35), count: 9)
+        return analyzeMonoSamples(
+            samples,
+            previous: previous,
+            bassBaseline: &bassBaseline,
+            rollingPeak: &rollingPeak,
+            bandPeaks: &tempBandPeaks,
+            stereoBalance: 0.0
+        )
+    }
+
+    /// Детерминированный спектральный анализатор 512/1024 сэмплов:
+    /// гибрид Peak+RMS по полосам + перцептивная dB-шкала (24 дБ) + двойная АРУ (пополосная + глобальная).
+    public static func analyzeMonoSamples(
+        _ samples: [Float],
+        previous: AudioBeatFrame = .idle,
+        bassBaseline: inout Double,
+        rollingPeak: inout Double,
+        bandPeaks: inout [Double],
+        stereoBalance: Double = 0.0
+    ) -> AudioBeatFrame {
         guard !samples.isEmpty else { return .idle }
+        if bandPeaks.count != 9 {
+            bandPeaks = Array(repeating: 0.03, count: 9)
+        }
 
         var buf = [Float](repeating: 0, count: fftN)
         let copyCount = min(fftN, samples.count)
@@ -302,16 +397,22 @@ public final class AudioBeatService: ObservableObject {
 
         // Тишина на выходе (или нет разрешения аудиозахвата)
         if rmsVal < 0.00018 {
-            let decayed = previous.bands.map { max(0.10, $0 * 0.76) }
+            let decayed = previous.bands.map { max(0.10, $0 * 0.74) }
             return AudioBeatFrame(
                 bands: decayed,
-                beatPulse: previous.beatPulse * 0.72,
+                beatPulse: previous.beatPulse * 0.70,
                 rms: 0.0,
+                stereoBalance: 0.0,
                 isLiveAudio: false
             )
         }
 
-        vDSP_vmul(buf, 1, hannWindow, 1, &buf, 1, vDSP_Length(fftN))
+        if copyCount <= 512 {
+            let winLen = min(512, copyCount)
+            vDSP_vmul(buf, 1, hannWindow512, 1, &buf, 1, vDSP_Length(winLen))
+        } else {
+            vDSP_vmul(buf, 1, hannWindow1024, 1, &buf, 1, vDSP_Length(fftN))
+        }
 
         let halfN = fftN / 2
         var realp = [Float](repeating: 0, count: halfN)
@@ -333,31 +434,47 @@ public final class AudioBeatService: ObservableObject {
         }
 
         var rawBands = [Double](repeating: 0, count: 9)
-        var frameMax: Double = 0.004
+        var frameMax: Double = 0.006
         for (idx, range) in binRanges.enumerated() {
-            var sum: Double = 0
+            var sumSq: Double = 0
+            var maxMag: Double = 0
             var count = 0
             for bin in range where bin < halfN {
-                sum += Double(magnitudes[bin])
+                let m = Double(magnitudes[bin])
+                sumSq += m * m
+                if m > maxMag { maxMag = m }
                 count += 1
             }
-            let mean = (count > 0 ? sum / Double(count) : 0) * bandTilt[idx]
-            rawBands[idx] = mean
-            if mean > frameMax { frameMax = mean }
+            let rmsMag = count > 0 ? sqrt(sumSq / Double(count)) : 0
+            // Peak+RMS не размывает узкие гармоники вокала, синтов и хэтов по 80 соседним бинам
+            let energy = (0.65 * maxMag + 0.35 * rmsMag) * bandTilt[idx]
+            rawBands[idx] = energy
+            if energy > frameMax { frameMax = energy }
         }
 
-        // Плавная АРУ (автоматическая регулировка усиления), чтобы эквалайзер живо бился и на 10%, и на 90% громкости Мака
-        rollingPeak = max(0.008, max(rollingPeak * 0.985, frameMax))
+        // Глобальная + пополосная АРУ: сохраняет динамику каждой частоты независимо от уровня громкости и тяжести суб-баса
+        rollingPeak = max(0.010, max(rollingPeak * 0.986, frameMax))
+        for i in 0..<9 {
+            bandPeaks[i] = max(0.006, max(bandPeaks[i] * 0.988, rawBands[i]))
+        }
 
+        let dbWindow = 24.0
         var smoothedBands = [Double](repeating: 0, count: 9)
         for i in 0..<9 {
-            let norm = min(1.0, pow(max(0, rawBands[i] / rollingPeak), 0.75))
-            let prevVal = i < previous.bands.count ? previous.bands[i] : 0.14
-            // Быстрая атака на удар (0.62) и упругий спад (0.74)
-            if norm > prevVal {
-                smoothedBands[i] = prevVal * 0.38 + norm * 0.62
+            let refPeak = max(rollingPeak * 0.16, 0.68 * bandPeaks[i] + 0.32 * rollingPeak)
+            let ratio = max(1e-5, rawBands[i] / max(1e-5, refPeak))
+            let db = 20.0 * log10(ratio)
+            let linearDB = min(1.0, max(0.0, (db + dbWindow) / dbWindow))
+            let shaped = 0.10 + 0.90 * pow(linearDB, 1.40)
+
+            let prevVal = i < previous.bands.count ? previous.bands[i] : 0.12
+            // Высокие частоты атакуют и опадают быстрее (хэты рассыпаются живо), бас спадает упруго
+            let attack = i >= 5 ? 0.74 : 0.66
+            let decayKeep = i >= 5 ? 0.62 : 0.72
+            if shaped > prevVal {
+                smoothedBands[i] = prevVal * (1.0 - attack) + shaped * attack
             } else {
-                smoothedBands[i] = max(0.10, prevVal * 0.74 + norm * 0.26)
+                smoothedBands[i] = max(0.10, prevVal * decayKeep + shaped * (1.0 - decayKeep))
             }
         }
 
@@ -366,18 +483,20 @@ public final class AudioBeatService: ObservableObject {
         bassBaseline = bassBaseline * 0.90 + bassNow * 0.10
 
         let rawPulse: Double
-        if ratio > 1.20 && bassNow > 0.22 {
-            rawPulse = min(1.0, (ratio - 1.0) * 1.45)
+        if ratio > 1.18 && bassNow > 0.22 {
+            rawPulse = min(1.0, (ratio - 1.0) * 1.50)
         } else {
             rawPulse = 0.0
         }
-        let nextPulse = max(rawPulse, previous.beatPulse * 0.78)
-        let normRMS = min(1.0, rmsVal / max(0.02, Double(rollingPeak) * 0.08))
+        let nextPulse = max(rawPulse, previous.beatPulse * 0.76)
+        let normRMS = min(1.0, rmsVal / max(0.02, Double(rollingPeak) * 0.06))
+        let smoothStereo = previous.stereoBalance * 0.45 + stereoBalance * 0.55
 
         return AudioBeatFrame(
             bands: smoothedBands,
             beatPulse: nextPulse,
             rms: normRMS,
+            stereoBalance: smoothStereo,
             isLiveAudio: true
         )
     }
