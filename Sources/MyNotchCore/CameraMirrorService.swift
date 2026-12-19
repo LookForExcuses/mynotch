@@ -10,7 +10,48 @@ public enum MirrorPermissionState: String, Equatable {
     case unavailable
 }
 
-/// Управляет быстрым зеркалом с фронтальной камеры: включает камеру строго на время открытой панели зеркала.
+public struct VideoCameraCandidate: Equatable {
+    public let uniqueID: String
+    public let localizedName: String
+    public let manufacturer: String
+    public let isBuiltIn: Bool
+    public let isFrontPosition: Bool
+
+    public init(
+        uniqueID: String,
+        localizedName: String,
+        manufacturer: String,
+        isBuiltIn: Bool,
+        isFrontPosition: Bool = false
+    ) {
+        self.uniqueID = uniqueID
+        self.localizedName = localizedName
+        self.manufacturer = manufacturer
+        self.isBuiltIn = isBuiltIn
+        self.isFrontPosition = isFrontPosition
+    }
+
+    /// Распознаёт программные виртуальные камеры (OBS Virtual Camera, NDI, Snap Camera, CamTwist, ManyCam и др.),
+    /// которые остаются в системе после удаления приложений и показывают заглушку вместо живого лица.
+    public var isVirtualCamera: Bool {
+        let hay = "\(localizedName) \(manufacturer)".lowercased()
+        let virtualTokens = [
+            "obs virtual",
+            "obs project",
+            "obs-camera",
+            "virtual camera",
+            "virtualcam",
+            "camtwist",
+            "snap camera",
+            "manycam",
+            "ndi video",
+            "mmhmm",
+        ]
+        return virtualTokens.contains { hay.contains($0) }
+    }
+}
+
+/// Управляет быстрым зеркалом с фронтальной камеры: игнорирует виртуальные заглушки (OBS и др.) и включает физическую камеру строго на время открытой панели.
 public final class CameraMirrorService: ObservableObject {
     public static let shared = CameraMirrorService()
 
@@ -20,9 +61,25 @@ public final class CameraMirrorService: ObservableObject {
 
     public let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "io.github.lookforexcuses.mynotch.mirror")
-    private var configured = false
+    private var activeDeviceID: String?
 
     public init() {}
+
+    /// Выбирает лучшую физическую камеру:
+    /// 1) Встроенная фронтальная FaceTime HD Camera (MacBook)
+    /// 2) Внешняя физическая веб-камера / Studio Display (если крышка MacBook закрыта при работе с 4K-монитором)
+    /// Виртуальные камеры (OBS Virtual Camera и др.) полностью исключаются.
+    public static func selectPreferredCameraID(from candidates: [VideoCameraCandidate]) -> String? {
+        let physical = candidates.filter { !$0.isVirtualCamera }
+        guard !physical.isEmpty else { return nil }
+        if let frontBuiltIn = physical.first(where: { $0.isBuiltIn && $0.isFrontPosition }) {
+            return frontBuiltIn.uniqueID
+        }
+        if let anyBuiltIn = physical.first(where: { $0.isBuiltIn }) {
+            return anyBuiltIn.uniqueID
+        }
+        return physical.first?.uniqueID
+    }
 
     public func startMirror() {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
@@ -47,20 +104,52 @@ public final class CameraMirrorService: ObservableObject {
         }
     }
 
+    private static func discoverVideoDevices() -> [AVCaptureDevice] {
+        var types: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
+        if #available(macOS 14.0, *) {
+            types.append(.external)
+        } else {
+            types.append(.externalUnknown)
+        }
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: types,
+            mediaType: .video,
+            position: .unspecified
+        )
+        return discovery.devices
+    }
+
     private func activateSession() {
         permission = .authorized
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
-            if !self.configured {
+            let devices = Self.discoverVideoDevices()
+            let candidates = devices.map { dev in
+                VideoCameraCandidate(
+                    uniqueID: dev.uniqueID,
+                    localizedName: dev.localizedName,
+                    manufacturer: dev.manufacturer,
+                    isBuiltIn: dev.deviceType == .builtInWideAngleCamera,
+                    isFrontPosition: dev.position == .front
+                )
+            }
+
+            guard let chosenID = Self.selectPreferredCameraID(from: candidates),
+                  let cam = devices.first(where: { $0.uniqueID == chosenID }) else {
+                DispatchQueue.main.async {
+                    self.permission = .unavailable
+                    self.isRunning = false
+                }
+                return
+            }
+
+            if self.activeDeviceID != cam.uniqueID || self.session.inputs.isEmpty {
                 self.session.beginConfiguration()
                 self.session.sessionPreset = .medium
-                let discovery = AVCaptureDevice.DiscoverySession(
-                    deviceTypes: [.builtInWideAngleCamera, .externalUnknown],
-                    mediaType: .video,
-                    position: .unspecified
-                )
-                guard let cam = discovery.devices.first ?? AVCaptureDevice.default(for: .video),
-                      let input = try? AVCaptureDeviceInput(device: cam),
+                for oldInput in self.session.inputs {
+                    self.session.removeInput(oldInput)
+                }
+                guard let input = try? AVCaptureDeviceInput(device: cam),
                       self.session.canAddInput(input) else {
                     self.session.commitConfiguration()
                     DispatchQueue.main.async {
@@ -71,10 +160,11 @@ public final class CameraMirrorService: ObservableObject {
                 }
                 self.session.addInput(input)
                 self.session.commitConfiguration()
-                self.configured = true
+                self.activeDeviceID = cam.uniqueID
                 let title = cam.localizedName
                 DispatchQueue.main.async { self.cameraName = title }
             }
+
             if !self.session.isRunning {
                 self.session.startRunning()
             }

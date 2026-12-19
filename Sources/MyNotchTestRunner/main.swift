@@ -971,5 +971,43 @@ run("Full-Spectrum Mixed Music Equalizer (Left/Center/Right Active) & Zero-Resiz
     expect(abs((collapsedGeom.islandLeft + collapsedGeom.islandRight) * 0.5 - (expandedGeom.islandLeft + expandedGeom.islandRight) * 0.5) < 0.01, "island remains centered inside fixed pet canvas")
 }
 
+// 22. Фильтрация виртуальных камер (OBS Virtual Camera и др.) в Зеркале в пользу физической FaceTime HD Camera
+run("CameraMirrorService Ignores Orphaned OBS Virtual Camera & Picks FaceTime HD Camera") {
+    let obsVirtual = VideoCameraCandidate(
+        uniqueID: "obs-virt-1",
+        localizedName: "OBS Virtual Camera",
+        manufacturer: "OBS Project",
+        isBuiltIn: false
+    )
+    let faceTime = VideoCameraCandidate(
+        uniqueID: "apple-facetime-hd",
+        localizedName: "FaceTime HD Camera",
+        manufacturer: "Apple Inc.",
+        isBuiltIn: true,
+        isFrontPosition: true
+    )
+    let externalUSB = VideoCameraCandidate(
+        uniqueID: "logitech-brio",
+        localizedName: "Logitech BRIO",
+        manufacturer: "Logitech",
+        isBuiltIn: false
+    )
+
+    expect(obsVirtual.isVirtualCamera, "OBS Virtual Camera recognized as virtual stub")
+    expect(!faceTime.isVirtualCamera && !externalUSB.isVirtualCamera, "physical cameras are not flagged virtual")
+
+    // Даже если OBS Virtual Camera стоит ПЕРВОЙ в системном списке AVCaptureDevice, выбирается FaceTime HD Camera
+    let picked = CameraMirrorService.selectPreferredCameraID(from: [obsVirtual, externalUSB, faceTime])
+    expect(picked == "apple-facetime-hd", "FaceTime HD Camera selected over first-listed OBS Virtual Camera, got \(picked ?? "nil")")
+
+    // В режиме закрытой крышки с внешним 4K-монитором (только OBS + USB камера) выбирается реальная USB-камера
+    let pickedClamshell = CameraMirrorService.selectPreferredCameraID(from: [obsVirtual, externalUSB])
+    expect(pickedClamshell == "logitech-brio", "physical external camera chosen over OBS Virtual Camera")
+
+    // Если физическая камера недоступна совсем (осталась только заглушка OBS), возвращается nil вместо зависшей заглушки OBS
+    let pickedOnlyVirtual = CameraMirrorService.selectPreferredCameraID(from: [obsVirtual])
+    expect(pickedOnlyVirtual == nil, "virtual-only OBS stub rejected cleanly")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)
