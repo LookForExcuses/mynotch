@@ -1,11 +1,11 @@
 (() => {
   const TRACKS = [
     {
-      title: "Fake",
-      artist: "Lo-Pro",
+      title: "Emerald Rush",
+      artist: "Jon Hopkins",
       player: "Spotify",
-      tint: "#ff6b57",
-      art: "linear-gradient(135deg, #ff6b57 0%, #8c1f12 58%, #180a0d 100%)"
+      tint: "#59d499",
+      art: "linear-gradient(135deg, #59d499 0%, #14532d 58%, #07170e 100%)"
     },
     {
       title: "Starlight",
@@ -15,20 +15,17 @@
       art: "linear-gradient(135deg, #57c1ff 0%, #1d4ed8 58%, #0b132b 100%)"
     },
     {
-      title: "Emerald Rush",
-      artist: "Jon Hopkins",
+      title: "Fake",
+      artist: "Lo-Pro",
       player: "Spotify",
-      tint: "#59d499",
-      art: "linear-gradient(135deg, #59d499 0%, #14532d 58%, #07170e 100%)"
+      tint: "#ff7a6b",
+      art: "linear-gradient(135deg, #ff7a6b 0%, #8c1f12 58%, #180a0d 100%)"
     }
   ];
 
-  const RUB_RATES = { RUB: 1, USD: 96, EUR: 104 };
-  const SYMBOLS = { RUB: "₽", USD: "$", EUR: "€" };
   const INSTALL_CMD = "curl -fsSL https://mynotch.vercel.app/install.sh | bash";
-
   const root = document.documentElement;
-  const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const prefersReduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   function trackEvent(name, data) {
     try {
@@ -42,7 +39,7 @@
     link.addEventListener("click", () => trackEvent("download_macos_zip"));
   });
 
-  // 1. Тема (Светлая / Тёмная) и диагональные световые лучи на Canvas в Hero
+  // 1. Светлая / Тёмная тема + световые лучи Hero
   const raysCanvas = document.getElementById("hero-rays");
   const themeBtn = document.getElementById("theme-toggle");
 
@@ -56,28 +53,26 @@
     const isLight = root.getAttribute("data-theme") === "light";
 
     ctx.save();
-    ctx.translate(w * 0.5, -90);
-    ctx.rotate(-0.34);
+    ctx.translate(w * 0.5, -80);
+    ctx.rotate(-0.32);
 
     const beams = isLight
       ? [
-          { x: -340, width: 220, color: "rgba(20, 122, 72, 0.14)" },
-          { x: -70, width: 280, color: "rgba(56, 140, 230, 0.13)" },
-          { x: 190, width: 190, color: "rgba(215, 78, 58, 0.12)" }
+          { x: -300, width: 230, color: "rgba(18, 117, 68, 0.13)" },
+          { x: -30, width: 290, color: "rgba(56, 140, 230, 0.11)" }
         ]
       : [
-          { x: -360, width: 240, color: "rgba(255, 107, 87, 0.22)" },
-          { x: -80, width: 300, color: "rgba(89, 212, 153, 0.20)" },
-          { x: 200, width: 210, color: "rgba(87, 193, 255, 0.18)" }
+          { x: -310, width: 250, color: "rgba(89, 212, 153, 0.20)" },
+          { x: -20, width: 310, color: "rgba(87, 193, 255, 0.14)" }
         ];
 
     beams.forEach((b) => {
-      const grad = ctx.createLinearGradient(b.x, 0, b.x + b.width, 760);
+      const grad = ctx.createLinearGradient(b.x, 0, b.x + b.width, 720);
       grad.addColorStop(0, b.color);
-      grad.addColorStop(0.65, b.color);
+      grad.addColorStop(0.62, b.color);
       grad.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = grad;
-      ctx.fillRect(b.x, 0, b.width, 820);
+      ctx.fillRect(b.x, 0, b.width, 780);
     });
     ctx.restore();
   }
@@ -100,7 +95,7 @@
     setTheme(root.getAttribute("data-theme") === "light" ? "dark" : "light");
   });
 
-  // 3. Мобильное меню и модальное окно Терминала (с поддержкой Escape и возвратом фокуса)
+  // 2. Мобильное меню и модальное окно Терминала (Escape + фокус)
   const menuBtn = document.getElementById("menu-toggle");
   const siteNav = document.getElementById("site-nav");
   function setMenu(open) {
@@ -143,104 +138,136 @@
     }
   });
 
-  async function copyToClipboard(text, feedbackNode, message) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
-      if (feedbackNode) feedbackNode.textContent = message;
-    } catch (_) {
-      if (feedbackNode) feedbackNode.textContent = "Скопируйте строку вручную (Command+C)";
-    }
-  }
-
-  modalCopyBtn.addEventListener("click", () => {
+  modalCopyBtn.addEventListener("click", async () => {
     modalCmdInput.select();
     trackEvent("copy_install_command", { source: "modal" });
-    copyToClipboard(INSTALL_CMD, modalCopyStatus, "Команда скопирована. Вставьте её в Терминал macOS.");
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(INSTALL_CMD);
+      }
+      modalCopyStatus.textContent = "Команда скопирована. Вставьте её в Терминал macOS.";
+    } catch (_) {
+      modalCopyStatus.textContent = "Скопируйте строку вручную (Command+C).";
+    }
   });
 
-  document.getElementById("step-copy-curl").addEventListener("click", () => {
-    trackEvent("copy_install_command", { source: "onboarding" });
-    copyToClipboard(INSTALL_CMD, document.getElementById("step-curl-feedback"), "Скопировано в буфер обмена");
-  });
+  // =========================================================================
+  // 3. СОБСТВЕННЫЙ CINETIC-ДВИЖОК СЦЕНЫ MYNOTCH V0.8.5 (60 FPS, 1440 КАДРОВ)
+  // Построен с нуля по грамматике Leonxlnx/cinetic:
+  // - Один холст 1120x610 и один виртуальный объектив (logScale zoom + expoOut + живой creep)
+  // - Две тактовые шкалы: плавная физическая 60 FPS и дискретная цифровая (счётчики токенов / спиннер)
+  // - Курсор как персонаж: дуговые Белье-траектории, наклон по вектору скорости, сходящаяся тень при клике
+  // - Связная история в 5 главах без единого пересечения текста с элементами интерфейса
+  // =========================================================================
 
-  const copyAgentBtn = document.getElementById("copy-agent-prompt");
-  copyAgentBtn.addEventListener("click", () => {
-    const txt = document.getElementById("agent-prompt-text").textContent;
-    copyToClipboard(txt, null, "");
-    copyAgentBtn.textContent = "Поручение скопировано";
-    setTimeout(() => { copyAgentBtn.textContent = "Скопировать поручение агенту"; }, 1800);
-  });
+  const FPS = 60;
+  const TOTAL_FRAMES = 24 * FPS; // 1440 кадров = 24.0 с
 
-  // 4. Автоанимированная сцена macOS (5 живых сценариев работы MyNotch + Dock)
-  const desktopStage = document.getElementById("desktop-stage");
-  const island = document.getElementById("stage-island");
-  const stageWings = document.getElementById("stage-wings");
-  const stageExpanded = document.getElementById("stage-expanded");
+  const CHAPTERS = [
+    {
+      start: 0,
+      end: 240,
+      caption: "Глава 01: в покое у камеры играет 6-полосный стерео-спектр системного звука (бас, вокал и высокие частоты на обеих сторонах)."
+    },
+    {
+      start: 240,
+      end: 510,
+      caption: "Глава 02: курсор подходит к вырезу, остров раскрывается без пересоздания окна и показывает зелёные кольца заряда MacBook, AirPods, кейса и BLE-клавиатуры."
+    },
+    {
+      start: 510,
+      end: 870,
+      caption: "Глава 03: чип «Буфер · 3 файла» раскрывает скопированные файлы, и стопка из 3 документов перетаскивается прямо в иконку Telegram в Dock."
+    },
+    {
+      start: 870,
+      end: 1140,
+      caption: "Глава 04: прямые API-квоты OpenRouter и локальный сканер токенов Claude Code обновляют расход на дискретном такте без лишних ключей."
+    },
+    {
+      start: 1140,
+      end: 1440,
+      caption: "Глава 05: вокруг выреза гуляют корги и кот, пиная мячик в такт 9-полосному эквалайзеру, а векторный масштаб 135% адаптирует интерфейс под 4K-монитор."
+    }
+  ];
+
+  // Математические кривые Cinetic
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const mix = (p, a, b) => a + (b - a) * p;
+  const logMix = (p, a, b) => a * Math.pow(b / a, p);
+  const easeExpoOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
+  const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const at = (f, start, dur, curve = easeExpoOut) => curve(clamp01((f - start) / Math.max(1, dur)));
+
+  // Масштабирование видоискателя 1120x610 под любую ширину экрана (от 320px смартфона до 4K)
+  const viewport = document.getElementById("cinetic-viewport");
+  function syncViewportScale() {
+    if (!viewport) return;
+    const scale = viewport.clientWidth / 1120;
+    viewport.style.setProperty("--stage-scale", scale.toFixed(4));
+  }
+  syncViewportScale();
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(syncViewportScale).observe(viewport);
+  } else {
+    window.addEventListener("resize", syncViewportScale);
+  }
+
+  // Ссылки на узлы сцены
+  const camEl = document.getElementById("cinetic-camera");
+  const islandEl = document.getElementById("cinetic-island");
+  const glowEl = document.getElementById("island-radial-glow");
+  const wingsEl = document.getElementById("stage-wings");
+  const expandedEl = document.getElementById("stage-expanded");
   const wingArt = document.getElementById("wing-art");
   const expArt = document.getElementById("exp-art");
   const expTitle = document.getElementById("exp-title");
   const expArtist = document.getElementById("exp-artist");
   const expPlayerBadge = document.getElementById("exp-player-badge");
   const menubarApp = document.getElementById("menubar-app");
-  const expSubTop = document.getElementById("exp-sub-top");
+  const menubarScalePill = document.getElementById("menubar-scale-pill");
+  const expScaleBtn = document.getElementById("exp-scale-btn");
 
-  const chipSubCompact = document.getElementById("chip-sub-compact");
-  const chipAirpods = document.getElementById("chip-airpods");
-  const chipWatch = document.getElementById("chip-watch");
-  const chipMeeting = document.getElementById("chip-meeting");
-  const chipDownload = document.getElementById("chip-download");
-  const chipPomo = document.getElementById("chip-pomo");
-  const chipPomoText = document.getElementById("chip-pomo-text");
+  const wingBars = Array.from(document.querySelectorAll("#wing-eq span"));
+  const mainBars = Array.from(document.querySelectorAll("#main-eq span"));
+  const ringFills = Array.from(document.querySelectorAll(".ring-fill"));
 
-  const toast = document.getElementById("macos-toast");
-  const toastTitle = document.getElementById("toast-title");
-  const toastBody = document.getElementById("toast-body");
-  const agentPopover = document.getElementById("agent-popover");
-  const termTyped = document.getElementById("term-typed");
-  const termOutput = document.getElementById("term-output");
-  const simCursor = document.getElementById("sim-cursor");
-  const cursorRipple = document.getElementById("cursor-ripple");
+  const chipClipBtn = document.getElementById("chip-clipboard-btn");
+  const clipDrawer = document.getElementById("inline-clipboard-drawer");
+  const flyingStack = document.getElementById("flying-file-stack");
+  const dockTarget = document.getElementById("dock-drop-target");
+  const dockBadge = document.getElementById("dock-accepted-badge");
 
-  const sceneCaption = document.getElementById("scene-caption");
-  const dockItems = Array.from(document.querySelectorAll(".dock-item"));
-  const progressBar = document.getElementById("scene-progress-bar");
+  const quotaSpinner = document.getElementById("quota-stepped-spinner");
+  const quotaCcText = document.getElementById("chip-quota-cc-text");
+  const toastEl = document.getElementById("macos-toast");
+
+  const cursorEl = document.getElementById("cinetic-cursor");
+  const shadowEl = document.getElementById("cursor-ground-shadow");
+  const bloomEl = document.getElementById("click-bloom");
+
+  const timecodeEl = document.getElementById("cinetic-timecode");
+  const progressFill = document.getElementById("scene-progress-bar");
+  const captionEl = document.getElementById("scene-caption");
+  const chapterTabs = Array.from(document.querySelectorAll(".chapter-tab"));
   const autoplayBtn = document.getElementById("demo-autoplay-btn");
+  const petsCanvas = document.getElementById("cinetic-pets-canvas");
+  const petsCtx = petsCanvas ? petsCanvas.getContext("2d") : null;
 
-  let activeScene = 0;
-  let demoPaused = prefersReduced;
-  let sceneElapsedMs = 0;
-  const SCENE_DURATION_MS = 6400;
-  let sceneTimers = [];
+  let currentFrame = prefersReduced ? 320 : 0;
+  let paused = prefersReduced;
+  let lastRafTs = 0;
   let trackIdx = 0;
-  let isPlaying = true;
-  let pomoActive = false;
-  let pomoRemaining = 25 * 60;
+  let musicPlaying = true;
+  let manualDrawerOverride = null;
+  let manualScale4K = false;
+  let pomoRunning = false;
+  let pomoSeconds = 25 * 60;
 
-  function clearSceneTimers() {
-    sceneTimers.forEach((id) => clearTimeout(id));
-    sceneTimers = [];
-  }
-
-  function schedule(ms, fn) {
-    if (demoPaused) return;
-    sceneTimers.push(setTimeout(fn, ms));
-  }
-
-  function moveCursor(xOffset, yOffset, click) {
-    simCursor.style.transform = `translate(${xOffset}px, ${yOffset}px)`;
-    if (click) {
-      cursorRipple.classList.remove("is-clicking");
-      void cursorRipple.offsetWidth;
-      cursorRipple.classList.add("is-clicking");
-    }
-  }
-
-  function setTrack(idx) {
+  function applyTrack(idx) {
     trackIdx = (idx + TRACKS.length) % TRACKS.length;
     const t = TRACKS[trackIdx];
-    island.style.setProperty("--wave-tint", t.tint);
+    islandEl.style.setProperty("--wave-tint", t.tint);
     wingArt.style.background = t.art;
     expArt.style.background = t.art;
     expTitle.textContent = t.title;
@@ -248,225 +275,552 @@
     expPlayerBadge.textContent = t.player;
     menubarApp.textContent = t.player;
   }
+  applyTrack(0);
 
-  function setIslandState(state) {
-    island.classList.remove("state-idle", "state-wings", "state-expanded", "state-compact-resize");
-    island.classList.add(state);
-    const isExp = state === "state-expanded" || state === "state-compact-resize";
-    stageWings.hidden = isExp;
-    stageExpanded.hidden = !isExp;
-    chipSubCompact.hidden = state !== "state-compact-resize";
-    expSubTop.hidden = state === "state-compact-resize";
+  // Ключевые точки виртуального объектива камеры Cinetic (f, x, y, zoom)
+  const CAMERA_KEYS = [
+    { f: 0, x: 0, y: 56, zoom: 1.34 },     // Макро на камеру и стерео-ушки
+    { f: 215, x: 0, y: 52, zoom: 1.36 },   // Живой creep на удержании
+    { f: 285, x: 0, y: 22, zoom: 1.12 },   // Плавный отъезд под раскрытие острова и зелёных колец
+    { f: 500, x: 0, y: 24, zoom: 1.14 },   // Creep на чтении колец заряда
+    { f: 565, x: 24, y: 12, zoom: 1.16 },  // Фокус на чипе «Буфер · 3 файла» и выдвижной панели
+    { f: 700, x: 10, y: -38, zoom: 1.03 }, // Панорама вниз вместе с летящей стопкой из 3 файлов в Dock
+    { f: 845, x: 0, y: -42, zoom: 1.04 },  // Удержание приёма +3 файлов в Dock
+    { f: 915, x: -58, y: 18, zoom: 1.08 }, // Наезд на квоты ИИ и баннер списания справа без обрезки краёв
+    { f: 1120, x: -64, y: 20, zoom: 1.095 },
+    { f: 1190, x: 0, y: 6, zoom: 1.00 },   // Общий студийный план: питомцы вокруг острова + масштаб 4K
+    { f: 1440, x: 0, y: 8, zoom: 1.015 }
+  ];
+
+  function sampleCamera(f) {
+    let prev = CAMERA_KEYS[0];
+    let next = CAMERA_KEYS[CAMERA_KEYS.length - 1];
+    for (let i = 0; i < CAMERA_KEYS.length - 1; i++) {
+      if (f >= CAMERA_KEYS[i].f && f <= CAMERA_KEYS[i + 1].f) {
+        prev = CAMERA_KEYS[i];
+        next = CAMERA_KEYS[i + 1];
+        break;
+      }
+    }
+    const p = easeInOutCubic(clamp01((f - prev.f) / Math.max(1, next.f - prev.f)));
+    return {
+      x: mix(p, prev.x, next.x),
+      y: mix(p, prev.y, next.y),
+      zoom: logMix(p, prev.zoom, next.zoom)
+    };
   }
 
-  function showToast(title, body) {
-    toastTitle.textContent = title;
-    toastBody.textContent = body;
-    toast.classList.add("is-shown");
+  // Траектория курсора-персонажа с дуговым прогибом (bow) и моментами физического нажатия
+  const CURSOR_KEYS = [
+    { f: 0, x: 760, y: 230, bow: 0 },
+    { f: 170, x: 724, y: 178, bow: -24 },
+    { f: 242, x: 566, y: 22, bow: -32 },   // Вход в зону камеры -> раскрытие острова
+    { f: 380, x: 486, y: 138, bow: 18 },   // Обзор зелёных колец заряда Mac и AirPods
+    { f: 525, x: 368, y: 184, bow: -22 },  // Наведение на чип «Буфер · 3 файла»
+    { f: 552, x: 368, y: 184, bow: 0 },    // Клик по чипу буфера (f=548)
+    { f: 632, x: 752, y: 228, bow: -26 },  // Захват капсулы «В Dock (3)»
+    { f: 656, x: 752, y: 228, bow: 0 },
+    { f: 772, x: 560, y: 556, bow: 58 },   // Перенос стопки из 3 файлов по дуге прямо в Telegram в Dock!
+    { f: 842, x: 572, y: 548, bow: 0 },
+    { f: 930, x: 590, y: 186, bow: -44 },  // Переход к чипам OpenRouter / Claude Code
+    { f: 1170, x: 742, y: 28, bow: -26 },  // Клик по пресету 135% (4K) в шапке острова (f=1192)
+    { f: 1320, x: 764, y: 196, bow: 22 },
+    { f: 1440, x: 760, y: 230, bow: 0 }
+  ];
+
+  const CLICK_FRAMES = [548, 650, 1192];
+
+  function sampleCursor(f) {
+    let prev = CURSOR_KEYS[0];
+    let next = CURSOR_KEYS[CURSOR_KEYS.length - 1];
+    for (let i = 0; i < CURSOR_KEYS.length - 1; i++) {
+      if (f >= CURSOR_KEYS[i].f && f <= CURSOR_KEYS[i + 1].f) {
+        prev = CURSOR_KEYS[i];
+        next = CURSOR_KEYS[i + 1];
+        break;
+      }
+    }
+    const raw = clamp01((f - prev.f) / Math.max(1, next.f - prev.f));
+    const p = easeInOutCubic(raw);
+    const arc = Math.sin(p * Math.PI) * (next.bow || 0);
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    // Микро-дрейф на удержаниях, чтобы курсор никогда не замирал мёртво
+    const idleX = Math.sin(f * 0.045) * 1.6;
+    const idleY = Math.cos(f * 0.038) * 1.4;
+    const x = mix(p, prev.x, next.x) + nx * arc + idleX;
+    const y = mix(p, prev.y, next.y) + ny * arc + idleY;
+
+    // Наклон кончика курсора по скорости
+    const vx = (dx / Math.max(12, next.f - prev.f)) * (1 - Math.abs(2 * raw - 1));
+    const tilt = Math.max(-9, Math.min(9, vx * 1.15));
+
+    // Физический нажим (dip) в моменты клика и захвата перетаскивания
+    let press = 0;
+    CLICK_FRAMES.forEach((cf) => {
+      const df = f - cf;
+      if (df >= 0 && df <= 12) {
+        press = Math.max(press, Math.sin((df / 12) * Math.PI));
+      }
+    });
+    const dragging = f >= 652 && f <= 776 ? at(f, 652, 10) * (1 - at(f, 768, 10)) : 0;
+    return { x, y, tilt, press: Math.max(press, dragging * 0.65), dragging };
   }
 
-  function hideToast() {
-    toast.classList.remove("is-shown");
-  }
+  // Полноширинный синтезатор спектра 124 BPM (бочка + вокал + хай-хэты + стереопанорама L/R)
+  function updateAudioSpectrum(f) {
+    if (!musicPlaying) {
+      wingBars.forEach((b) => { b.style.height = "4px"; });
+      mainBars.forEach((b) => { b.style.height = "4px"; });
+      return 0;
+    }
+    const t = f / FPS;
+    const beat = (t * (124 / 60)) % 1;
+    const bar2 = (t * (62 / 60)) % 1;
+    const kick = Math.pow(Math.max(0, 1 - beat * 3.1), 2.1);
+    const snare = bar2 >= 0.5 ? Math.pow(Math.max(0, 1 - (bar2 - 0.5) * 5.4), 1.9) : 0;
+    const vocal = 0.32 + 0.52 * Math.abs(Math.sin(t * 4.3 + Math.cos(t * 1.9)));
+    const synth = 0.28 + 0.55 * Math.abs(Math.sin(t * 6.1 + 0.8));
+    const hats = 0.26 + 0.68 * Math.pow(Math.max(0, Math.sin(t * Math.PI * 4.13)), 3.2);
+    const stereoPan = Math.sin(t * 1.6) * 0.16;
 
-  function runScene(index) {
-    clearSceneTimers();
-    activeScene = (index + 5) % 5;
-    sceneElapsedMs = 0;
-    progressBar.style.width = "0%";
+    // Все 9 полос (левая, центральная и правая зоны живые, как в AudioBeatService v0.8.5)
+    const nine = [
+      0.16 + 0.72 * hats * (1 - stereoPan),
+      0.18 + 0.66 * vocal * (1 - stereoPan * 0.7),
+      0.20 + 0.64 * snare + 0.18 * kick,
+      0.22 + 0.78 * kick,
+      0.24 + 0.58 * vocal + 0.24 * snare,
+      0.20 + 0.74 * kick * 0.92,
+      0.18 + 0.68 * synth * (1 + stereoPan * 0.7),
+      0.18 + 0.70 * (snare * 0.5 + hats * 0.65) * (1 + stereoPan),
+      0.16 + 0.74 * hats * (0.82 + 0.18 * Math.cos(t * 9.2)) * (1 + stereoPan)
+    ];
 
-    dockItems.forEach((btn, i) => {
-      const on = i === activeScene;
-      btn.classList.toggle("is-active", on);
-      btn.setAttribute("aria-selected", String(on));
+    mainBars.forEach((bar, i) => {
+      const h = Math.round(4 + Math.min(1, nine[i]) * 15);
+      bar.style.height = `${h}px`;
     });
 
-    hideToast();
-    agentPopover.hidden = true;
-    chipMeeting.hidden = true;
-    chipDownload.hidden = true;
-    expSubTop.classList.remove("is-alert");
-    desktopStage.classList.toggle("wave-active", isPlaying && !demoPaused);
+    const six = [nine[0], nine[2], nine[3], nine[4], nine[6], nine[8]];
+    wingBars.forEach((bar, i) => {
+      const h = Math.round(3.5 + Math.min(1, six[i]) * 13.5);
+      bar.style.height = `${h}px`;
+    });
 
-    if (activeScene === 0) {
-      // Сцена 1: Ушки iPhone -> наведение курсора -> раскрытие и смена обложки
-      setTrack(0);
-      setIslandState("state-wings");
-      moveCursor(170, 185, false);
-      sceneCaption.textContent = "Сцена 1 из 5: в покое у камеры видны обложка и 6-полосная волна в стиле iPhone 16 Pro Max. Курсор раскрывает полный плеер.";
+    return Math.max(kick, snare * 0.7);
+  }
 
-      schedule(1500, () => moveCursor(0, 18, false));
-      schedule(2250, () => {
-        setIslandState("state-expanded");
-        moveCursor(156, 98, false);
-      });
-      schedule(3900, () => {
-        moveCursor(156, 98, true);
-        setTrack(1);
-      });
-    } else if (activeScene === 1) {
-      // Сцена 2: Подключение AirPods Pro и Apple Watch
-      setTrack(1);
-      setIslandState("state-expanded");
-      chipAirpods.textContent = "AirPods: поиск...";
-      chipWatch.textContent = "Watch ⚡︎ 84%";
-      moveCursor(-75, 145, false);
-      sceneCaption.textContent = "Сцена 2 из 5: MyNotch считывает заряд левого, правого наушника и кейса AirPods по Bluetooth-маяку, а также заряд Apple Watch.";
+  // Векторная отрисовка питомцев вокруг динамического острова (Корги, Кот, будка, когтеточка и мячик)
+  function drawPetsAroundIsland(f, islandW, islandH, beatPulse) {
+    if (!petsCtx || !petsCanvas) return;
+    const ctx = petsCtx;
+    ctx.clearRect(0, 0, petsCanvas.width, petsCanvas.height);
 
-      schedule(900, () => {
-        chipAirpods.textContent = "AirPods 87% (L87 · R97 · Кейс 59%)";
-        showToast("AirPods Pro подключены", "Левый 87% · Правый 97% · Кейс 59%");
-      });
-      schedule(4400, hideToast);
-    } else if (activeScene === 2) {
-      // Сцена 3: ИИ-агент Claude Code добавляет подписку через CLI -> обновление острова и бюджета
-      setTrack(2);
-      setIslandState("state-expanded");
-      chipAirpods.textContent = "AirPods 87%";
-      agentPopover.hidden = false;
-      termTyped.textContent = "";
-      termOutput.textContent = "";
-      moveCursor(-30, 285, false);
-      sceneCaption.textContent = "Сцена 3 из 5: агент Claude Code выполняет команду tools/mynotch-sub add, остров подхватывает JSON за секунду и проверяет лимит бюджета.";
+    // Питомцы особенно в фокусе в Главе 5, но спокойно живут на плечах острова на протяжении всей сцены
+    const centerX = 460; // центр 920px холста совпадает с x=560 сцены
+    const leftEdge = centerX - islandW * 0.5;
+    const rightEdge = centerX + islandW * 0.5;
+    const shoulderY = 36;
+    const underY = islandH + 22;
+    const t = f / FPS;
+    const dance = musicPlaying ? -beatPulse * 3.2 : 0;
 
-      const cmd = 'tools/mynotch-sub add "Claude Pro" 20 --next 2026-12-17 --by "Claude Code"';
-      if (demoPaused) {
-        termTyped.textContent = cmd;
-        termOutput.textContent = "saved Claude Pro (записано в ~/.mynotch/changelog.jsonl)";
-        expSubTop.textContent = "⚠︎ Claude Pro · 20$ · завтра";
-        expSubTop.classList.add("is-alert");
-      } else {
-        const stepMs = 28;
-        for (let i = 1; i <= cmd.length; i++) {
-          schedule(300 + i * stepMs, () => {
-            termTyped.textContent = cmd.slice(0, i);
-          });
-        }
-        const doneAt = 300 + cmd.length * stepMs + 250;
-        schedule(doneAt, () => {
-          termOutput.textContent = "saved Claude Pro (записано в ~/.mynotch/changelog.jsonl)";
-          expSubTop.textContent = "⚠︎ Claude Pro · 20$ · завтра";
-          expSubTop.classList.add("is-alert");
-          showToast("Завтра списание: Claude Pro (20 $)", "Тихий режим 22:00..08:00 учтён");
-        });
+    function groundY(x) {
+      if (x <= leftEdge - 16 || x >= rightEdge + 16) return shoulderY;
+      if (x >= leftEdge + 6 && x <= rightEdge - 6) return underY;
+      if (x < leftEdge + 6) {
+        const u = clamp01((x - (leftEdge - 16)) / 22);
+        return mix(0.5 - 0.5 * Math.cos(u * Math.PI), shoulderY, underY);
       }
-    } else if (activeScene === 3) {
-      // Сцена 4: Календарь EventKit, активная загрузка ~/Downloads и запуск Помодоро
-      setTrack(0);
-      setIslandState("state-expanded");
-      chipAirpods.textContent = "AirPods 87%";
-      chipMeeting.hidden = false;
-      chipDownload.hidden = false;
-      chipDownload.textContent = "MyNotch.zip · 34%";
-      moveCursor(105, 148, false);
-      sceneCaption.textContent = "Сцена 4 из 5: ближайшая встреча из Календаря, живой прогресс скачивания файла в ~/Downloads и запуск таймера Помодоро кликом.";
+      const u = clamp01((x - (rightEdge - 6)) / 22);
+      return mix(0.5 - 0.5 * Math.cos(u * Math.PI), underY, shoulderY);
+    }
 
-      schedule(1300, () => {
-        moveCursor(105, 148, true);
-        pomoActive = true;
-        chipDownload.textContent = "MyNotch.zip · 76%";
-      });
-      schedule(2900, () => {
-        chipDownload.textContent = "✓ MyNotch.zip · Готово";
-        showToast("Загрузка завершена", "MyNotch.zip сохранён в ~/Downloads");
-      });
-    } else {
-      // Сцена 5: Плавное сжатие острова за ручку без наложений
-      setTrack(0);
-      setIslandState("state-expanded");
-      moveCursor(210, 212, false);
-      sceneCaption.textContent = "Сцена 5 из 5: при уменьшении размера за угловую ручку подписка автоматически переносится в ряд чипов, исключая наезд на камеру и часы.";
+    // 1. Деревянная будка корги слева от острова с тёплым фонариком
+    const houseX = Math.max(46, leftEdge - 72);
+    ctx.save();
+    ctx.translate(houseX, shoulderY);
+    ctx.fillStyle = "#5c3a24";
+    ctx.beginPath();
+    ctx.roundRect(-13, -16, 26, 16, 3);
+    ctx.fill();
+    ctx.fillStyle = "#8c4a27";
+    ctx.beginPath();
+    ctx.moveTo(-16, -15);
+    ctx.lineTo(0, -26);
+    ctx.lineTo(16, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#1b110b";
+    ctx.beginPath();
+    ctx.arc(0, -6, 5.5, Math.PI, 0);
+    ctx.lineTo(5.5, 0);
+    ctx.lineTo(-5.5, 0);
+    ctx.fill();
+    // Тёплый фонарик у будки
+    ctx.fillStyle = "rgba(255, 198, 88, 0.9)";
+    ctx.beginPath();
+    ctx.arc(13, -12, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-      schedule(1400, () => {
-        moveCursor(168, 178, true);
-        setIslandState("state-compact-resize");
-      });
-      schedule(4200, () => {
-        moveCursor(210, 212, false);
-        setIslandState("state-expanded");
+    // 2. Когтеточка кота справа от острова с качающимся помпоном
+    const postX = Math.min(874, rightEdge + 72);
+    const pomSwing = Math.sin(t * 3.6) * 5;
+    ctx.save();
+    ctx.translate(postX, shoulderY);
+    ctx.fillStyle = "#3f4451";
+    ctx.fillRect(-11, -3, 22, 3);
+    ctx.fillStyle = "#b5966b";
+    ctx.fillRect(-2.5, -23, 5, 20);
+    ctx.fillStyle = "#4b5162";
+    ctx.beginPath();
+    ctx.roundRect(-9, -26, 18, 4, 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(7, -22);
+    ctx.lineTo(7 + pomSwing * 0.6, -13);
+    ctx.stroke();
+    ctx.fillStyle = "#59d499";
+    ctx.beginPath();
+    ctx.arc(7 + pomSwing * 0.6, -12, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 3. Корги гуляет по левому плечу и под островом
+    const dogX = leftEdge - 36 + Math.sin(t * 0.95) * 24;
+    const dogDir = Math.cos(t * 0.95) >= 0 ? 1 : -1;
+    const dogY = groundY(dogX) + dance;
+    const legSwing = Math.sin(t * 9) * 2.5;
+    ctx.save();
+    ctx.translate(dogX, dogY);
+    ctx.scale(dogDir, 1);
+    ctx.fillStyle = "#e09145";
+    ctx.beginPath();
+    ctx.roundRect(-10, -11, 19, 8, 4);
+    ctx.fill();
+    ctx.fillStyle = "#fff5e8";
+    ctx.fillRect(-5, -7, 10, 3.5);
+    // Голова и ушки корги
+    ctx.fillStyle = "#e09145";
+    ctx.beginPath();
+    ctx.arc(9, -12, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -16); ctx.lineTo(8, -22); ctx.lineTo(10, -16);
+    ctx.moveTo(10, -16); ctx.lineTo(13, -21); ctx.lineTo(13.5, -15);
+    ctx.fill();
+    ctx.fillStyle = "#141416";
+    ctx.beginPath();
+    ctx.arc(11.5, -12.5, 1.1, 0, Math.PI * 2);
+    ctx.arc(14.3, -11.5, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Лапки
+    ctx.strokeStyle = "#c97a32";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-6, -3); ctx.lineTo(-6 + legSwing, 0);
+    ctx.moveTo(5, -3); ctx.lineTo(5 - legSwing, 0);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Кот гуляет по правому плечу и играет с мячиком
+    const catX = rightEdge + 34 + Math.cos(t * 1.1) * 22;
+    const catDir = -Math.sin(t * 1.1) >= 0 ? 1 : -1;
+    const catY = groundY(catX) + dance * 0.85;
+    ctx.save();
+    ctx.translate(catX, catY);
+    ctx.scale(catDir, 1);
+    // Хвост
+    ctx.strokeStyle = "#8a93a6";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-9, -9);
+    ctx.quadraticCurveTo(-15, -16 + Math.sin(t * 6) * 3, -12, -21);
+    ctx.stroke();
+    // Тело и голова кота
+    ctx.fillStyle = "#9aa3b5";
+    ctx.beginPath();
+    ctx.roundRect(-8, -11, 16, 8, 4);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(7.5, -13, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4, -16); ctx.lineTo(5.5, -21); ctx.lineTo(8, -17);
+    ctx.moveTo(8, -17); ctx.lineTo(11, -21); ctx.lineTo(11.8, -16);
+    ctx.fill();
+    ctx.fillStyle = "#59d499";
+    ctx.beginPath();
+    ctx.arc(9.5, -13.2, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#7d8699";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-5, -3); ctx.lineTo(-5 - legSwing, 0);
+    ctx.moveTo(5, -3); ctx.lineTo(5 + legSwing, 0);
+    ctx.stroke();
+    ctx.restore();
+
+    // 5. Прыгающий мячик
+    const ballX = rightEdge + 18 + Math.sin(t * 2.1) * 16;
+    const ballBounce = Math.abs(Math.sin(t * 4.4)) * 7;
+    const ballY = groundY(ballX) - 4.5 - ballBounce;
+    ctx.save();
+    ctx.translate(ballX, ballY);
+    ctx.fillStyle = "#ff6b57";
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(-1.2, -1.2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  let activeChapterIdx = -1;
+
+  function renderCineticFrame(f) {
+    // 1. Текущая глава и таймкод
+    const sec = Math.floor(f / FPS);
+    timecodeEl.textContent = `00:${String(sec).padStart(2, "0")} / 00:24`;
+    progressFill.style.width = `${((f / TOTAL_FRAMES) * 100).toFixed(2)}%`;
+
+    let chIdx = 0;
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      if (f >= CHAPTERS[i].start && f < CHAPTERS[i].end) {
+        chIdx = i;
+        break;
+      }
+    }
+    if (chIdx !== activeChapterIdx) {
+      activeChapterIdx = chIdx;
+      captionEl.textContent = CHAPTERS[chIdx].caption;
+      chapterTabs.forEach((btn, idx) => {
+        const on = idx === chIdx;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", String(on));
       });
     }
+
+    // 2. Виртуальная камера
+    const cam = sampleCamera(f);
+    camEl.style.transform = `translate3d(${cam.x.toFixed(2)}px, ${cam.y.toFixed(2)}px, 0) scale(${cam.zoom.toFixed(4)})`;
+
+    // 3. Морфинг геометрии острова и выдвижной панели Буфера обмена
+    const expandIn = at(f, 240, 34, easeExpoOut);
+    const collapseEnd = f > 1395 ? at(f, 1395, 38, easeInOutCubic) : 0;
+    const expandProgress = clamp01(expandIn * (1 - collapseEnd));
+
+    const autoDrawerOpen = f >= 550 && f <= 835;
+    const drawerOpen = manualDrawerOverride !== null ? manualDrawerOverride : autoDrawerOpen;
+    clipDrawer.hidden = !(drawerOpen && expandProgress > 0.65);
+    chipClipBtn.classList.toggle("is-active-drawer", !clipDrawer.hidden);
+
+    // Демонстрация векторного масштаба 135% (4K) в Главе 5
+    const auto4K = f >= 1194 && f <= 1390;
+    const is4K = manualScale4K || auto4K;
+    const uiScaleFactor = is4K ? mix(at(f, 1194, 24, easeExpoOut), 1.0, 1.12) : 1.0;
+    expScaleBtn.textContent = is4K ? "135% · 4K" : "100%";
+    expScaleBtn.classList.toggle("is-4k", is4K);
+    menubarScalePill.hidden = !is4K;
+
+    const targetExpW = 516 * uiScaleFactor;
+    const targetExpH = (clipDrawer.hidden ? 236 : 308) * uiScaleFactor;
+    const curW = mix(expandProgress, 292, targetExpW);
+    const curH = mix(expandProgress, 36, targetExpH);
+    const curBotR = mix(expandProgress, 16, 24);
+
+    islandEl.style.width = `${curW.toFixed(1)}px`;
+    islandEl.style.height = `${curH.toFixed(1)}px`;
+    islandEl.style.borderRadius = `0 0 ${curBotR.toFixed(1)}px ${curBotR.toFixed(1)}px`;
+
+    wingsEl.style.opacity = String((1 - clamp01(expandProgress * 2.2)).toFixed(3));
+    const expAlpha = clamp01((expandProgress - 0.18) / 0.82);
+    expandedEl.style.opacity = String(expAlpha.toFixed(3));
+    expandedEl.style.transform = `translateX(-50%) scale(${(mix(expAlpha, 0.95, 1.0) * uiScaleFactor).toFixed(4)})`;
+    expandedEl.classList.toggle("is-interactive", expAlpha > 0.85);
+    glowEl.style.opacity = String((expAlpha * 0.95).toFixed(3));
+
+    // Заполнение зелёных колец заряда macOS при раскрытии
+    const ringAnim = at(f, 252, 42, easeExpoOut);
+    ringFills.forEach((circle) => {
+      const targetLen = Number(circle.dataset.target || 80);
+      const totalCirc = 91.1;
+      const curLen = targetLen * (expandProgress > 0.3 ? Math.max(0.2, ringAnim) : 0.2);
+      circle.style.strokeDashoffset = (totalCirc - curLen).toFixed(2);
+    });
+
+    // 4. Летящая стопка из 3 файлов из Буфера обмена прямо в Telegram в Dock (Глава 3: f=654..776)
+    if (f >= 654 && f <= 786) {
+      const dragP = at(f, 654, 118, easeInOutCubic);
+      const fadeOut = f > 770 ? 1 - at(f, 770, 16) : 1;
+      const arcBow = Math.sin(dragP * Math.PI) * 54;
+      const fx = mix(dragP, 690, 520) + arcBow;
+      const fy = mix(dragP, 214, 520);
+      const rot = mix(dragP, -5.5, 0);
+      const sc = mix(dragP, 1.0, 0.84);
+      flyingStack.style.opacity = String(fadeOut.toFixed(3));
+      flyingStack.style.transform = `translate3d(${fx.toFixed(1)}px, ${fy.toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
+    } else {
+      flyingStack.style.opacity = "0";
+    }
+
+    const dockHover = f >= 746 && f <= 838;
+    dockTarget.classList.toggle("is-drop-hover", dockHover);
+    dockBadge.classList.toggle("is-visible", f >= 772 && f <= 864);
+
+    // 5. Дискретная цифровая шкала (Two Clocks): обновление токенов Claude Code и спиннера OpenRouter (Глава 4)
+    if (f >= 885 && f < 955) {
+      const steppedDeg = Math.floor((f - 885) / 3) * 45;
+      quotaSpinner.classList.remove("is-done");
+      quotaSpinner.style.transform = `rotate(${steppedDeg}deg)`;
+    } else if (f >= 955) {
+      quotaSpinner.classList.add("is-done");
+      quotaSpinner.style.transform = "none";
+    } else {
+      quotaSpinner.classList.remove("is-done");
+      quotaSpinner.style.transform = "none";
+    }
+
+    if (f < 920) {
+      quotaCcText.textContent = "Claude Code · 181.4K";
+    } else {
+      const stepIdx = Math.min(7, Math.floor((f - 920) / 8));
+      const vals = ["181.9K", "182.5K", "183.1K", "183.7K", "184.2K", "184.6K", "184.9K", "184.9K"];
+      quotaCcText.textContent = `Claude Code · ${vals[stepIdx]}`;
+    }
+
+    // Системный баннер macOS в правом верхнем углу (без пересечений с островом)
+    const showBillingToast = f >= 970 && f <= 1125;
+    toastEl.classList.toggle("is-shown", showBillingToast);
+
+    // 6. Курсор-персонаж, сходящаяся тень и вспышка контакта
+    const cur = sampleCursor(f);
+    const pressScale = 1 - 0.09 * cur.press;
+    const shadowOffset = mix(cur.press, 14, 3);
+    cursorEl.style.transform = `translate3d(${cur.x.toFixed(1)}px, ${cur.y.toFixed(1)}px, 0) rotate(${cur.tilt.toFixed(2)}deg) scale(${pressScale.toFixed(3)})`;
+    shadowEl.style.transform = `translate3d(${(cur.x + shadowOffset).toFixed(1)}px, ${(cur.y + shadowOffset * 1.15).toFixed(1)}px, 0) rotate(${cur.tilt.toFixed(2)}deg) scale(${pressScale.toFixed(3)})`;
+
+    let bloomAlpha = 0;
+    let bloomScale = 0.4;
+    CLICK_FRAMES.forEach((cf) => {
+      const df = f - cf;
+      if (df >= 0 && df <= 18) {
+        const bp = df / 18;
+        bloomAlpha = Math.sin(bp * Math.PI) * 0.9;
+        bloomScale = 0.45 + bp * 1.15;
+      }
+    });
+    bloomEl.style.opacity = bloomAlpha.toFixed(3);
+    bloomEl.style.transform = `translate3d(${cur.x.toFixed(1)}px, ${cur.y.toFixed(1)}px, 0) scale(${bloomScale.toFixed(3)})`;
+
+    // 7. Живой стерео-эквалайзер и питомцы вокруг выреза
+    const beatPulse = updateAudioSpectrum(f);
+    drawPetsAroundIsland(f, curW, curH, beatPulse);
   }
 
-  dockItems.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      runScene(Number(btn.dataset.scene));
-    });
-  });
+  function tickRaf(ts) {
+    if (!lastRafTs) lastRafTs = ts;
+    const dt = Math.min(0.05, (ts - lastRafTs) / 1000);
+    lastRafTs = ts;
 
-  function syncAutoplayUI() {
-    autoplayBtn.setAttribute("aria-pressed", String(demoPaused));
-    autoplayBtn.textContent = demoPaused ? "Запустить демо" : "Пауза демо";
-    desktopStage.classList.toggle("wave-active", isPlaying && !demoPaused);
-    if (demoPaused) clearSceneTimers();
+    if (!paused) {
+      currentFrame = (currentFrame + dt * FPS) % TOTAL_FRAMES;
+    }
+    renderCineticFrame(currentFrame);
+    requestAnimationFrame(tickRaf);
+  }
+
+  // Управление главами, паузой и живыми кнопками внутри острова
+  function syncPlayPauseButton() {
+    autoplayBtn.setAttribute("aria-pressed", String(paused));
+    autoplayBtn.textContent = paused ? "Запустить фильм" : "Пауза фильма";
   }
 
   autoplayBtn.addEventListener("click", () => {
-    demoPaused = !demoPaused;
-    syncAutoplayUI();
-    if (!demoPaused) runScene(activeScene);
+    paused = !paused;
+    manualDrawerOverride = null;
+    syncPlayPauseButton();
   });
 
-  // Ручные кнопки внутри раскрытого острова
-  document.getElementById("exp-prev").addEventListener("click", () => setTrack(trackIdx - 1));
-  document.getElementById("exp-next").addEventListener("click", () => setTrack(trackIdx + 1));
+  chapterTabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.chapter || 0);
+      manualDrawerOverride = null;
+      currentFrame = CHAPTERS[idx].start + 4;
+      renderCineticFrame(currentFrame);
+    });
+  });
+
+  chipClipBtn.addEventListener("click", () => {
+    manualDrawerOverride = clipDrawer.hidden;
+    renderCineticFrame(currentFrame);
+  });
+
+  expScaleBtn.addEventListener("click", () => {
+    manualScale4K = !manualScale4K;
+    renderCineticFrame(currentFrame);
+  });
+
+  document.getElementById("exp-prev").addEventListener("click", () => applyTrack(trackIdx - 1));
+  document.getElementById("exp-next").addEventListener("click", () => applyTrack(trackIdx + 1));
+
   const expPlayBtn = document.getElementById("exp-play");
   const expPlaySvg = document.getElementById("exp-play-svg");
   expPlayBtn.addEventListener("click", () => {
-    isPlaying = !isPlaying;
-    expPlayBtn.setAttribute("aria-pressed", String(isPlaying));
-    expPlaySvg.innerHTML = isPlaying
+    musicPlaying = !musicPlaying;
+    expPlayBtn.setAttribute("aria-pressed", String(musicPlaying));
+    expPlaySvg.innerHTML = musicPlaying
       ? '<path d="M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z"/>'
       : '<path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z"/>';
-    desktopStage.classList.toggle("wave-active", isPlaying && !demoPaused);
-  });
-
-  document.getElementById("exp-gear-btn").addEventListener("click", () => {
-    document.getElementById("onboarding").scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+    renderCineticFrame(currentFrame);
   });
 
   const expPinBtn = document.getElementById("exp-pin-btn");
   expPinBtn.addEventListener("click", () => {
     const next = expPinBtn.getAttribute("aria-pressed") !== "true";
     expPinBtn.setAttribute("aria-pressed", String(next));
-    expPinBtn.classList.toggle("is-active", next);
+    expPinBtn.classList.toggle("is-pinned", next);
   });
 
-  chipPomo.addEventListener("click", () => {
-    pomoActive = !pomoActive;
+  document.getElementById("chip-pomo").addEventListener("click", () => {
+    pomoRunning = !pomoRunning;
   });
 
-  // Главный тикер прогресса сцен и часов
-  setInterval(() => {
+  // Секундный тикер реальных часов и таймера Помодоро
+  function updateClocks() {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     const ss = String(now.getSeconds()).padStart(2, "0");
-    const compact = island.classList.contains("state-compact-resize");
-    document.getElementById("exp-clock").textContent = compact ? `${hh}:${mm}` : `${hh}:${mm}:${ss}`;
+    document.getElementById("exp-clock").textContent = `${hh}:${mm}:${ss}`;
     document.getElementById("stage-menubar-time").textContent = `${hh}:${mm}`;
 
-    if (pomoActive && pomoRemaining > 0) {
-      pomoRemaining -= 1;
-    }
-    const pm = String(Math.floor(pomoRemaining / 60)).padStart(2, "0");
-    const ps = String(pomoRemaining % 60).padStart(2, "0");
-    chipPomoText.textContent = (pomoActive ? "Пауза " : "Помодоро ") + `${pm}:${ps}`;
+    if (pomoRunning && pomoSeconds > 0) pomoSeconds -= 1;
+    const pm = String(Math.floor(pomoSeconds / 60)).padStart(2, "0");
+    const ps = String(pomoSeconds % 60).padStart(2, "0");
+    document.getElementById("chip-pomo-text").textContent = `${pm}:${ps}`;
+  }
+  updateClocks();
+  setInterval(updateClocks, 1000);
 
-    if (!demoPaused) {
-      sceneElapsedMs += 200;
-      const pct = Math.min(100, (sceneElapsedMs / SCENE_DURATION_MS) * 100);
-      progressBar.style.width = `${pct}%`;
-      if (sceneElapsedMs >= SCENE_DURATION_MS) {
-        runScene(activeScene + 1);
-      }
-    }
-  }, 200);
+  syncPlayPauseButton();
+  renderCineticFrame(currentFrame);
+  requestAnimationFrame(tickRaf);
 
-  syncAutoplayUI();
-  runScene(0);
-
-  // 5. Интерактивная 3D-клавиатура хоткеев
+  // =========================================================================
+  // 4. ИНТЕРАКТИВНАЯ КЛАВИАТУРА ХОТКЕЕВ (Carbon RegisterEventHotKey)
+  // =========================================================================
   const HK_MAP = {
     opt_cmd_n: { keys: ["opt", "cmd", "n"], label: "⌥⌘N" },
     ctrl_opt_n: { keys: ["ctrl", "opt", "n"], label: "⌃⌥N" },
@@ -481,7 +835,6 @@
   const miniNotch = document.getElementById("kbd-mini-notch");
   const miniNotchText = document.getElementById("kbd-mini-text");
   const kbdStatus = document.getElementById("kbd-live-status");
-  const profHotkey = document.getElementById("prof-hotkey");
 
   function highlightKeys() {
     const activeSet = new Set(HK_MAP[currentHK].keys);
@@ -495,11 +848,11 @@
     miniNotch.classList.toggle("is-pinned", miniPinned);
     const lbl = HK_MAP[currentHK].label;
     miniNotchText.textContent = miniPinned
-      ? `Остров закреплён (${lbl}) · музыка и чипы открыты`
+      ? `Остров закреплён (${lbl}) · плеер и буфер открыты`
       : `Свёрнут у камеры · нажмите ${lbl}`;
     kbdStatus.textContent = miniPinned
       ? `Сработала комбинация ${lbl}: остров закреплён поверх всех окон.`
-      : `Повторное нажатие ${lbl}: остров плавно свернулся обратно в вырез.`;
+      : `Повторное нажатие ${lbl}: остров свернулся обратно в вырез.`;
 
     hwKeys.filter((k) => k.classList.contains("is-lit")).forEach((k) => {
       k.classList.add("is-pressed");
@@ -515,7 +868,6 @@
         b.classList.toggle("is-selected", sel);
         b.setAttribute("aria-pressed", String(sel));
       });
-      profHotkey.value = currentHK;
       highlightKeys();
       triggerMiniPin();
     });
@@ -531,258 +883,4 @@
       triggerMiniPin();
     }
   });
-
-  // 6. Конструктор готового профиля mynotch-backup.json (Empty / Loading / Error по R-27)
-  const profTheme = document.getElementById("prof-theme");
-  const profBudget = document.getElementById("prof-budget");
-  const presetChips = Array.from(document.querySelectorAll(".preset-chip"));
-  const customForm = document.getElementById("custom-sub-form");
-  const cName = document.getElementById("c-name");
-  const cPrice = document.getElementById("c-price");
-  const cCurrency = document.getElementById("c-currency");
-  const cNext = document.getElementById("c-next");
-
-  const builderErr = document.getElementById("builder-error");
-  const builderLoad = document.getElementById("builder-loading");
-  const builderEmp = document.getElementById("builder-empty");
-  const builderList = document.getElementById("builder-list");
-  const builderTotal = document.getElementById("builder-total");
-  const downloadProfileBtn = document.getElementById("download-profile-btn");
-  const verifyFileInput = document.getElementById("verify-json-file");
-  const resetPresetsBtn = document.getElementById("reset-presets-btn");
-
-  const tomorrowISO = new Date(Date.now() + 86400 * 1000).toISOString().slice(0, 10);
-  cNext.value = tomorrowISO;
-
-  let profileSubs = [
-    { name: "Claude Pro", price: 20, currency: "USD", cycle: "month", next: tomorrowISO, note: "", source: "профиль сайта" },
-    { name: "ChatGPT Plus", price: 20, currency: "USD", cycle: "month", next: tomorrowISO, note: "", source: "профиль сайта" }
-  ];
-
-  function setBuilderError(msg) {
-    if (!msg) {
-      builderErr.hidden = true;
-      builderErr.textContent = "";
-    } else {
-      builderErr.hidden = false;
-      builderErr.textContent = "Ошибка: " + msg;
-    }
-  }
-
-  function syncPresetChips() {
-    presetChips.forEach((chip) => {
-      const [pName] = chip.dataset.preset.split("|");
-      const active = profileSubs.some((s) => s.name.toLowerCase() === pName.toLowerCase());
-      chip.classList.toggle("is-on", active);
-      chip.setAttribute("aria-pressed", String(active));
-    });
-  }
-
-  function renderProfile() {
-    syncPresetChips();
-    builderList.innerHTML = "";
-    const hasSubs = profileSubs.length > 0;
-    builderEmp.hidden = hasSubs;
-    resetPresetsBtn.disabled = !hasSubs;
-
-    const spentRub = Math.round(profileSubs.reduce((sum, item) => {
-      const rate = RUB_RATES[item.currency] || 1;
-      const mult = item.cycle === "week" ? 52 / 12 : item.cycle === "year" ? 1 / 12 : 1;
-      return sum + item.price * mult * rate;
-    }, 0));
-
-    const budgetRub = Number(profBudget.value) || 0;
-    const over = budgetRub > 0 && spentRub > budgetRub;
-    builderTotal.classList.toggle("is-over", over);
-    builderTotal.textContent = budgetRub > 0
-      ? (over
-          ? `Итого в месяц: ${spentRub} ₽ из ${budgetRub} ₽ (превышение на ${spentRub - budgetRub} ₽)`
-          : `Итого в месяц: ${spentRub} ₽ из ${budgetRub} ₽`)
-      : `Итого в месяц: ${spentRub} ₽ (лимит не задан)`;
-
-    profileSubs.forEach((item) => {
-      const li = document.createElement("li");
-      li.className = "builder-item";
-
-      const info = document.createElement("div");
-      info.className = "builder-item-info";
-
-      const nm = document.createElement("span");
-      nm.className = "builder-item-name";
-      nm.textContent = `${item.name} · ${item.price} ${SYMBOLS[item.currency] || item.currency} / мес`;
-
-      const sb = document.createElement("span");
-      sb.className = "builder-item-sub";
-      sb.textContent = `Следующее списание: ${item.next}`;
-
-      info.appendChild(nm);
-      info.appendChild(sb);
-
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "ghost-btn";
-      del.setAttribute("aria-label", `Убрать ${item.name} из профиля`);
-      del.textContent = "Убрать";
-      del.addEventListener("click", () => {
-        profileSubs = profileSubs.filter((x) => x.name.toLowerCase() !== item.name.toLowerCase());
-        renderProfile();
-      });
-
-      li.appendChild(info);
-      li.appendChild(del);
-      builderList.appendChild(li);
-    });
-  }
-
-  presetChips.forEach((chip) => {
-    chip.addEventListener("click", () => {
-      setBuilderError("");
-      const [name, pr, cur, cyc] = chip.dataset.preset.split("|");
-      const exists = profileSubs.some((s) => s.name.toLowerCase() === name.toLowerCase());
-      if (exists) {
-        profileSubs = profileSubs.filter((s) => s.name.toLowerCase() !== name.toLowerCase());
-      } else {
-        profileSubs.push({
-          name,
-          price: Number(pr),
-          currency: cur,
-          cycle: cyc,
-          next: tomorrowISO,
-          note: "",
-          source: "профиль сайта"
-        });
-      }
-      renderProfile();
-    });
-  });
-
-  customForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const name = cName.value.trim();
-    const price = Number(cPrice.value);
-    const currency = cCurrency.value;
-    const next = cNext.value;
-
-    if (!name) {
-      setBuilderError("введите название сервиса перед добавлением.");
-      cName.focus();
-      return;
-    }
-    if (!Number.isFinite(price) || price <= 0) {
-      setBuilderError("укажите цену больше нуля.");
-      cPrice.focus();
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) {
-      setBuilderError("укажите корректную дату следующего списания.");
-      cNext.focus();
-      return;
-    }
-
-    setBuilderError("");
-    const idx = profileSubs.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
-    const rec = { name, price, currency, cycle: "month", next, note: "", source: "вручную" };
-    if (idx >= 0) profileSubs[idx] = rec;
-    else profileSubs.push(rec);
-    cName.value = "";
-    cPrice.value = "";
-    renderProfile();
-  });
-
-  profBudget.addEventListener("input", renderProfile);
-
-  resetPresetsBtn.addEventListener("click", () => {
-    setBuilderError("");
-    profileSubs = [];
-    renderProfile();
-  });
-
-  verifyFileInput.addEventListener("change", () => {
-    const file = verifyFileInput.files && verifyFileInput.files[0];
-    if (!file) return;
-    setBuilderError("");
-    builderLoad.hidden = false;
-    const reader = new FileReader();
-    reader.onload = () => {
-      builderLoad.hidden = true;
-      try {
-        const parsed = JSON.parse(String(reader.result || ""));
-        const arr = Array.isArray(parsed) ? parsed : parsed.subscriptions;
-        if (!Array.isArray(arr)) {
-          throw new Error("файл не содержит массива подписок или профиля MyNotch.");
-        }
-        profileSubs = arr.map((it, i) => {
-          if (!it || typeof it.name !== "string" || !it.name.trim()) {
-            throw new Error(`в записи #${i + 1} отсутствует поле name.`);
-          }
-          const p = Number(it.price);
-          if (!Number.isFinite(p) || p < 0) {
-            throw new Error(`в записи «${it.name}» указана некорректная цена.`);
-          }
-          return {
-            name: it.name.trim(),
-            price: p,
-            currency: String(it.currency || "USD").toUpperCase(),
-            cycle: ["week", "month", "year"].includes(it.cycle) ? it.cycle : "month",
-            next: /^\d{4}-\d{2}-\d{2}$/.test(String(it.next || "")) ? String(it.next) : tomorrowISO,
-            note: String(it.note || ""),
-            source: String(it.source || "импорт")
-          };
-        });
-        if (parsed.settings && typeof parsed.settings.budget === "number") {
-          profBudget.value = String(parsed.settings.budget);
-        }
-        renderProfile();
-      } catch (err) {
-        setBuilderError(err.message || "не удалось разобрать JSON. Проверьте запятые и кавычки.");
-      }
-      verifyFileInput.value = "";
-    };
-    reader.readAsText(file);
-  });
-
-  downloadProfileBtn.addEventListener("click", () => {
-    trackEvent("download_starter_profile", { count: profileSubs.length });
-    const bundle = {
-      version: 2,
-      settings: {
-        width: 460,
-        height: 215,
-        pinned: false,
-        showWings: true,
-        autoTintWaveform: true,
-        showEQ: true,
-        showBattery: true,
-        showClock: true,
-        showPomodoro: true,
-        showDownloads: true,
-        theme: profTheme.value,
-        accent: "green",
-        budget: Number(profBudget.value) || 0,
-        budgetCurrency: "RUB",
-        convertCurrencies: true,
-        notifyEnabled: true,
-        quietEnabled: true,
-        quietFrom: 22,
-        quietTo: 8,
-        calendarOn: true,
-        devicesOn: true,
-        updatesOn: true,
-        monitor: -1,
-        hotKey: profHotkey.value
-      },
-      subscriptions: profileSubs
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2) + "\n"], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "mynotch-backup.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  });
-
-  renderProfile();
 })();

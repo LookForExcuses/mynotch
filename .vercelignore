@@ -5,7 +5,9 @@ dist
 Sources
 Tests
 tests
-assets
+*.icns
+showcase.png
+icon-1024.png
 scripts
 tools
 notes

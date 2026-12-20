@@ -48,6 +48,91 @@ public struct NotchShape: Shape {
     }
 }
 
+/// Нативный AppKit-источник перетаскивания файлов (NSDraggingSource): позволяет тянуть 1 или сразу несколько файлов
+/// прямо из динамического острова в иконки приложений в macOS Dock (Telegram, Finder, Mail, Cursor, Корзина и др.),
+/// а обычный клик без сдвига (< 3.5 pt) обрабатывает как нажатие кнопки.
+public final class DockFileDragNSView: NSView, NSDraggingSource {
+    public var urls: [URL] = []
+    public var onTap: (() -> Void)?
+    private var downEvent: NSEvent?
+    private var didStartDrag = false
+
+    public func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic, .move] : [.copy, .generic]
+    }
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        downEvent = event
+        didStartDrag = false
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard !didStartDrag, let start = downEvent else { return }
+        let dx = event.locationInWindow.x - start.locationInWindow.x
+        let dy = event.locationInWindow.y - start.locationInWindow.y
+        guard hypot(dx, dy) >= 3.5 else { return }
+
+        let validURLs = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !validURLs.isEmpty else { return }
+        didStartDrag = true
+
+        var dragItems: [NSDraggingItem] = []
+        for (idx, fileURL) in validURLs.enumerated() {
+            let item = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+            let icon = NSWorkspace.shared.icon(forFile: fileURL.path)
+            let iconSize = NSSize(width: 32, height: 32)
+            icon.size = iconSize
+            let offset = CGFloat(min(idx, 4)) * 3.0
+            let dragFrame = NSRect(
+                x: bounds.midX - 16 + offset,
+                y: bounds.midY - 16 - offset,
+                width: iconSize.width,
+                height: iconSize.height
+            )
+            item.setDraggingFrame(dragFrame, contents: icon)
+            dragItems.append(item)
+        }
+        let session = beginDraggingSession(with: dragItems, event: start, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        defer {
+            downEvent = nil
+            didStartDrag = false
+        }
+        if !didStartDrag {
+            onTap?()
+        }
+    }
+}
+
+public struct DockFileDragOverlay: NSViewRepresentable {
+    public var urls: [URL]
+    public var onTap: (() -> Void)?
+
+    public init(urls: [URL], onTap: (() -> Void)? = nil) {
+        self.urls = urls
+        self.onTap = onTap
+    }
+
+    public func makeNSView(context: Context) -> DockFileDragNSView {
+        let v = DockFileDragNSView()
+        v.urls = urls
+        v.onTap = onTap
+        return v
+    }
+
+    public func updateNSView(_ nsView: DockFileDragNSView, context: Context) {
+        nsView.urls = urls
+        nsView.onTap = onTap
+    }
+}
+
 /// Тактильная круглая кнопка управления на острове.
 public struct TactileIconButton: View {
     let systemName: String
@@ -536,21 +621,36 @@ public struct ChipsRow: View {
             }
 
             if m.clipboardOn {
-                Button {
-                    m.toggleDrawer("clipboard")
-                } label: {
-                    chip(activeBorder: m.activeInlineDrawer == "clipboard") {
-                        HStack(spacing: 4) {
-                            Image(systemName: "doc.on.clipboard")
-                                .foregroundColor(m.accentColor)
-                            if !isIconCompact {
-                                Text(isMediumCompact ? "Буфер" : "Буфер и заметка")
+                let fCount = clip.files.count
+                chip(
+                    accent: fCount > 0 ? m.accentColor : nil,
+                    activeBorder: m.activeInlineDrawer == "clipboard"
+                ) {
+                    HStack(spacing: 4 * s) {
+                        Image(systemName: fCount > 0 ? "doc.on.doc.fill" : "doc.on.clipboard")
+                            .foregroundColor(fCount > 0 ? .white : m.accentColor)
+                        if isIconCompact {
+                            if fCount > 0 {
+                                Text("\(fCount)")
+                                    .font(.system(size: fontSize, weight: .bold, design: .rounded))
                             }
+                        } else if fCount > 0 {
+                            Text(isMediumCompact ? "Буфер (\(fCount))" : "Буфер · \(ClipboardNotesService.filesCountLabel(fCount))")
+                                .lineLimit(1)
+                        } else {
+                            Text(isMediumCompact ? "Буфер" : "Буфер обмена")
+                                .lineLimit(1)
                         }
                     }
                 }
-                .buttonStyle(.plain)
-                .help("Последние скопированные тексты и быстрая заметка")
+                .overlay(
+                    DockFileDragOverlay(urls: clip.fileURLs) {
+                        m.toggleDrawer("clipboard")
+                    }
+                )
+                .help(fCount > 0
+                    ? "В буфере обмена \(ClipboardNotesService.filesCountLabel(fCount)). Клик: открыть панель · Потяните прямо в Dock, чтобы передать файлы"
+                    : "Буфер обмена (файлы и текст) и быстрая заметка")
             }
 
             if m.mirrorOn {
@@ -943,19 +1043,28 @@ private struct IslandInlineDrawer: View {
                         HStack(spacing: 8 * s) {
                             ForEach(tray.items) { item in
                                 HStack(spacing: 6 * s) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
-                                        .resizable()
-                                        .frame(width: 22 * s, height: 22 * s)
-                                    VStack(alignment: .leading, spacing: 1 * s) {
-                                        Text(item.name)
-                                            .font(.system(size: 10.5 * s, weight: .medium))
-                                            .foregroundColor(.white)
-                                            .lineLimit(1)
-                                            .frame(maxWidth: 115 * s, alignment: .leading)
-                                        Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
-                                            .font(.system(size: 9 * s))
-                                            .foregroundColor(m.accentColor)
+                                    HStack(spacing: 6 * s) {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                                            .resizable()
+                                            .frame(width: 22 * s, height: 22 * s)
+                                        VStack(alignment: .leading, spacing: 1 * s) {
+                                            Text(item.name)
+                                                .font(.system(size: 10.5 * s, weight: .medium))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
+                                                .frame(maxWidth: 115 * s, alignment: .leading)
+                                            Text(item.badge.isEmpty ? item.sizeText : "\(item.sizeText) · \(item.badge)")
+                                                .font(.system(size: 9 * s))
+                                                .foregroundColor(m.accentColor)
+                                        }
                                     }
+                                    .overlay(
+                                        DockFileDragOverlay(urls: [item.url]) {
+                                            tray.revealInFinder(item)
+                                        }
+                                    )
+                                    .help("Потяните прямо в Dock или окно приложения · Клик: показать в Finder")
+
                                     Button {
                                         tray.shareViaAirDrop(item)
                                     } label: {
@@ -993,9 +1102,6 @@ private struct IslandInlineDrawer: View {
                                     RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
                                         .fill(Color.white.opacity(0.09))
                                 )
-                                .onDrag {
-                                    NSItemProvider(object: item.url as NSURL)
-                                }
                             }
                         }
                     }
@@ -1013,86 +1119,194 @@ private struct IslandInlineDrawer: View {
             )
             .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "clipboard" {
-            HStack(alignment: .top, spacing: 10 * s) {
-                VStack(alignment: .leading, spacing: 4 * s) {
-                    Text("Буфер обмена (клик: копировать)")
-                        .font(.system(size: 10 * s, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.65))
-                    if clip.history.isEmpty {
-                        Text("Скопируйте любой текст (⌘C)")
-                            .font(.system(size: 10.5 * s))
-                            .foregroundColor(.white.opacity(0.5))
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 3 * s) {
-                                ForEach(Array(clip.history.prefix(4))) { entry in
-                                    Button {
-                                        clip.copyEntry(entry)
-                                    } label: {
-                                        HStack(spacing: 4 * s) {
-                                            Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
-                                                .font(.system(size: 9.5 * s))
-                                                .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
-                                            Text(entry.previewLine)
-                                                .font(.system(size: 10.5 * s))
+            VStack(alignment: .leading, spacing: 7 * s) {
+                // Верхняя полоса: Файлы в буфере обмена со счётчиком и прямым перетаскиванием в Dock macOS
+                HStack(spacing: 6 * s) {
+                    Image(systemName: "folder.fill.badge.plus")
+                        .font(.system(size: 11 * s))
+                        .foregroundColor(m.accentColor)
+                    Text("Файлы в буфере: \(clip.files.count)")
+                        .font(.system(size: 10.5 * s, weight: .semibold))
+                        .foregroundColor(.white)
+                    if !clip.files.isEmpty {
+                        HStack(spacing: 4 * s) {
+                            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                                .font(.system(size: 9 * s, weight: .bold))
+                            Text("В Dock (\(clip.files.count))")
+                                .font(.system(size: 9.5 * s, weight: .bold))
+                        }
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 8 * s)
+                        .padding(.vertical, 2.5 * s)
+                        .background(Capsule().fill(m.accentColor))
+                        .overlay(
+                            DockFileDragOverlay(urls: clip.fileURLs) {
+                                clip.copyAllFilesToPasteboard()
+                            }
+                        )
+                        .help("Потяните эту капсулу прямо на иконку приложения в Dock, чтобы передать сразу все файлы (\(clip.files.count))")
+                    }
+                    Spacer(minLength: 4)
+                    Button("＋ Файл") {
+                        let openPanel = NSOpenPanel()
+                        openPanel.allowsMultipleSelection = true
+                        openPanel.canChooseDirectories = false
+                        openPanel.canChooseFiles = true
+                        NSApp.activate(ignoringOtherApps: true)
+                        if openPanel.runModal() == .OK {
+                            _ = clip.recordFileURLs(openPanel.urls)
+                            clip.copyAllFilesToPasteboard()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9.5 * s, weight: .semibold))
+                    .foregroundColor(m.accentColor)
+
+                    if !clip.files.isEmpty {
+                        Button("Очистить") { clip.clearFiles() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5 * s))
+                            .foregroundColor(.white.opacity(0.6))
+                    }
+                    Button { m.activeInlineDrawer = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if clip.files.isEmpty {
+                    Text("Скопируйте файлы в Finder (⌘C) или перетащите их на остров: появится счётчик, и любой файл можно сразу перетянуть в Dock.")
+                        .font(.system(size: 9.5 * s))
+                        .foregroundColor(.white.opacity(0.58))
+                        .lineLimit(2)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6 * s) {
+                            ForEach(clip.files) { fItem in
+                                HStack(spacing: 5 * s) {
+                                    HStack(spacing: 5 * s) {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: fItem.path))
+                                            .resizable()
+                                            .frame(width: 20 * s, height: 20 * s)
+                                        VStack(alignment: .leading, spacing: 0.5) {
+                                            Text(fItem.name)
+                                                .font(.system(size: 10 * s, weight: .medium))
                                                 .foregroundColor(.white)
                                                 .lineLimit(1)
+                                                .frame(maxWidth: 112 * s, alignment: .leading)
+                                            Text(clip.copiedFilePathFlash == fItem.path ? "Скопировано ⌘C" : fItem.sizeText)
+                                                .font(.system(size: 8.5 * s))
+                                                .foregroundColor(clip.copiedFilePathFlash == fItem.path ? .green : m.accentColor)
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 6 * s)
-                                        .padding(.vertical, 2.5 * s)
-                                        .background(RoundedRectangle(cornerRadius: 5 * s).fill(Color.white.opacity(0.07)))
+                                    }
+                                    .overlay(
+                                        DockFileDragOverlay(urls: [fItem.url]) {
+                                            clip.copyFileToPasteboard(fItem)
+                                        }
+                                    )
+                                    .help("Потяните файл прямо в Dock macOS или кликните для копирования (⌘C)")
+
+                                    Button {
+                                        clip.removeFile(path: fItem.path)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8.5 * s, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.5))
+                                            .padding(3 * s)
                                     }
                                     .buttonStyle(.plain)
+                                    .help("Убрать из буфера файлов")
+                                }
+                                .padding(.horizontal, 7 * s)
+                                .padding(.vertical, 4 * s)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7 * s, style: .continuous)
+                                        .fill(Color.white.opacity(0.10))
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Divider().background(Color.white.opacity(0.12))
+
+                // Нижняя половина: Текстовый буфер + Быстрая заметка
+                HStack(alignment: .top, spacing: 10 * s) {
+                    VStack(alignment: .leading, spacing: 3 * s) {
+                        Text("Текст в буфере (клик: ⌘C)")
+                            .font(.system(size: 9.5 * s, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.62))
+                        if clip.history.isEmpty {
+                            Text("Скопируйте любой текст (⌘C)")
+                                .font(.system(size: 10 * s))
+                                .foregroundColor(.white.opacity(0.45))
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 2.5 * s) {
+                                    ForEach(Array(clip.history.prefix(3))) { entry in
+                                        Button {
+                                            clip.copyEntry(entry)
+                                        } label: {
+                                            HStack(spacing: 4 * s) {
+                                                Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
+                                                    .font(.system(size: 9 * s))
+                                                    .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
+                                                Text(entry.previewLine)
+                                                    .font(.system(size: 10 * s))
+                                                    .foregroundColor(.white)
+                                                    .lineLimit(1)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 5 * s)
+                                            .padding(.vertical, 2 * s)
+                                            .background(RoundedRectangle(cornerRadius: 5 * s).fill(Color.white.opacity(0.07)))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
                             }
+                            .frame(height: 44 * s)
                         }
-                        .frame(height: 68 * s)
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 4 * s) {
-                    HStack {
-                        Text("Быстрая заметка")
-                            .font(.system(size: 10 * s, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.65))
-                        Spacer()
-                        Button { m.activeInlineDrawer = "" } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11 * s))
-                    HStack(spacing: 6 * s) {
-                        Button("Копировать заметку") {
+                    VStack(alignment: .leading, spacing: 3 * s) {
+                        HStack {
+                            Text("Быстрая заметка")
+                                .font(.system(size: 9.5 * s, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.62))
+                            Spacer()
                             if !clip.scratchpad.isEmpty {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(clip.scratchpad, forType: .string)
+                                Button("Копировать") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(clip.scratchpad, forType: .string)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 9 * s, weight: .medium))
+                                .foregroundColor(m.accentColor)
+
+                                Button("Очистить") { clip.scratchpad = "" }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 9 * s))
+                                    .foregroundColor(.white.opacity(0.55))
                             }
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9.5 * s, weight: .medium))
-                        .foregroundColor(m.accentColor)
-
-                        if !clip.scratchpad.isEmpty {
-                            Button("Очистить") { clip.scratchpad = "" }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 9.5 * s))
-                                .foregroundColor(.white.opacity(0.55))
-                        }
+                        TextField("Напишите заметку или вставьте текст…", text: $clip.scratchpad)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10.5 * s))
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12 * s)
             .padding(.vertical, 8 * s)
             .background(
                 RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                     .fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
+                            .stroke(tray.isDraggingNearNotch ? m.accentColor : Color.white.opacity(0.12), lineWidth: tray.isDraggingNearNotch ? 1.4 : 0.7)
+                    )
             )
             .padding(.horizontal, 18 * s)
         } else if m.activeInlineDrawer == "mirror" {
@@ -1624,8 +1838,16 @@ public struct IslandView: View {
                         }
                         if let url = resolved {
                             DispatchQueue.main.async {
-                                FileTrayService.shared.addFileURL(url)
-                                m.activeInlineDrawer = "tray"
+                                if m.clipboardOn && m.activeInlineDrawer != "tray" {
+                                    _ = ClipboardNotesService.shared.addDroppedFile(url)
+                                    if m.fileTrayOn {
+                                        FileTrayService.shared.addFileURL(url)
+                                    }
+                                    m.activeInlineDrawer = "clipboard"
+                                } else {
+                                    FileTrayService.shared.addFileURL(url)
+                                    m.activeInlineDrawer = "tray"
+                                }
                             }
                         }
                     }

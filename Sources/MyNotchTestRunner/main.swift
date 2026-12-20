@@ -1009,5 +1009,52 @@ run("CameraMirrorService Ignores Orphaned OBS Virtual Camera & Picks FaceTime HD
     expect(pickedOnlyVirtual == nil, "virtual-only OBS stub rejected cleanly")
 }
 
+// 23. Файловый буфер обмена со счётчиком файлов и подготовкой URL для перетаскивания в Dock macOS
+run("ClipboardNotesService File Buffer, File Counter Pluralization & Pasteboard File Capture") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clip-files-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let f1 = dir.appendingPathComponent("presentation.pdf")
+    let f2 = dir.appendingPathComponent("screenshot.png")
+    let f3 = dir.appendingPathComponent("demo.mp4")
+    try Data("pdf-data".utf8).write(to: f1)
+    try Data("png-data".utf8).write(to: f2)
+    try Data("mp4-data".utf8).write(to: f3)
+
+    let notesURL = dir.appendingPathComponent("scratch.txt")
+    let filesJsonURL = dir.appendingPathComponent("clip-files.json")
+    let clip = ClipboardNotesService(notesURL: notesURL, filesStorageURL: filesJsonURL)
+    expect(clip.fileCount == 0, "starts with 0 files in clipboard buffer")
+
+    // Проверка склонения счётчика файлов для чипа острова
+    expect(ClipboardNotesService.filesCountLabel(1) == "1 файл", "1 файл pluralization")
+    expect(ClipboardNotesService.filesCountLabel(3) == "3 файла", "3 файла pluralization")
+    expect(ClipboardNotesService.filesCountLabel(5) == "5 файлов", "5 файлов pluralization")
+    expect(ClipboardNotesService.filesCountLabel(12) == "12 файлов", "12 файлов teen pluralization")
+    expect(ClipboardNotesService.filesCountLabel(21) == "21 файл", "21 файл pluralization")
+
+    // Имитация копирования 2 файлов через ⌘C в изолированный NSPasteboard
+    let testPB = NSPasteboard(name: NSPasteboard.Name("io.github.lookforexcuses.mynotch.test.\(UUID().uuidString)"))
+    testPB.clearContents()
+    testPB.writeObjects([f1 as NSURL, f2 as NSURL])
+    clip.pollGeneralPasteboard(testPB)
+    expect(clip.fileCount == 2 && clip.files[0].name == "presentation.pdf" && clip.files[1].name == "screenshot.png", "pollGeneralPasteboard captured 2 copied files: \(clip.files.map(\.name))")
+
+    // Добавление 3-го файла перетаскиванием (и повтор 1-го файла без дубликата)
+    _ = clip.recordFileURLs([f3, f1])
+    expect(clip.fileCount == 3, "deduplicated file count is 3, got \(clip.fileCount)")
+    expect(clip.fileURLs.count == 3, "all 3 file URLs ready for Dock NSDraggingSession")
+
+    // Проверка сохранения списка файлов на диск и очистки
+    let reloaded = ClipboardNotesService(notesURL: notesURL, filesStorageURL: filesJsonURL)
+    expect(reloaded.fileCount == 3, "persisted 3 clipboard files across restarts")
+
+    clip.removeFile(path: f2.standardizedFileURL.path)
+    expect(clip.fileCount == 2, "removeFile decrements counter to 2")
+    clip.clearFiles()
+    expect(clip.fileCount == 0, "clearFiles resets counter to 0")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

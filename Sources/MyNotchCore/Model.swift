@@ -24,8 +24,12 @@ public final class Model: ObservableObject {
     @Published public var hover = false { didSet { refresh() } }
     @Published public var dragHover = false {
         didSet {
-            if dragHover && fileTrayOn {
-                activeInlineDrawer = "tray"
+            if dragHover {
+                if clipboardOn && activeInlineDrawer != "tray" {
+                    activeInlineDrawer = "clipboard"
+                } else if fileTrayOn {
+                    activeInlineDrawer = "tray"
+                }
             }
             refresh()
         }
@@ -333,7 +337,8 @@ public final class Model: ObservableObject {
         let drawerH: CGFloat = {
             guard !activeInlineDrawer.isEmpty else { return 0 }
             switch activeInlineDrawer {
-            case "tray", "clipboard", "mirror": return 112 * s
+            case "clipboard": return 148 * s
+            case "tray", "mirror": return 112 * s
             default: return 54 * s
             }
         }()

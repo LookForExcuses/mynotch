@@ -199,7 +199,26 @@ public final class FileTrayService: ObservableObject {
     }
 }
 
-// MARK: - 2. Secure Clipboard History & Quick Scratchpad Notes
+// MARK: - 2. Secure Clipboard History (Files + Text + Dock Drag-Out) & Quick Scratchpad Notes
+
+public struct ClipboardFileItem: Identifiable, Equatable, Codable {
+    public var id: String { path }
+    public let path: String
+    public let capturedAt: Date
+
+    public init(path: String, capturedAt: Date = Date()) {
+        self.path = path
+        self.capturedAt = capturedAt
+    }
+
+    public var url: URL { URL(fileURLWithPath: path) }
+    public var name: String { url.lastPathComponent }
+
+    public var sizeText: String {
+        let sz = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
+        return ByteCountFormatter.string(fromByteCount: sz, countStyle: .file)
+    }
+}
 
 public struct ClipboardEntry: Identifiable, Equatable {
     public let id = UUID()
@@ -223,6 +242,7 @@ public struct ClipboardEntry: Identifiable, Equatable {
 public final class ClipboardNotesService: ObservableObject {
     public static let shared = ClipboardNotesService()
 
+    @Published public var files: [ClipboardFileItem] = []
     @Published public var history: [ClipboardEntry] = []
     @Published public var scratchpad: String {
         didSet {
@@ -230,10 +250,13 @@ public final class ClipboardNotesService: ObservableObject {
         }
     }
     @Published public var copiedFlashID: UUID?
+    @Published public var copiedFilePathFlash: String?
 
     public let notesURL: URL
+    public let filesStorageURL: URL
     private var lastChangeCount: Int = -1
     private var loadingNotes = false
+    public var onFilesCountChange: (() -> Void)?
 
     /// Типы менеджеров паролей (1Password, Keychain, Bitwarden), которые нельзя сохранять в историю буфера.
     public static let concealedPasteboardTypes: Set<String> = [
@@ -246,11 +269,57 @@ public final class ClipboardNotesService: ObservableObject {
     public static let defaultNotesURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".mynotch/scratchpad.txt")
 
-    public init(notesURL: URL = ClipboardNotesService.defaultNotesURL) {
+    public static let defaultFilesStorageURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".mynotch/clipboard-files.json")
+
+    public init(
+        notesURL: URL = ClipboardNotesService.defaultNotesURL,
+        filesStorageURL: URL? = nil
+    ) {
         self.notesURL = notesURL
+        self.filesStorageURL = filesStorageURL ?? notesURL.deletingLastPathComponent().appendingPathComponent("clipboard-files.json")
         self.loadingNotes = true
         self.scratchpad = (try? String(contentsOf: notesURL, encoding: .utf8)) ?? ""
         self.loadingNotes = false
+        loadFiles()
+    }
+
+    /// Склонение счётчика файлов для чипа и заголовка («1 файл», «2 файла», «5 файлов»).
+    public static func filesCountLabel(_ count: Int) -> String {
+        let mod100 = abs(count) % 100
+        let mod10 = abs(count) % 10
+        let word: String
+        if mod100 >= 11 && mod100 <= 19 {
+            word = "файлов"
+        } else if mod10 == 1 {
+            word = "файл"
+        } else if mod10 >= 2 && mod10 <= 4 {
+            word = "файла"
+        } else {
+            word = "файлов"
+        }
+        return "\(count) \(word)"
+    }
+
+    public var fileCount: Int { files.count }
+
+    public var fileURLs: [URL] { files.map(\.url) }
+
+    public func loadFiles() {
+        guard let data = try? Data(contentsOf: filesStorageURL),
+              let decoded = try? JSONDecoder().decode([ClipboardFileItem].self, from: data) else {
+            return
+        }
+        let fm = FileManager.default
+        files = decoded.filter { fm.fileExists(atPath: $0.path) }
+    }
+
+    public func saveFiles() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: filesStorageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(files) {
+            try? data.write(to: filesStorageURL, options: .atomic)
+        }
     }
 
     public func saveNotes() {
@@ -259,19 +328,98 @@ public final class ClipboardNotesService: ObservableObject {
         try? scratchpad.write(to: notesURL, atomically: true, encoding: .utf8)
     }
 
-    /// Проверяет системный буфер обмена (вызывается раз в секунду, пропускает пароли и секреты).
+    /// Проверяет системный буфер обмена (подхватывает и скопированные в Finder файлы ⌘C, и обычный текст, пропуская секреты).
     public func pollGeneralPasteboard(_ pb: NSPasteboard = .general) {
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
 
         let rawTypes = Set((pb.types ?? []).map { $0.rawValue })
         guard !Self.shouldIgnorePasteboardTypes(rawTypes) else { return }
+
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            _ = recordFileURLs(urls)
+            return
+        }
+
         guard let str = pb.string(forType: .string) else { return }
         recordText(str)
     }
 
     public static func shouldIgnorePasteboardTypes(_ typeNames: Set<String>) -> Bool {
         !concealedPasteboardTypes.isDisjoint(with: typeNames)
+    }
+
+    /// Регистрирует файлы в буфере обмена острова (сохраняя порядок и счётчик без дубликатов).
+    @discardableResult
+    public func recordFileURLs(_ urls: [URL]) -> Int {
+        let fm = FileManager.default
+        let prevCount = files.count
+        var added = 0
+        for u in urls.reversed() {
+            let cleanPath = u.standardizedFileURL.path
+            guard fm.fileExists(atPath: cleanPath) else { continue }
+            files.removeAll { $0.path == cleanPath }
+            files.insert(ClipboardFileItem(path: cleanPath), at: 0)
+            added += 1
+        }
+        if files.count > 16 {
+            files = Array(files.prefix(16))
+        }
+        if added > 0 {
+            saveFiles()
+            if files.count != prevCount {
+                onFilesCountChange?()
+            }
+        }
+        return added
+    }
+
+    /// Добавляет перетащенные мышкой файлы в буфер обмена острова и одновременно кладёт их в системный NSPasteboard (для ⌘V и переноса в Dock).
+    @discardableResult
+    public func addDroppedFile(_ url: URL, syncToSystemPasteboard: Bool = true) -> Bool {
+        let added = recordFileURLs([url])
+        guard added > 0 else { return false }
+        if syncToSystemPasteboard {
+            copyAllFilesToPasteboard()
+        }
+        return true
+    }
+
+    public func copyFileToPasteboard(_ item: ClipboardFileItem, pb: NSPasteboard = .general) {
+        pb.clearContents()
+        pb.writeObjects([item.url as NSURL])
+        lastChangeCount = pb.changeCount
+        copiedFilePathFlash = item.path
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            if self?.copiedFilePathFlash == item.path {
+                self?.copiedFilePathFlash = nil
+            }
+        }
+    }
+
+    public func copyAllFilesToPasteboard(_ pb: NSPasteboard = .general) {
+        let nsURLs = files.map { $0.url as NSURL }
+        guard !nsURLs.isEmpty else { return }
+        pb.clearContents()
+        pb.writeObjects(nsURLs)
+        lastChangeCount = pb.changeCount
+    }
+
+    public func removeFile(path: String) {
+        let prev = files.count
+        files.removeAll { $0.path == path }
+        saveFiles()
+        if files.count != prev {
+            onFilesCountChange?()
+        }
+    }
+
+    public func clearFiles() {
+        guard !files.isEmpty else { return }
+        files.removeAll()
+        saveFiles()
+        onFilesCountChange?()
     }
 
     public func recordText(_ raw: String) {
