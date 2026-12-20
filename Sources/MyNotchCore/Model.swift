@@ -112,6 +112,7 @@ public final class Model: ObservableObject {
         }
     }
     @Published public var updatesOn: Bool { didSet { ud.set(updatesOn, forKey: "updatesOn") } }
+    @Published public var telemetryOn: Bool { didSet { ud.set(telemetryOn, forKey: "telemetryOn") } }
 
     // Питомцы вокруг острова
     @Published public var petModeRaw: String { didSet { ud.set(petModeRaw, forKey: "petMode"); onPetsChange?() } }
@@ -221,6 +222,7 @@ public final class Model: ObservableObject {
         self.calendarOn = defaults.object(forKey: "calendarOn") as? Bool ?? true
         self.devicesOn = defaults.object(forKey: "devicesOn") as? Bool ?? true
         self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
+        self.telemetryOn = defaults.object(forKey: "telemetryOn") as? Bool ?? true
 
         self.petModeRaw = defaults.string(forKey: "petMode") ?? PetSelection.both.rawValue
         self.petFoodEnabled = defaults.object(forKey: "petFoodEnabled") as? Bool ?? true
@@ -543,6 +545,7 @@ public final class Model: ObservableObject {
                 "calendarOn": calendarOn,
                 "devicesOn": devicesOn,
                 "updatesOn": updatesOn,
+                "telemetryOn": telemetryOn,
                 "monitor": monitor,
                 "hotKey": hotKeyRaw,
                 "petMode": petModeRaw,
@@ -597,6 +600,7 @@ public final class Model: ObservableObject {
             if let v = st["calendarOn"] as? Bool { calendarOn = v }
             if let v = st["devicesOn"] as? Bool { devicesOn = v }
             if let v = st["updatesOn"] as? Bool { updatesOn = v }
+            if let v = st["telemetryOn"] as? Bool { telemetryOn = v }
             if let v = st["monitor"] as? Int { monitor = v }
             if let v = st["hotKey"] as? String { hotKeyRaw = v }
             if let v = st["petMode"] as? String { petModeRaw = v }
@@ -654,6 +658,7 @@ public final class Model: ObservableObject {
         if showDownloads { DownloadsService.shared.poll() }
         tick += 1
         if tick % 60 == 2 { checkNotifications() }
+        if tick == 3 && telemetryOn { TelemetryService.shared.pingLaunchIfNeeded() }
         if tick == 4 && updatesOn { Updater.shared.check() }
         if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],

@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Сводная статистика MyNotch: входы на сайт, скачивания, реальные установки на Mac и трафик GitHub."""
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+DEFAULT_STATS_URL = "https://mynotch.vercel.app/api/stats"
+DEFAULT_REPO = "LookForExcuses/mynotch"
+
+
+def fetch_json_url(url: str, timeout: float = 8.0) -> Optional[Any]:
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "mynotch-stats/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return None
+
+
+def gh_api(endpoint: str) -> Optional[Any]:
+    if not shutil.which("gh"):
+        return None
+    res = subprocess.run(
+        ["gh", "api", endpoint],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return None
+    try:
+        return json.loads(res.stdout)
+    except ValueError:
+        return None
+
+
+def collect_github_metrics(repo: str) -> Dict[str, Any]:
+    repo_info = gh_api(f"repos/{repo}") or fetch_json_url(f"https://api.github.com/repos/{repo}") or {}
+    releases = gh_api(f"repos/{repo}/releases?per_page=50") or fetch_json_url(
+        f"https://api.github.com/repos/{repo}/releases?per_page=50"
+    ) or []
+    views = gh_api(f"repos/{repo}/traffic/views")
+    clones = gh_api(f"repos/{repo}/traffic/clones")
+
+    rel_items: List[Dict[str, Any]] = []
+    total_release_downloads = 0
+    if isinstance(releases, list):
+        for r in releases:
+            dl = sum(int(a.get("download_count", 0)) for a in r.get("assets", []))
+            total_release_downloads += dl
+            rel_items.append(
+                {
+                    "tag": r.get("tag_name", ""),
+                    "published_at": (r.get("published_at") or "")[:10],
+                    "downloads": dl,
+                }
+            )
+
+    return {
+        "repo": repo,
+        "stars": int(repo_info.get("stargazers_count", 0) or 0),
+        "forks": int(repo_info.get("forks_count", 0) or 0),
+        "open_issues": int(repo_info.get("open_issues_count", 0) or 0),
+        "views_14d": {
+            "count": int((views or {}).get("count", 0) or 0),
+            "uniques": int((views or {}).get("uniques", 0) or 0),
+            "available": views is not None,
+        },
+        "clones_14d": {
+            "count": int((clones or {}).get("count", 0) or 0),
+            "uniques": int((clones or {}).get("uniques", 0) or 0),
+            "available": clones is not None,
+        },
+        "release_downloads_total": total_release_downloads,
+        "releases": rel_items,
+    }
+
+
+def format_report(telemetry: Optional[Dict[str, Any]], github: Dict[str, Any]) -> str:
+    lines: List[str] = []
+    lines.append("============================================================")
+    lines.append("  MyNotch: сводная статистика входов, скачиваний и установок")
+    lines.append("============================================================")
+
+    if telemetry and isinstance(telemetry.get("totals"), dict):
+        t = telemetry["totals"]
+        lines.append("\n[1] Воронка сайта и приложения (Cloudflare D1 / mynotch.vercel.app)")
+        lines.append(
+            f"  Входы на сайт:         {t.get('pageviews', 0)} просмотров ({t.get('unique_visitors', 0)} уник. посетителей)"
+        )
+        lines.append(
+            f"  Скачивания с сайта/CLI:{t.get('downloads', 0)} всего ({t.get('unique_downloaders', 0)} уник.)"
+        )
+        lines.append(
+            f"  Установки install.sh:  {t.get('cli_installs', 0)}"
+        )
+        lines.append(
+            f"  Реальные Mac (UUID):   {t.get('unique_mac_installs', 0)} установлено всего"
+        )
+        lines.append(
+            f"  Активные Mac:          за 24ч: {t.get('active_macs_24h', 0)} | за 7д: {t.get('active_macs_7d', 0)} | за 30д: {t.get('active_macs_30d', 0)}"
+        )
+        lines.append(
+            f"  Сессии запуска (дни):  {t.get('app_launches', 0)}"
+        )
+
+        by_src = telemetry.get("downloads_by_source") or []
+        if by_src:
+            src_parts = [f"{row.get('source')}: {row.get('count')} ({row.get('uniques')} уник.)" for row in by_src]
+            lines.append("  Источники скачиваний:  " + ", ".join(src_parts))
+
+        by_ver = telemetry.get("installs_by_version") or []
+        if by_ver:
+            ver_parts = [f"v{row.get('app_version')}: {row.get('macs')} Mac" for row in by_ver]
+            lines.append("  Версии на Mac:         " + ", ".join(ver_parts))
+
+        by_chip = telemetry.get("installs_by_chip") or []
+        if by_chip:
+            chip_parts = [f"{row.get('chip')}: {row.get('macs')}" for row in by_chip]
+            lines.append("  Процессоры Mac:        " + ", ".join(chip_parts))
+
+        by_country = telemetry.get("top_countries") or []
+        if by_country:
+            c_parts = [f"{row.get('country')}: {row.get('uniques')} уник." for row in by_country[:8]]
+            lines.append("  География (топ):       " + ", ".join(c_parts))
+
+        daily = telemetry.get("daily_funnel") or []
+        if daily:
+            lines.append("\n  По дням (последние 14 дней):")
+            lines.append("    Дата        | Входы (уник) | Скачив. | CLI-уст. | Новые Mac | Актив.")
+            for d in daily[:14]:
+                lines.append(
+                    f"    {d.get('day', ''):11s} | "
+                    f"{int(d.get('pageviews', 0)):5d} ({int(d.get('unique_visitors', 0)):4d}) | "
+                    f"{int(d.get('downloads', 0)):7d} | "
+                    f"{int(d.get('cli_installs', 0)):8d} | "
+                    f"{int(d.get('app_installs', 0)):9d} | "
+                    f"{int(d.get('app_launches', 0)):6d}"
+                )
+    else:
+        lines.append("\n[1] Воронка сайта и приложения: эндпоинт /api/stats пока недоступен или обновляется")
+
+    lines.append(f"\n[2] Репозиторий и релизы GitHub ({github.get('repo')})")
+    lines.append(
+        f"  Звёзды / Форки:        {github.get('stars', 0)} stars / {github.get('forks', 0)} forks"
+    )
+    if github["views_14d"]["available"]:
+        lines.append(
+            f"  Просмотры репо (14д):  {github['views_14d']['count']} ({github['views_14d']['uniques']} уник.)"
+        )
+    if github["clones_14d"]["available"]:
+        lines.append(
+            f"  Клонирования (14д):    {github['clones_14d']['count']} ({github['clones_14d']['uniques']} уник. IP, включая CI/ботов)"
+        )
+    lines.append(
+        f"  Скачивания Releases:   {github.get('release_downloads_total', 0)} архивов MyNotch.zip суммарно"
+    )
+    rels = github.get("releases") or []
+    if rels:
+        top_rels = [f"{r['tag']}: {r['downloads']}" for r in rels[:8]]
+        lines.append("  Последние релизы:      " + ", ".join(top_rels))
+
+    return "\n".join(lines)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Сводная статистика входов, скачиваний и установок MyNotch")
+    parser.add_argument("--stats-url", default=DEFAULT_STATS_URL, help="URL эндпоинта /api/stats")
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub репозиторий owner/name")
+    parser.add_argument("--json", action="store_true", help="Вывести сырой JSON")
+    args = parser.parse_args(argv)
+
+    telemetry = fetch_json_url(args.stats_url)
+    github = collect_github_metrics(args.repo)
+
+    if args.json:
+        print(json.dumps({"telemetry": telemetry, "github": github}, ensure_ascii=False, indent=2))
+    else:
+        print(format_report(telemetry, github))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

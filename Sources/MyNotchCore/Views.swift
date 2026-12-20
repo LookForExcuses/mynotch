@@ -2860,6 +2860,7 @@ public struct SettingsView: View {
                 }
                 Divider()
                 Toggle("Проверять выход новых релизов на GitHub при запуске", isOn: $m.updatesOn)
+                Toggle("Анонимная статистика установок (только версия и модель чипа)", isOn: $m.telemetryOn)
                 HStack {
                     Button("Проверить обновления") { updater.check(userInitiated: true) }
                         .disabled(updater.installing)

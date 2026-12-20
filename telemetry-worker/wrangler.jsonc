@@ -1,0 +1,28 @@
+{
+  // Конфигурация Cloudflare Worker для бесплатной воронки метрик MyNotch (входы -> скачивания -> установки)
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mynotch-telemetry",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-20",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mynotch-telemetry-db",
+      "database_id": "855db7cb-6c23-4a03-b020-f645b973ffbd"
+    }
+  ],
+  "vars": {
+    "GITHUB_LATEST_ZIP": "https://github.com/LookForExcuses/mynotch/releases/latest/download/MyNotch.zip"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}

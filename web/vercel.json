@@ -1,5 +1,19 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/api/download",
+      "destination": "https://mynotch-telemetry.dertyrkchannel.workers.dev/download"
+    },
+    {
+      "source": "/api/telemetry",
+      "destination": "https://mynotch-telemetry.dertyrkchannel.workers.dev/telemetry"
+    },
+    {
+      "source": "/api/stats",
+      "destination": "https://mynotch-telemetry.dertyrkchannel.workers.dev/stats"
+    }
+  ],
   "headers": [
     {
       "source": "/downloads/MyNotch.zip",

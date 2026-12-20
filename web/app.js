@@ -883,4 +883,25 @@
       triggerMiniPin();
     }
   });
+
+  // Анонимный first-party учёт входов на сайт (без куки и без сохранения IP, не срабатывает на localhost)
+  if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+    try {
+      const pvBody = JSON.stringify({
+        event: "pageview",
+        source: "web",
+        referrer: document.referrer || ""
+      });
+      if (typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon("/api/telemetry", new Blob([pvBody], { type: "application/json" }));
+      } else {
+        fetch("/api/telemetry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: pvBody,
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
 })();

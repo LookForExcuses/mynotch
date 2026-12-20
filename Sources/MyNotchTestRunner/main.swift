@@ -1128,5 +1128,34 @@ run("LocalServersService Full App Name, Project Framework & macOS App Icon Resol
     expect(finderIcon != nil && (finderIcon?.size.width ?? 0) > 0, "NSWorkspace extracted real macOS icon for .app bundle")
 }
 
+// 25. Анонимная телеметрия установок и активных запусков MyNotch (v0.8.7)
+run("TelemetryService Anonymous Install UUID, Daily Deduplication & Version Upgrade Funnel") {
+    let suiteName = "io.github.lookforexcuses.mynotch.telemetry.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    let telemetry = TelemetryService(defaults: ud)
+    let id1 = telemetry.installID
+    let id2 = telemetry.installID
+    expect(id1.count >= 32 && id1 == id2, "generates and persists stable anonymous install UUID")
+
+    let day1 = Date(timeIntervalSince1970: 1_766_220_000) // 2025-12-20 UTC
+    let firstPing = telemetry.preparePingIfNeeded(now: day1, currentVersion: "0.8.7", chip: "Apple M3 Pro", osVersion: "macOS 15.2.0")
+    expect(firstPing?.event == "app_install" && firstPing?.version == "0.8.7" && firstPing?.install_id == id1, "first run of v0.8.7 emits app_install")
+
+    let sameDaySecondRun = telemetry.preparePingIfNeeded(now: day1.addingTimeInterval(120), currentVersion: "0.8.7")
+    expect(sameDaySecondRun == nil, "deduplicates repeated launches on the same UTC day")
+
+    let day2 = day1.addingTimeInterval(86_400)
+    let nextDayPing = telemetry.preparePingIfNeeded(now: day2, currentVersion: "0.8.7")
+    expect(nextDayPing?.event == "app_launch", "emits app_launch once on the next UTC day")
+
+    let upgradePing = telemetry.preparePingIfNeeded(now: day2.addingTimeInterval(60), currentVersion: "0.8.8")
+    expect(upgradePing?.event == "app_install" && upgradePing?.version == "0.8.8", "upgrading version emits app_install immediately")
+
+    expect(!TelemetryService.detectHardwareChip().isEmpty, "detectHardwareChip returns non-empty CPU brand")
+    expect(TelemetryService.detectMacOSVersion().hasPrefix("macOS "), "detectMacOSVersion returns macOS prefix")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

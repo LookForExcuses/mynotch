@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/downloads/MyNotch.zip"><strong>Скачать MyNotch.zip (v0.8.6)</strong></a>
+  <a href="https://mynotch.vercel.app/api/download?src=readme"><strong>Скачать MyNotch.zip (v0.8.7)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
 </p>
@@ -34,11 +34,9 @@ curl -fsSL https://mynotch.vercel.app/install.sh | bash
 Скрипт скачивает готовую сборку `MyNotch.app` в `/Applications`, снимает карантинную метку и запускает приложение. Компиляция не требуется.
 
 **Установка вручную без Терминала:**
-1. Скачайте [`MyNotch.zip`](https://mynotch.vercel.app/downloads/MyNotch.zip) или архив со страницы [Releases](https://github.com/LookForExcuses/mynotch/releases).
+1. Скачайте [`MyNotch.zip`](https://mynotch.vercel.app/api/download?src=readme) или архив со страницы [Releases](https://github.com/LookForExcuses/mynotch/releases).
 2. Распакуйте архив и перенесите `MyNotch.app` в папку «Программы» (`/Applications`).
 3. При первом запуске кликните правой кнопкой мыши по `MyNotch.app` и выберите «Открыть».
-
-На сайте [mynotch.vercel.app](https://mynotch.vercel.app/#onboarding) также доступен конструктор профиля `mynotch-backup.json`: можно заранее выбрать плеер, тему, бюджет подписок и импортировать готовый файл в настройках острова за один клик.
 
 ---
 
@@ -69,6 +67,9 @@ tools/mynotch-sub list
 
 # Передать текущий заряд Apple Watch (например, из автоматизации)
 tools/mynotch-sub watch 88
+
+# Посмотреть сводную воронку входов, скачиваний, установок на Mac и трафика GitHub
+tools/mynotch-stats
 ```
 
 ---
@@ -79,7 +80,7 @@ tools/mynotch-sub watch 88
 
 ```bash
 xcode-select --install   # один раз, если инструменты ещё не стоят
-./scripts/test.sh        # запуск 170 проверок Swift + 8 тестов Python CLI и веба
+./scripts/test.sh        # запуск 177 проверок Swift + 9 тестов Python CLI и веба
 ./scripts/build-app.sh   # сборка dist/MyNotch.app и архива dist/MyNotch.zip
 ```
 
@@ -89,6 +90,8 @@ xcode-select --install   # один раз, если инструменты ещ
 - `Sources/MyNotch/` : точка входа нативного macOS-приложения
 - `Sources/MyNotchTestRunner/` : исполняемый набор модульных тестов ядра и расчёта геометрии
 - `tools/mynotch-sub` : атомарный Python CLI для управления подписками, заметками и мостом Apple Watch
+- `tools/mynotch-stats` : сводный консольный дашборд входов на сайт, скачиваний, реальных установок на Mac и метрик GitHub
+- `telemetry-worker/` : бесплатный воркер Cloudflare D1 SQLite для сквозной анонимной аналитики воронки
 - `web/` : исходный код продуктового сайта на [mynotch.vercel.app](https://mynotch.vercel.app)
 
 ## Лицензия

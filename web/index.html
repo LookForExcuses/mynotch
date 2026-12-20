@@ -36,7 +36,7 @@
         <button id="theme-toggle" class="ghost-btn" type="button" aria-pressed="false">
           Светлая тема
         </button>
-        <a class="beveled-cta nav-download" href="/downloads/MyNotch.zip" download="MyNotch.zip">
+        <a class="beveled-cta nav-download" href="/api/download?src=web_nav">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
           </svg>
@@ -61,7 +61,7 @@
 
         <div class="hero-cta-stack">
           <div class="hero-cta-row">
-            <a class="beveled-cta beveled-cta-lg" href="/downloads/MyNotch.zip" download="MyNotch.zip">
+            <a class="beveled-cta beveled-cta-lg" href="/api/download?src=web_hero">
               <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                 <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
               </svg>
@@ -73,7 +73,7 @@
           </div>
 
           <p class="hero-req-line">
-            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.8.6 · 2.22 МБ · SwiftUI + AppKit · MIT
+            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.8.7 · 2.22 МБ · SwiftUI + AppKit · MIT
           </p>
 
           <div class="hero-quick-links">
@@ -91,7 +91,7 @@
     <section id="showcase" class="showcase-section shell">
       <div class="showcase-header">
         <div>
-          <h2>Живая работа MyNotch v0.8.6</h2>
+          <h2>Живая работа MyNotch v0.8.7</h2>
           <p>
             Непрерывная сцена показывает реальную геометрию острова: стерео-ушки у камеры, зелёные кольца заряда, перенос стопки файлов из буфера обмена в Dock, расчёт токенов ИИ и питомцев вокруг выреза.
           </p>
@@ -506,7 +506,7 @@
         </button>
       </div>
       <p class="modal-desc">
-        Скрипт скачивает <code>MyNotch.zip</code> (v0.8.6), распаковывает в <code>/Applications</code>, снимает карантин Gatekeeper и запускает остров:
+        Скрипт скачивает <code>MyNotch.zip</code> (v0.8.7), распаковывает в <code>/Applications</code>, снимает карантин Gatekeeper и запускает остров:
       </p>
       <div class="modal-cmd-row">
         <label class="sr-only" for="modal-cmd-input">Однострочная команда установки</label>
@@ -520,7 +520,7 @@
         <button id="modal-copy-btn" class="beveled-cta" type="button">Скопировать</button>
       </div>
       <p class="modal-sha">
-        SHA-256: <code>10f71297d2fe4c2657b6d3b0929dc89c39ac0cda6f23d0b21e64fa9ed3b9e786</code>
+        SHA-256: <code>f4fe7ac09cea4a68bd80ca91f4d47471350c69bbff6efe0f2980d9a035f49514</code>
       </p>
       <span id="modal-copy-status" class="inline-feedback" role="status" aria-live="polite"></span>
     </div>
@@ -529,12 +529,12 @@
   <footer class="site-footer">
     <div class="shell footer-row">
       <div class="footer-brand-meta">
-        <span>MyNotch v0.8.6 · Открытый исходный код (MIT)</span>
-        <span class="footer-sha">SHA-256: <code>10f71297d2fe4c2657b6d3b0929dc89c39ac0cda6f23d0b21e64fa9ed3b9e786</code></span>
+        <span>MyNotch v0.8.7 · Открытый исходный код (MIT)</span>
+        <span class="footer-sha">SHA-256: <code>f4fe7ac09cea4a68bd80ca91f4d47471350c69bbff6efe0f2980d9a035f49514</code></span>
       </div>
       <div class="footer-links">
         <a href="#hero">Наверх</a>
-        <a href="/downloads/MyNotch.zip" download="MyNotch.zip">Скачать MyNotch.zip</a>
+        <a href="/api/download?src=web_footer">Скачать MyNotch.zip</a>
         <a href="/install.sh">Скрипт install.sh</a>
         <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
