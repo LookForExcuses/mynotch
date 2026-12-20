@@ -59,3 +59,7 @@ tools/mynotch-sub watch 85 --charging
 2. **Никогда не пиши API-ключи в `--note` или открытые файлы.** Флаг `--key` в `quota connect` сохраняет секрет в системный macOS Keychain (`io.github.lookforexcuses.mynotch.apikeys`), а в `~/.mynotch/quotas.json` остаётся только маска вида `sk-or-…1a2b`.
 3. Всегда передавай `--by "<Имя агента>"` (или переменную `MYNOTCH_AGENT`), чтобы действие отобразилось в журнале `~/.mynotch/changelog.jsonl`.
 4. Не отправляй файлы из `~/.mynotch/` во внешние сети и не коммить их в Git.
+
+## Автор
+
+Олег Гапонов ([@LookForExcuses](https://github.com/LookForExcuses)) · Telegram: [t.me/aidevsecopsbot](https://t.me/aidevsecopsbot) · X: [x.com/ViceBuilder](https://x.com/ViceBuilder) · YouTube: [SYNAPSE // AI & Web3](https://www.youtube.com/@SynapseAIBlog)

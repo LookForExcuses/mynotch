@@ -18,6 +18,13 @@
 </p>
 
 <p align="center">
+  <a href="https://t.me/aidevsecopsbot"><img src="https://img.shields.io/badge/Telegram-@aidevsecopsbot-38BDF8?style=flat-square&logo=telegram&logoColor=white&labelColor=0D1117" alt="Telegram @aidevsecopsbot"></a>
+  <a href="https://x.com/ViceBuilder"><img src="https://img.shields.io/badge/X_(Twitter)-@ViceBuilder-F8FAFC?style=flat-square&logo=x&logoColor=white&labelColor=0D1117" alt="X @ViceBuilder"></a>
+  <a href="https://www.youtube.com/@SynapseAIBlog"><img src="https://img.shields.io/badge/YouTube-SYNAPSE_//_AI_%26_Web3-EF4444?style=flat-square&logo=youtube&logoColor=white&labelColor=0D1117" alt="YouTube SYNAPSE // AI & Web3"></a>
+  <a href="https://github.com/LookForExcuses"><img src="https://img.shields.io/badge/GitHub-@LookForExcuses-34D399?style=flat-square&logo=github&logoColor=white&labelColor=0D1117" alt="GitHub @LookForExcuses"></a>
+</p>
+
+<p align="center">
   <img src="./assets/showcase.png" width="100%" alt="MyNotch Dynamic Island на экране MacBook">
 </p>
 
@@ -94,6 +101,19 @@ xcode-select --install   # один раз, если инструменты ещ
 - `telemetry-worker/` : бесплатный воркер Cloudflare D1 SQLite для сквозной анонимной аналитики воронки
 - `web/` : исходный код продуктового сайта на [mynotch.vercel.app](https://mynotch.vercel.app)
 
+---
+
+## Автор и контакты
+
+Проект создал и развивает **Олег Гапонов ([@LookForExcuses](https://github.com/LookForExcuses))**: нативные утилиты для macOS на чистом `SwiftUI` + `AppKit`, прикладные ИИ-агенты и инженерные системы автоматизации.
+
+- **Telegram (основной канал связи и бот):** [t.me/aidevsecopsbot](https://t.me/aidevsecopsbot)
+- **X (Twitter):** [x.com/ViceBuilder](https://x.com/ViceBuilder)
+- **YouTube (`SYNAPSE // AI & Web3`):** [youtube.com/@SynapseAIBlog](https://www.youtube.com/@SynapseAIBlog)
+- **YouTube (`Что Если?`):** [youtube.com/@achtoesli-days](https://www.youtube.com/@achtoesli-days)
+- **Instagram:** [instagram.com/synapsai_dev](https://www.instagram.com/synapsai_dev/)
+- **GitHub и другие открытые проекты автора:** [github.com/LookForExcuses](https://github.com/LookForExcuses) · [Snowtop для macOS](https://github.com/LookForExcuses/snowtop) · [Zakupki Agent](https://github.com/LookForExcuses/zakupki-agent)
+
 ## Лицензия
 
-Распространяется по лицензии [MIT](./LICENSE).
+Распространяется по лицензии [MIT](./LICENSE). Copyright (c) 2026 [Oleg Gaponov (@LookForExcuses)](https://github.com/LookForExcuses).
