@@ -1056,5 +1056,77 @@ run("ClipboardNotesService File Buffer, File Counter Pluralization & Pasteboard 
     expect(clip.fileCount == 0, "clearFiles resets counter to 0")
 }
 
+// 24. Определение полного имени приложения, фреймворка/проекта и macOS-иконки для локальных портов (v0.8.6)
+run("LocalServersService Full App Name, Project Framework & macOS App Icon Resolution") {
+    // Прямой macOS .app-бандл (как Dolphin Anty на :3001, где lsof обрезает cDolphin до 7 символов)
+    let directAppExec = "/Applications/Dolphin Anty.app/Contents/MacOS/Dolphin Anty"
+    expect(
+        LocalServersService.extractOutermostAppBundlePath(from: directAppExec) == "/Applications/Dolphin Anty.app",
+        "extracts outermost .app path for Dolphin Anty"
+    )
+
+    // Вложенный Helper.app внутри основного приложения
+    let nestedHelper = "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"
+    expect(
+        LocalServersService.extractOutermostAppBundlePath(from: nestedHelper) == "/Applications/Visual Studio Code.app",
+        "extracts outermost parent .app instead of nested Code Helper.app"
+    )
+
+    let dolphinMeta = LocalServersService.resolveDisplayMetadata(
+        rawCommand: "Dolphin",
+        executablePath: directAppExec,
+        workingDirectory: "/",
+        ancestorAppBundlePaths: [],
+        homeDirectory: "/Users/test",
+        bundleNameLookup: { path in path == "/Applications/Dolphin Anty.app" ? "Dolphin Anty" : nil },
+        directoryFilesLookup: { _ in [] }
+    )
+    expect(dolphinMeta.appName == "Dolphin Anty", "resolves truncated 'Dolphin' to full 'Dolphin Anty', got \(dolphinMeta.appName)")
+    expect(dolphinMeta.iconSourcePath == "/Applications/Dolphin Anty.app", "resolves .app icon source path")
+
+    // CLI dev-сервер Next.js, запущенный из проекта внутри Cursor.app
+    let nextMeta = LocalServersService.resolveDisplayMetadata(
+        rawCommand: "node",
+        executablePath: "/opt/homebrew/bin/node",
+        workingDirectory: "/Users/test/projects/mynotch-web",
+        ancestorAppBundlePaths: ["/Applications/Cursor.app"],
+        homeDirectory: "/Users/test",
+        bundleNameLookup: { _ in "Cursor" },
+        directoryFilesLookup: { _ in ["package.json", "next.config.mjs"] }
+    )
+    expect(nextMeta.appName == "Next.js · mynotch-web", "detects Next.js + project folder, got \(nextMeta.appName)")
+    expect(nextMeta.iconSourcePath == "/Applications/Cursor.app", "uses launcher .app bundle for CLI server icon")
+
+    // Внешний бинарник вне .app/, порождённый родительским macOS-приложением
+    let childHelperMeta = LocalServersService.resolveDisplayMetadata(
+        rawCommand: "Anty",
+        executablePath: "/Users/test/Library/Application Support/dolphin_anty/browser/anty",
+        workingDirectory: "/",
+        ancestorAppBundlePaths: ["/Applications/Dolphin Anty.app"],
+        homeDirectory: "/Users/test",
+        bundleNameLookup: { _ in "Dolphin Anty" },
+        directoryFilesLookup: { _ in [] }
+    )
+    expect(childHelperMeta.appName == "Dolphin Anty" && childHelperMeta.appBundlePath == "/Applications/Dolphin Anty.app", "inherits parent .app name & icon for helper binary")
+
+    // Реальная загрузка иконки системного macOS-приложения и живое чтение PID текущего процесса
+    let selfPort = LocalServersService.enrichWithKernelMetadata(
+        LocalServerPort(port: 3001, pid: ProcessInfo.processInfo.processIdentifier, processName: "MyNotchTe")
+    )
+    expect(selfPort.executablePath != nil && !(selfPort.executablePath ?? "").isEmpty, "proc_pidpath resolved live executable path")
+    expect(selfPort.chipText.contains(":3001"), "chipText displays app name and port: \(selfPort.chipText)")
+
+    let finderSrv = LocalServerPort(
+        port: 3001,
+        pid: 0,
+        processName: "Finder",
+        appName: "Finder",
+        appBundlePath: "/System/Library/CoreServices/Finder.app",
+        iconSourcePath: "/System/Library/CoreServices/Finder.app"
+    )
+    let finderIcon = LocalServersService.shared.icon(for: finderSrv)
+    expect(finderIcon != nil && (finderIcon?.size.width ?? 0) > 0, "NSWorkspace extracted real macOS icon for .app bundle")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

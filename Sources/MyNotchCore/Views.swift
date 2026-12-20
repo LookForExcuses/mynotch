@@ -693,42 +693,76 @@ public struct ChipsRow: View {
                 }
             }
 
-            // Локальные dev-серверы (localhost порты)
+            // Локальные серверы и приложения на портах (иконка приложения + название + порт)
             if m.localServersOn {
                 ForEach(servers.servers) { srv in
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5 * s) {
                         Button {
                             servers.openInBrowser(srv)
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "globe")
+                            HStack(spacing: 5 * s) {
+                                if let appIcon = servers.icon(for: srv) {
+                                    Image(nsImage: appIcon)
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 15 * s, height: 15 * s)
+                                        .clipShape(RoundedRectangle(cornerRadius: 3.5 * s, style: .continuous))
+                                } else {
+                                    Image(systemName: "network")
+                                        .foregroundColor(m.accentColor)
+                                }
+
+                                Text(isIconCompact ? srv.compactDisplayName : srv.displayName)
+                                    .font(.system(size: fontSize, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+
+                                Text(":\(srv.port)")
+                                    .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                                     .foregroundColor(m.accentColor)
-                                Text(isMediumCompact ? ":\(srv.port)" : srv.chipText)
-                                    .font(.system(size: fontSize, weight: .medium, design: .monospaced))
                                     .lineLimit(1)
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("Открыть http://localhost:\(srv.port) (\(srv.processName)) в браузере")
+                        .help("\(srv.displayName) работает на порту :\(srv.port) (PID \(srv.pid)). Клик: открыть http://localhost:\(srv.port)")
 
                         Button {
                             servers.stopServer(srv)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 10 * s))
                                 .foregroundColor(.white.opacity(0.55))
                         }
                         .buttonStyle(.plain)
-                        .help("Остановить процесс \(srv.processName) (PID \(srv.pid))")
+                        .help("Остановить \(srv.displayName) на порту :\(srv.port) (PID \(srv.pid))")
                     }
                     .foregroundColor(.white)
-                    .padding(.horizontal, 8)
+                    .padding(.leading, 6.5 * s)
+                    .padding(.trailing, 7.5 * s)
                     .padding(.vertical, verticalPad)
                     .background(
                         Capsule()
                             .fill(Color.white.opacity(0.10))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.6))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.7))
                     )
+                    .contextMenu {
+                        Button("Открыть http://localhost:\(srv.port) в браузере") {
+                            servers.openInBrowser(srv)
+                        }
+                        if srv.appBundlePath != nil {
+                            Button("Показать приложение \(srv.displayName)") {
+                                servers.activateApplication(srv)
+                            }
+                        }
+                        Button("Скопировать http://localhost:\(srv.port)") {
+                            servers.copyServerURL(srv)
+                        }
+                        Divider()
+                        Button("Остановить процесс (PID \(srv.pid))") {
+                            servers.stopServer(srv)
+                        }
+                    }
                 }
             }
 

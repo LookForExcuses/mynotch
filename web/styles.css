@@ -924,6 +924,26 @@ kbd {
   font-weight: 600;
 }
 
+.chip-app-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3.5px;
+  background: #14171f;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f4f5f7;
+  font-size: 8.5px;
+  line-height: 1;
+}
+
+.chip-port-accent {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: #59d499;
+}
+
 .chip-emerald.is-active-drawer {
   background: rgba(89, 212, 153, 0.36);
   box-shadow: 0 0 0 1px #59d499;
