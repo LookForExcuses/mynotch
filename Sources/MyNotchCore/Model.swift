@@ -271,7 +271,7 @@ public final class Model: ObservableObject {
     }
 
     public var wingsVisible: Bool {
-        (showWings && nowPlaying != nil) || hudWingVisible
+        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowBanner
     }
 
     public var activeWingWidth: CGFloat {
@@ -332,6 +332,7 @@ public final class Model: ObservableObject {
         let userBase = CGFloat(height) * s
         let topPad = CGFloat(topInset) * s
         let headerH = max(notchH, 28 * s) + topPad
+        let updateBannerH: CGFloat = Updater.shared.shouldShowBanner ? (34 * s) : 0
         let musicH: CGFloat = nowPlaying != nil ? (56 * s) : 0
         let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
         let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
@@ -345,7 +346,7 @@ public final class Model: ObservableObject {
             }
         }()
         let bottomBarH: CGFloat = 32 * s
-        let needed = headerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
+        let needed = headerH + updateBannerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
         return min(780, max(userBase, needed))
     }
 
@@ -659,7 +660,8 @@ public final class Model: ObservableObject {
         tick += 1
         if tick % 60 == 2 { checkNotifications() }
         if tick == 3 && telemetryOn { TelemetryService.shared.pingLaunchIfNeeded() }
-        if tick == 4 && updatesOn { Updater.shared.check() }
+        // Проверка новых релизов на 4-й секунде после старта и далее каждые 2 часа в фоне
+        if tick % 7200 == 4 && updatesOn { Updater.shared.check(isQuietNow: isQuietHourNow) }
         if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
            let first = list.first,

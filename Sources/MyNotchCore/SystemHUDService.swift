@@ -9,6 +9,7 @@ public enum SystemHUDKind: String, Equatable {
     case brightness
     case lowBattery
     case agentAlert
+    case updateAvailable
 
     public var symbolName: String {
         switch self {
@@ -17,6 +18,7 @@ public enum SystemHUDKind: String, Equatable {
         case .brightness: return "sun.max.fill"
         case .lowBattery: return "battery.25"
         case .agentAlert: return "terminal.fill"
+        case .updateAvailable: return "arrow.down.circle.fill"
         }
     }
 }

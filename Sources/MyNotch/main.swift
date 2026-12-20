@@ -311,6 +311,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.devicesOn { DevicesService.shared.start() }
         if model.localServersOn { LocalServersService.shared.start() }
         QuotaService.shared.startPeriodicSync()
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.model.updatesOn else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
+                Updater.shared.check(isQuietNow: self.model.isQuietHourNow)
+            }
+        }
     }
 }
 

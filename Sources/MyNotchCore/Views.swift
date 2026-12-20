@@ -1620,8 +1620,13 @@ public struct IslandView: View {
                 } else if let np = m.nowPlaying {
                     let thumbSize = min(max(notchH - 10, 18), 23)
                     HStack(spacing: 0) {
-                        HStack(spacing: 0) {
+                        HStack(spacing: 4) {
                             ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
+                            if updater.shouldShowBanner {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
+                            }
                             Spacer(minLength: 0)
                         }
                         .padding(.leading, 10)
@@ -1637,6 +1642,32 @@ public struct IslandView: View {
                                 maxHeight: min(notchH - 13, 17),
                                 style: m.eqStyle
                             )
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
+                    }
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: m.collapsedWidth, height: notchH)
+                    .transition(.opacity)
+                } else if updater.shouldShowBanner {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 11)
+                        .frame(width: m.activeWingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Text(updater.installing ? "…" : (updater.latestVersion ?? "Update"))
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
+                                .lineLimit(1)
                         }
                         .padding(.trailing, 10)
                         .frame(width: m.activeWingWidth, height: notchH)
@@ -1679,8 +1710,14 @@ public struct IslandView: View {
                             HStack(spacing: 6 * s) {
                                 Spacer(minLength: 0)
                                 if updater.updateAvailable {
-                                    TactileIconButton("arrow.down.circle.fill", size: 11 * s, pad: 4.5 * s, tint: m.accentColor, helpText: "Доступно обновление \(updater.latestVersion ?? "")") {
-                                        onOpenSettings()
+                                    TactileIconButton(
+                                        "arrow.down.circle.fill",
+                                        size: 11 * s,
+                                        pad: 4.5 * s,
+                                        tint: Color(red: 0.19, green: 0.84, blue: 0.29),
+                                        helpText: "Установить \(updater.latestVersion ?? "обновление") и перезапустить в 1 клик"
+                                    ) {
+                                        updater.installUpdate()
                                     }
                                 }
                                 TactileIconButton("gearshape.fill", size: 10.5 * s, pad: 4.5 * s, tint: Color.white.opacity(0.68), helpText: "Настройки") {
@@ -1696,6 +1733,56 @@ public struct IslandView: View {
                         }
                         .padding(.top, topPad)
                         .frame(width: lay.innerWidth, height: headerContentH + topPad)
+
+                        // Заметная плашка обновления сборки в 1 клик прямо внутри острова
+                        if updater.shouldShowBanner {
+                            HStack(spacing: 8 * s) {
+                                Button {
+                                    updater.installUpdate()
+                                } label: {
+                                    HStack(spacing: 6 * s) {
+                                        Image(systemName: updater.installing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.down.circle.fill")
+                                            .font(.system(size: 12.5 * s, weight: .bold))
+                                            .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
+                                        Text(
+                                            updater.installing
+                                                ? (updater.statusText.isEmpty ? "Скачиваю и обновляю сборку…" : updater.statusText)
+                                                : "Вышло обновление \(updater.latestVersion ?? "") · Обновить в 1 клик"
+                                        )
+                                        .font(.system(size: 11 * s, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(updater.installing)
+                                .help(updater.releaseSummary.isEmpty ? "Скачать свежую сборку, заменить MyNotch.app и перезапустить с сохранением всех настроек" : updater.releaseSummary)
+
+                                if !updater.installing {
+                                    Button {
+                                        updater.dismissBannerForCurrentLatest()
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9.5 * s, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.6))
+                                            .padding(3 * s)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Скрыть уведомление для этой версии")
+                                }
+                            }
+                            .padding(.horizontal, 11 * s)
+                            .padding(.vertical, 5.5 * s)
+                            .background(
+                                Capsule()
+                                    .fill(Color(red: 0.19, green: 0.84, blue: 0.29).opacity(0.20))
+                                    .overlay(
+                                        Capsule().stroke(Color(red: 0.19, green: 0.84, blue: 0.29).opacity(0.62), lineWidth: 1.0)
+                                    )
+                            )
+                            .padding(.horizontal, 16 * s)
+                        }
 
                         if let np = m.nowPlaying {
                             HStack(spacing: (lay.isCompactWidth ? 10 : 12) * s) {

@@ -1157,5 +1157,87 @@ run("TelemetryService Anonymous Install UUID, Daily Deduplication & Version Upgr
     expect(TelemetryService.detectMacOSVersion().hasPrefix("macOS "), "detectMacOSVersion returns macOS prefix")
 }
 
+// 26. Уведомления об обновлении сборки, дедупликация пушей, тихие часы и баннер на острове (v0.8.8)
+run("Updater Push Notification Deduplication, Quiet Hours, Release Summary & Snooze Banner") {
+    let suiteName = "io.github.lookforexcuses.mynotch.updater.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    let releaseJSON = """
+    {
+      "tag_name": "v0.8.8",
+      "name": "MyNotch v0.8.8: Быстрое обновление сборки в 1 клик",
+      "body": "### Что нового\\n- **Обновление в 1 клик прямо на острове**: заметная плашка и системный пуш.",
+      "assets": [
+        {"name": "MyNotch.zip", "browser_download_url": "https://github.com/LookForExcuses/mynotch/releases/download/v0.8.8/MyNotch.zip"}
+      ]
+    }
+    """.data(using: .utf8)!
+
+    let detailed = Updater.parseReleaseDetailedJSON(releaseJSON)
+    expect(detailed?.tag == "v0.8.8", "parsed tag v0.8.8")
+    expect(detailed?.summary == "Обновление в 1 клик прямо на острове", "extracted clean release summary: \(detailed?.summary ?? "")")
+
+    let updater = Updater(defaults: ud)
+    var hudCalls: [String] = []
+    var pushCalls: [(String, String)] = []
+
+    // 1) В тихие часы показывается беззвучный HUD у камеры, а громкий пуш откладывается до окончания тихих часов
+    let foundQuiet = updater.applyDiscoveredRelease(
+        tag: "v0.8.8",
+        assetURL: detailed?.assetURL,
+        summary: detailed?.summary ?? "",
+        localVersion: "0.8.7",
+        userInitiated: false,
+        isQuietNow: true,
+        showHUD: { hudCalls.append($0) },
+        sendPush: { pushCalls.append(($0, $1)) }
+    )
+    expect(foundQuiet && updater.shouldShowBanner, "updateAvailable & shouldShowBanner active")
+    expect(hudCalls == ["v0.8.8"] && pushCalls.isEmpty, "quiet hours suppressed push while showing HUD")
+
+    // 2) После окончания тихих часов отправляется ровно 1 системный пуш для v0.8.8
+    _ = updater.applyDiscoveredRelease(
+        tag: "v0.8.8",
+        assetURL: detailed?.assetURL,
+        summary: detailed?.summary ?? "",
+        localVersion: "0.8.7",
+        userInitiated: false,
+        isQuietNow: false,
+        showHUD: { hudCalls.append($0) },
+        sendPush: { pushCalls.append(($0, $1)) }
+    )
+    expect(pushCalls.count == 1 && pushCalls[0].0 == "v0.8.8", "sent 1 macOS push once outside quiet hours")
+
+    // 3) Повторная фоновая проверка через 2 часа для той же версии v0.8.8 не дублирует пуш
+    _ = updater.applyDiscoveredRelease(
+        tag: "v0.8.8",
+        assetURL: detailed?.assetURL,
+        summary: detailed?.summary ?? "",
+        localVersion: "0.8.7",
+        userInitiated: false,
+        isQuietNow: false,
+        showHUD: { hudCalls.append($0) },
+        sendPush: { pushCalls.append(($0, $1)) }
+    )
+    expect(pushCalls.count == 1, "deduplicated push notification for same tag")
+
+    // 4) Скрытие баннера пользователем работает только для текущей версии и сбрасывается при выходе v0.8.9
+    updater.dismissBannerForCurrentLatest()
+    expect(!updater.shouldShowBanner, "snoozed banner for v0.8.8")
+
+    _ = updater.applyDiscoveredRelease(
+        tag: "v0.8.9",
+        assetURL: detailed?.assetURL,
+        summary: "Новые улучшения",
+        localVersion: "0.8.7",
+        userInitiated: false,
+        isQuietNow: false,
+        showHUD: { hudCalls.append($0) },
+        sendPush: { pushCalls.append(($0, $1)) }
+    )
+    expect(updater.shouldShowBanner && pushCalls.count == 2, "newer tag v0.8.9 re-opens banner and sends new push")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/api/download?src=readme"><strong>Скачать MyNotch.zip (v0.8.7)</strong></a>
+  <a href="https://mynotch.vercel.app/api/download?src=readme"><strong>Скачать MyNotch.zip (v0.8.8)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
 </p>
@@ -87,7 +87,7 @@ tools/mynotch-stats
 
 ```bash
 xcode-select --install   # один раз, если инструменты ещё не стоят
-./scripts/test.sh        # запуск 177 проверок Swift + 9 тестов Python CLI и веба
+./scripts/test.sh        # запуск 185 проверок Swift + 9 тестов Python CLI и веба
 ./scripts/build-app.sh   # сборка dist/MyNotch.app и архива dist/MyNotch.zip
 ```
 
