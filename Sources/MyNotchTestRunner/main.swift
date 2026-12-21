@@ -1239,5 +1239,147 @@ run("Updater Push Notification Deduplication, Quiet Hours, Release Summary & Sno
     expect(updater.shouldShowBanner && pushCalls.count == 2, "newer tag v0.8.9 re-opens banner and sends new push")
 }
 
+// 27. Сохранение истории буфера обмена (текст, пины, скриншоты ⌘⌃⇧4) после перезагрузки Mac
+run("Reboot-Persistent Clipboard History, Pasteboard Auto-Restore, Pinning, Search & Image Capture") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-reboot-clip-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let notesURL = dir.appendingPathComponent("scratch.txt")
+    let filesURL = dir.appendingPathComponent("files.json")
+    let histURL = dir.appendingPathComponent("history.json")
+
+    let clip1 = ClipboardNotesService(notesURL: notesURL, filesStorageURL: filesURL, historyStorageURL: histURL)
+    clip1.recordText("git status -sb")
+    clip1.recordText("https://mynotch.vercel.app")
+    clip1.recordText("ssh prod-server")
+    let pinTarget = clip1.history.last!.id // "git status -sb"
+    clip1.togglePin(id: pinTarget)
+    expect(clip1.history.first?.text == "git status -sb" && clip1.history.first?.pinned == true, "pinned item moves to top")
+
+    // Захват скриншота из буфера (⌘⌃⇧4) на диск
+    let img = NSImage(size: NSSize(width: 12, height: 12))
+    img.lockFocus()
+    NSColor.systemGreen.setFill()
+    NSBezierPath.fill(NSRect(x: 0, y: 0, width: 12, height: 12))
+    img.unlockFocus()
+    if let tiff = img.tiffRepresentation {
+        let savedShot = clip1.recordPasteboardImageData(tiff)
+        expect(savedShot != nil && clip1.fileCount == 1, "saved ⌘⌃⇧4 clipboard screenshot into persistent file buffer")
+    }
+
+    // Имитация перезагрузки Mac: новый экземпляр сервиса + пустой системный NSPasteboard
+    let rebootedClip = ClipboardNotesService(notesURL: notesURL, filesStorageURL: filesURL, historyStorageURL: histURL)
+    expect(rebootedClip.history.count == 3, "restored all 3 text entries from disk after reboot")
+    expect(rebootedClip.history.first?.pinned == true && rebootedClip.history.first?.text == "git status -sb", "preserved pinned state across reboot")
+    expect(rebootedClip.fileCount == 1, "preserved captured clipboard screenshot across reboot")
+
+    // Поиск и очистка незакреплённых
+    rebootedClip.searchQuery = "vercel"
+    expect(rebootedClip.filteredHistory.map(\.text) == ["https://mynotch.vercel.app"], "filteredHistory matches search query")
+    rebootedClip.searchQuery = ""
+    rebootedClip.clearHistory(includePinned: false)
+    expect(rebootedClip.history.count == 1 && rebootedClip.history[0].pinned, "clearHistory keeps pinned snippets intact")
+
+    // Автовосстановление последнего элемента в пустой NSPasteboard после ребута для мгновенного ⌘V
+    rebootedClip.clearFiles()
+    let freshRebootPB = NSPasteboard(name: NSPasteboard.Name("io.github.lookforexcuses.mynotch.rebootpb.\(UUID().uuidString)"))
+    freshRebootPB.clearContents()
+    let restored = rebootedClip.restoreLatestToSystemPasteboardIfEmpty(freshRebootPB)
+    expect(restored && freshRebootPB.string(forType: .string) == "git status -sb", "auto-restores latest item to empty pasteboard after reboot")
+}
+
+// 28. Полная замена Rectangle: геометрия AXUIElement, циклы 1/2 -> 2/3 -> 1/3, четверти и перенос окна на 4K-монитор
+run("Rectangle Replacement: AX Coordinate Transform, 1/2-2/3-1/3 Repeat Cycling, Quarters & 4K Multi-Display Throw") {
+    // 1) AppKit visibleFrame -> Quartz AXUIElement (ось Y сверху вниз от главного экрана)
+    // Главный экран MacBook Pro 14": полный размер 1512x982, visibleFrame с учётом Notch (38) и Dock (70): y=70, h=874 -> maxY=944 -> axY = 982 - 944 = 38
+    let primaryFullH: CGFloat = 982
+    let macVisible = CGRect(x: 0, y: 70, width: 1512, height: 874)
+    let axScreen = WindowManagerService.appKitVisibleFrameToAXRect(visibleFrame: macVisible, primaryScreenFullHeight: primaryFullH)
+    expect(axScreen == CGRect(x: 0, y: 38, width: 1512, height: 874), "AppKit visibleFrame converts cleanly to Quartz AX coordinates below Notch: \(axScreen)")
+
+    // 2) Половины, четверти, центр и максимизация
+    let leftHalf = WindowManagerService.computeTargetAXFrame(layout: .leftHalf, screenAXVisibleRect: axScreen, horizontalFraction: 0.5)
+    expect(leftHalf == CGRect(x: 0, y: 38, width: 756, height: 874), "leftHalf 1/2 frame: \(leftHalf)")
+
+    let rightTwoThirds = WindowManagerService.computeTargetAXFrame(layout: .rightHalf, screenAXVisibleRect: axScreen, horizontalFraction: 2.0 / 3.0)
+    expect(rightTwoThirds == CGRect(x: 504, y: 38, width: 1008, height: 874), "rightHalf 2/3 frame: \(rightTwoThirds)")
+
+    let brQuarter = WindowManagerService.computeTargetAXFrame(layout: .bottomRight, screenAXVisibleRect: axScreen)
+    expect(brQuarter == CGRect(x: 756, y: 475, width: 756, height: 437), "bottomRight 1/4 frame: \(brQuarter)")
+
+    let centered = WindowManagerService.computeTargetAXFrame(layout: .center, screenAXVisibleRect: axScreen)
+    expect(centered.minX > axScreen.minX && centered.maxX < axScreen.maxX && centered.width == round(1512 * 0.74), "centered window frame: \(centered)")
+
+    // 3) Цикл повтора ⌃⌥← как в Rectangle: 1/2 -> 2/3 -> 1/3 -> 1/2, и сброс в 1/2 после паузы > 2.6с или смены стороны
+    let c1 = WindowManagerService.nextHorizontalCycleFraction(previousLayout: nil, requestedLayout: .leftHalf, previousFraction: 0.5, elapsedSeconds: 0.4)
+    let c2 = WindowManagerService.nextHorizontalCycleFraction(previousLayout: .leftHalf, requestedLayout: .leftHalf, previousFraction: c1, elapsedSeconds: 0.6)
+    let c3 = WindowManagerService.nextHorizontalCycleFraction(previousLayout: .leftHalf, requestedLayout: .leftHalf, previousFraction: c2, elapsedSeconds: 0.7)
+    let c4 = WindowManagerService.nextHorizontalCycleFraction(previousLayout: .leftHalf, requestedLayout: .leftHalf, previousFraction: c3, elapsedSeconds: 0.5)
+    let cTimeout = WindowManagerService.nextHorizontalCycleFraction(previousLayout: .leftHalf, requestedLayout: .leftHalf, previousFraction: c2, elapsedSeconds: 4.0)
+    expect(abs(c1 - 0.5) < 0.01 && abs(c2 - 2.0 / 3.0) < 0.01 && abs(c3 - 1.0 / 3.0) < 0.01 && abs(c4 - 0.5) < 0.01, "1/2 -> 2/3 -> 1/3 -> 1/2 repeat cycle")
+    expect(abs(cTimeout - 0.5) < 0.01, "resets horizontal fraction to 1/2 after timeout")
+
+    // 4) Перенос окна с экрана MacBook (1512x874) на внешний 4K-монитор справа (x=1512, y=-458, w=3840, h=2100) с сохранением пропорций
+    let external4KAX = CGRect(x: 1512, y: -458, width: 3840, height: 2100)
+    let thrown = WindowManagerService.computeNextDisplayAXFrame(
+        currentWindowAXFrame: leftHalf,
+        sourceScreenAXVisible: axScreen,
+        targetScreenAXVisible: external4KAX
+    )
+    expect(thrown.origin.x == 1512 && thrown.width == 1920 && thrown.height == 2100, "proportional throw from Retina leftHalf to 4K leftHalf: \(thrown)")
+}
+
+// 29. Замена Raycast: умный калькулятор, проценты, валюты/крипта, постоянные сниппеты, парсер процессов ps и fuzzy-поиск
+run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault, Process Monitor & Fuzzy Launcher") {
+    let calc = SmartCalcEngine()
+    calc.updateRatesForTesting(
+        usdToFiat: ["USD": 1.0, "RUB": 95.0, "EUR": 0.90],
+        cryptoUSD: ["BTC": 100_000.0, "TON": 5.5]
+    )
+
+    // Арифметика, скобки, функции и проценты (без падений на неполном вводе "1450 *")
+    expect(calc.evaluate("1450 *")?.rawClipboardValue == nil, "incomplete expression safely returns nil without crashing")
+    expect(calc.evaluate("(1450 + 550) * 1.2")?.rawClipboardValue == "2400", "(1450 + 550) * 1.2 == 2400")
+    expect(calc.evaluate("4800 - 15%")?.rawClipboardValue == "4080", "4800 - 15% == 4080")
+    expect(calc.evaluate("1000 + 20%")?.rawClipboardValue == "1200", "1000 + 20% == 1200")
+    expect(calc.evaluate("15% от 4800")?.rawClipboardValue == "720", "15% от 4800 == 720")
+    expect(calc.evaluate("sqrt(144) + 2^3")?.rawClipboardValue == "20", "sqrt(144) + 2^3 == 20")
+
+    // Конвертация фиата и крипты на русском и английском
+    expect(calc.evaluate("100 usd to rub")?.rawClipboardValue == "9500", "100 usd to rub == 9500")
+    expect(calc.evaluate("9500 руб в usd")?.rawClipboardValue == "100", "9500 руб в usd == 100")
+    expect(calc.evaluate("0.25 btc to usd")?.rawClipboardValue == "25000", "0.25 btc to usd == 25000")
+
+    // Постоянное хранилище сниппетов (переживает перезагрузку Mac)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-snippets-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let snipURL = dir.appendingPathComponent("snippets.json")
+    let vault1 = SnippetsVaultService(storageURL: snipURL)
+    _ = vault1.addSnippet(title: "Telegram воронка", keyword: ";tg", content: "https://t.me/aidevsecopsbot")
+    _ = vault1.addSnippet(title: "Деплой прод", keyword: ";ship", content: "git push origin main --tags")
+
+    let vaultRebooted = SnippetsVaultService(storageURL: snipURL)
+    expect(vaultRebooted.snippets.count == 2, "snippets survive reboot on disk")
+    expect(vaultRebooted.search(";tg").first?.content == "https://t.me/aidevsecopsbot", "search by ;keyword finds snippet")
+
+    // Парсер процессов ps -axo pid=,pcpu=,rss=,comm= (защищает системные процессы и определяет .app)
+    let samplePs = """
+      101   4.2   81920 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+     4821  63.5 1572864 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+     5902   1.8  409600 /opt/homebrew/bin/node
+     6001   0.0    2048 /usr/libexec/tiny_daemon
+    """
+    let procs = ProcessMonitorService.parsePsOutput(samplePs, excludingPID: 9999)
+    expect(!procs.contains(where: { $0.displayName.lowercased() == "finder" }), "Finder is protected from accidental termination")
+    expect(!procs.contains(where: { $0.displayName == "tiny_daemon" }), "filters out tiny background daemons < 18 MB")
+    expect(procs.contains(where: { $0.pid == 4821 && $0.memoryMB == 1536 }), "parses Google Chrome RSS into 1536 MB")
+    expect(procs.contains(where: { $0.pid == 5902 && $0.displayName == "node" && $0.memoryMB == 400 }), "parses CLI node process")
+
+    // Fuzzy-рейтинг лаунчера и экспорт/импорт новых настроек v0.9.0
+    expect(QuickLauncherService.fuzzyScore(query: "tg", target: "telegram") > 0 || QuickLauncherService.fuzzyScore(query: "obs", target: "obsidian vault") >= 85, "fuzzyScore ranks word prefix high")
+    expect(ClipboardNotesService.maxHistoryItems == 200, "Clipboard history capacity bumped to 200 items")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

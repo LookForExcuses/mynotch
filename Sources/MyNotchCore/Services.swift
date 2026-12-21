@@ -127,33 +127,101 @@ public enum HotKeyPreset: String, CaseIterable, Identifiable {
 
 public final class HotKeyService {
     public static let shared = HotKeyService()
-    private var hotKeyRef: EventHotKeyRef?
+
     private var handlerRef: EventHandlerRef?
-    private var action: (() -> Void)?
+    private var registeredRefs: [UInt32: EventHotKeyRef] = [:]
+    private var actions: [UInt32: () -> Void] = [:]
+
+    private func ensureHandlerInstalled() {
+        guard handlerRef == nil else { return }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let callback: EventHandlerUPP = { _, event, _ in
+            guard let event = event else { return noErr }
+            var hkID = EventHotKeyID()
+            let status = GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hkID
+            )
+            if status == noErr {
+                let triggeredID = hkID.id
+                DispatchQueue.main.async {
+                    HotKeyService.shared.actions[triggeredID]?()
+                }
+            }
+            return noErr
+        }
+        InstallEventHandler(GetApplicationEventTarget(), callback, 1, &eventType, nil, &handlerRef)
+    }
+
+    private func bind(id: UInt32, keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
+        ensureHandlerInstalled()
+        var ref: EventHotKeyRef?
+        let hkID = EventHotKeyID(signature: OSType(0x4D4E5448), id: id) // 'MNTH'
+        if RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref) == noErr,
+           let ref = ref {
+            registeredRefs[id] = ref
+            actions[id] = action
+        }
+    }
 
     public func register(preset: HotKeyPreset, action: @escaping () -> Void) {
         unregister()
-        self.action = action
         guard let (keyCode, modifiers) = preset.keyCodeAndModifiers else { return }
+        bind(id: 1, keyCode: keyCode, modifiers: modifiers, action: action)
+    }
 
-        if handlerRef == nil {
-            var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            let callback: EventHandlerUPP = { _, _, _ in
-                DispatchQueue.main.async { HotKeyService.shared.action?() }
-                return noErr
-            }
-            InstallEventHandler(GetApplicationEventTarget(), callback, 1, &eventType, nil, &handlerRef)
+    /// Регистрирует полный набор глобальных хоткеев MyNotch v0.9.0: закрепление острова, лаунчер `⌥Space`, буфер `⌥⌘V` и окна в стиле Rectangle (`⌃⌥`).
+    public func registerSuite(
+        islandPreset: HotKeyPreset,
+        onToggleIsland: @escaping () -> Void,
+        launcherHotKeyEnabled: Bool,
+        onToggleLauncher: @escaping () -> Void,
+        clipboardHotKeyEnabled: Bool,
+        onToggleClipboard: @escaping () -> Void,
+        windowHotKeysEnabled: Bool,
+        onWindowTile: @escaping (WindowTileLayout) -> Void
+    ) {
+        unregister()
+
+        if let (kc, mods) = islandPreset.keyCodeAndModifiers {
+            bind(id: 1, keyCode: kc, modifiers: mods, action: onToggleIsland)
         }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4D4E5448), id: 1) // 'MNTH'
-        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        // Лаунчер + калькулятор по ⌥Space (если сам основной хоткей не занят под ⌥Space)
+        if launcherHotKeyEnabled && islandPreset != .optSpace {
+            bind(id: 2, keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), action: onToggleLauncher)
+        }
+
+        // Буфер обмена и сниппеты по ⌥⌘V
+        if clipboardHotKeyEnabled {
+            bind(id: 3, keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(cmdKey | optionKey), action: onToggleClipboard)
+        }
+
+        // Полная замена хоткеев Rectangle (⌃⌥ + стрелки / Enter / C / Delete / Tab)
+        if windowHotKeysEnabled {
+            let ctrlOpt = UInt32(controlKey | optionKey)
+            bind(id: 10, keyCode: UInt32(kVK_LeftArrow), modifiers: ctrlOpt) { onWindowTile(.leftHalf) }
+            bind(id: 11, keyCode: UInt32(kVK_RightArrow), modifiers: ctrlOpt) { onWindowTile(.rightHalf) }
+            bind(id: 12, keyCode: UInt32(kVK_UpArrow), modifiers: ctrlOpt) { onWindowTile(.topHalf) }
+            bind(id: 13, keyCode: UInt32(kVK_DownArrow), modifiers: ctrlOpt) { onWindowTile(.bottomHalf) }
+            bind(id: 14, keyCode: UInt32(kVK_Return), modifiers: ctrlOpt) { onWindowTile(.maximize) }
+            bind(id: 15, keyCode: UInt32(kVK_ANSI_C), modifiers: ctrlOpt) { onWindowTile(.center) }
+            bind(id: 16, keyCode: UInt32(kVK_Delete), modifiers: ctrlOpt) { onWindowTile(.restore) }
+            bind(id: 17, keyCode: UInt32(kVK_Tab), modifiers: ctrlOpt) { onWindowTile(.nextDisplay) }
+        }
     }
 
     public func unregister() {
-        if let ref = hotKeyRef {
+        for (_, ref) in registeredRefs {
             UnregisterEventHotKey(ref)
-            hotKeyRef = nil
         }
+        registeredRefs.removeAll()
+        actions.removeAll()
     }
 }
 

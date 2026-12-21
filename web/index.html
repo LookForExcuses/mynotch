@@ -1,541 +1,599 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MyNotch для Mac: динамический остров в вырезе экрана</title>
-  <meta name="description" content="Нативное SwiftUI-приложение для MacBook: стерео-спектр системного звука у камеры, зелёные кольца заряда Mac и AirPods, буфер файлов с переносом в Dock, квоты ИИ и питомцы.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyNotch для Mac: живой динамический остров в вырезе экрана</title>
+  <meta name="description" content="Нативный Dynamic Island для MacBook на Apple Silicon (SwiftUI и AppKit, 2.5 МБ). Лаунчер ⌥Space с калькулятором и валютами, менеджер окон вместо Rectangle, постоянный буфер обмена после перезагрузки с переносом в Dock, стерео-эквалайзер и локальные порты.">
+  <meta name="theme-color" content="#07080a">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="apple-touch-icon" href="/assets/app-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#main">Перейти к основному содержимому</a>
+  <a class="skip-link" href="#main-content">Перейти к содержимому</a>
 
-  <header class="nav-wrapper">
+  <!-- Плавающая полупрозрачная панель навигации (Glass элемент 1 из 2 по допуску R-10) -->
+  <header class="site-header">
     <div class="floating-nav">
-      <a class="brand" href="#hero">
-        <img src="/assets/app-icon.png" width="32" height="32" fetchpriority="high" alt="Иконка MyNotch">
+      <a class="brand" href="#hero" aria-label="MyNotch: к началу страницы">
+        <img class="brand-icon" src="/assets/app-icon.png" width="30" height="30" fetchpriority="high" alt="Иконка MyNotch">
         <span class="brand-name">MyNotch</span>
+        <span class="brand-ver">v0.9.0</span>
       </a>
 
-      <button
-        id="menu-toggle"
-        class="ghost-btn menu-toggle"
-        type="button"
-        aria-expanded="false"
-        aria-controls="site-nav"
-      >
+      <button id="menu-toggle" class="ghost-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
         Меню
       </button>
 
       <nav id="site-nav" class="site-nav" aria-label="Основная навигация">
-        <a class="nav-link" href="#showcase">В действии</a>
-        <a class="nav-link" href="#keyboard">Хоткеи</a>
-        <a class="nav-link" href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <button id="theme-toggle" class="ghost-btn" type="button" aria-pressed="false">
+        <a href="#playground">Интерактивный вырез</a>
+        <a href="#architecture">Устройство</a>
+        <a href="#shortcuts">Клавиши и CLI</a>
+        <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button id="theme-toggle" class="ghost-btn theme-btn" type="button" aria-pressed="false">
           Светлая тема
         </button>
+      </nav>
+
+      <div class="nav-cta-wrap">
         <a class="beveled-cta nav-download" href="/api/download?src=web_nav">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
           </svg>
           <span>Скачать</span>
         </a>
-      </nav>
+      </div>
     </div>
   </header>
 
-  <main id="main">
-    <!-- СЕКЦИЯ 1: Hero -->
+  <main id="main-content">
+    <!-- СЕКЦИЯ 1: Компактный заголовок + прямое управление вырезом MacBook 1:1 прямо на первом экране -->
     <section id="hero" class="hero-section">
-      <div class="hero-backdrop" aria-hidden="true">
-        <canvas id="hero-rays" width="1200" height="680"></canvas>
-      </div>
+      <div class="hero-ambient" aria-hidden="true"></div>
 
-      <div class="shell hero-content">
-        <h1>Динамический остров в вырезе вашего MacBook</h1>
-        <p class="hero-subtitle">
-          Вокруг камеры играет спектр системного звука. Наведите курсор или нажмите <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd>: откроются плеер, кольца заряда Mac и AirPods, буфер файлов для переноса в Dock, расход токенов ИИ и встречи из Календаря.
+      <div class="shell hero-head">
+        <h1>Вырез экрана MacBook, который заменяет плеер, Raycast и Rectangle</h1>
+        <p class="hero-lead">
+          Нативное приложение на SwiftUI и AppKit весом 2.5 МБ без Electron. Лаунчер <code>⌥Space</code> с калькулятором и курсами валют, раскладка окон <code>⌃⌥</code> с переносом на 4K-экран, постоянный буфер обмена <code>⌥⌘V</code> после перезагрузки с переносом в Dock, стерео-эквалайзер и локальные порты работают в масштабе 1:1.
         </p>
 
-        <div class="hero-cta-stack">
-          <div class="hero-cta-row">
-            <a class="beveled-cta beveled-cta-lg" href="/api/download?src=web_hero">
-              <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
-              </svg>
-              <span>Скачать для Mac</span>
-            </a>
-            <button id="open-terminal-modal" class="ghost-btn hero-secondary-btn" type="button">
-              Установить одной командой
+        <div class="hero-actions">
+          <a class="beveled-cta beveled-cta-lg" href="/api/download?src=web_hero">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>
+            </svg>
+            <span>Скачать для Mac</span>
+          </a>
+
+          <div class="inline-install-bar" role="group" aria-label="Установка одной командой в Терминале">
+            <code id="hero-install-cmd" class="inline-install-code">curl -fsSL https://mynotch.vercel.app/install.sh | bash</code>
+            <button id="hero-copy-btn" class="inline-copy-btn" type="button" aria-label="Скопировать команду установки">
+              <span id="hero-copy-label" class="blur-morph-text">Копировать</span>
             </button>
           </div>
+        </div>
 
-          <p class="hero-req-line">
-            macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.8.8 · 2.22 МБ · SwiftUI + AppKit · MIT
-          </p>
-          <p class="hero-req-line">
-            Уже установлена ранняя сборка? Нажмите иконку обновления в правом углу острова или выполните команду установки повторно: свежая версия подтянется сама с сохранением всех настроек.
-          </p>
+        <div class="hero-meta-row">
+          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.0 · MIT</span>
+          <span class="meta-dot" aria-hidden="true">·</span>
+          <button id="open-verify-modal" class="text-link-btn" type="button">Проверить SHA-256 и обновление</button>
+          <span class="meta-dot" aria-hidden="true">·</span>
+          <a class="meta-inline-link" href="#architecture">Системные фреймворки</a>
+          <span class="meta-dot" aria-hidden="true">·</span>
+          <a class="meta-inline-link" href="#shortcuts">Горячие клавиши</a>
+        </div>
+      </div>
 
-          <div class="hero-quick-links">
-            <a href="#showcase">Смотреть работу острова</a>
-            <span class="sep" aria-hidden="true">·</span>
-            <a href="#keyboard">Проверить хоткеи</a>
-            <span class="sep" aria-hidden="true">·</span>
-            <a href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">Инструкция для ИИ-агентов (AGENTS.md)</a>
+      <!-- ИНТЕРАКТИВНЫЙ СТЕНД: Верхняя крышка MacBook Pro с живым островом 1:1 -->
+      <div id="playground" class="shell playground-wrap">
+        <!-- Панель выбора сценария с бесшовной clip-path подсветкой активной вкладки и roving tabindex -->
+        <div class="playground-toolbar">
+          <div class="mode-tabs-wrap">
+            <div id="mode-tablist" class="mode-tablist" role="tablist" aria-label="Режимы интерактивного острова">
+              <button id="tab-mode-0" class="mode-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="macbook-stage" tabindex="0" data-mode="0">
+                1. Звук и 4 спектра
+              </button>
+              <button id="tab-mode-1" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="macbook-stage" tabindex="-1" data-mode="1">
+                2. Буфер в Dock
+              </button>
+              <button id="tab-mode-2" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="macbook-stage" tabindex="-1" data-mode="2">
+                3. Порты с иконками
+              </button>
+              <button id="tab-mode-3" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="macbook-stage" tabindex="-1" data-mode="3">
+                4. Заряд и квоты ИИ
+              </button>
+              <button id="tab-mode-4" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="macbook-stage" tabindex="-1" data-mode="4">
+                5. Питомцы и 4K
+              </button>
+              <button id="tab-mode-5" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="macbook-stage" tabindex="-1" data-mode="5">
+                6. Лаунчер и окна
+              </button>
+            </div>
+            <!-- Дублирующий слой для бесшовного clip-path скольжения активной вкладки (техника Эмиля Ковальски) -->
+            <div id="mode-tablist-overlay" class="mode-tablist mode-tablist-overlay" aria-hidden="true">
+              <span class="mode-tab-clone">1. Звук и 4 спектра</span>
+              <span class="mode-tab-clone">2. Буфер в Dock</span>
+              <span class="mode-tab-clone">3. Порты с иконками</span>
+              <span class="mode-tab-clone">4. Заряд и квоты ИИ</span>
+              <span class="mode-tab-clone">5. Питомцы и 4K</span>
+              <span class="mode-tab-clone">6. Лаунчер и окна</span>
+            </div>
+          </div>
+
+          <div class="stage-state-controls">
+            <button id="toggle-expand-btn" class="ghost-btn stage-mini-btn" type="button" aria-pressed="true">
+              Свернуть в вырез
+            </button>
+            <button id="tour-toggle-btn" class="ghost-btn stage-mini-btn" type="button" aria-pressed="false">
+              Авто-обзор: выкл
+            </button>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- СЕКЦИЯ 2: Кинематографичная сцена Cinetic (один холст 1120x610, виртуальный объектив, две тактовые шкалы, 0 наложений) -->
-    <section id="showcase" class="showcase-section shell">
-      <div class="showcase-header">
-        <div>
-          <h2>Живая работа MyNotch v0.8.8</h2>
-          <p>
-            Непрерывная сцена показывает реальную геометрию острова: стерео-ушки у камеры, зелёные кольца заряда, перенос стопки файлов из буфера обмена в Dock, расчёт токенов ИИ и питомцев вокруг выреза.
-          </p>
-        </div>
-        <div class="showcase-head-actions">
-          <span id="cinetic-timecode" class="cinetic-timecode" aria-hidden="true">00:00 / 00:24</span>
-          <button id="demo-autoplay-btn" class="ghost-btn" type="button" aria-pressed="false">
-            Пауза фильма
-          </button>
-        </div>
-      </div>
-
-      <div class="cinetic-frame-outer">
-        <div id="cinetic-viewport" class="cinetic-viewport">
-          <div id="cinetic-stage-scaler" class="cinetic-stage-scaler">
-            <!-- Виртуальный объектив камеры (camX, camY, logScale(camZoom) + creep) -->
-            <div id="cinetic-camera" class="cinetic-camera">
-              <!-- Верхняя строка меню macOS -->
-              <div class="mac-menubar" aria-hidden="true">
-                <div class="menubar-left">
-                  <span class="apple-logo">&#63743;</span>
-                  <strong id="menubar-app">Spotify</strong>
-                  <span class="menubar-item">Файл</span>
-                  <span class="menubar-item">Правка</span>
-                  <span class="menubar-item">Вид</span>
-                  <span class="menubar-item">Окно</span>
-                </div>
-                <div class="menubar-right">
-                  <span id="menubar-scale-pill" class="menubar-scale-pill" hidden>Масштаб 135% · 4K</span>
-                  <span>Wi-Fi</span>
-                  <span>91%</span>
-                  <span id="stage-menubar-time">10:18</span>
-                </div>
+        <!-- Физическая кромка экрана MacBook Pro (1:1 читаемый масштаб и на десктопе, и на телефоне) -->
+        <div id="macbook-stage" class="macbook-bezel" role="region" aria-label="Живая модель экрана MacBook с динамическим островом">
+          <div class="macbook-screen">
+            <!-- Строка меню macOS -->
+            <div class="macos-menubar">
+              <div class="mb-left">
+                <span class="mb-apple" aria-hidden="true"></span>
+                <strong id="mb-active-app">Spotify</strong>
+                <span class="mb-menu-item">Файл</span>
+                <span class="mb-menu-item">Правка</span>
+                <span class="mb-menu-item">Вид</span>
+                <span class="mb-menu-item">Окно</span>
               </div>
+              <div class="mb-right">
+                <span id="mb-scale-indicator" class="mb-pill" hidden>Масштаб 135% · 4K</span>
+                <span class="mb-menu-item">Wi-Fi</span>
+                <span id="mb-battery-label">94%</span>
+                <span id="mb-clock">12:42</span>
+              </div>
+            </div>
 
-              <!-- Фоновое окно рабочего стола для глубины пространства -->
-              <div class="desktop-backdrop-card" aria-hidden="true">
-                <div class="dbc-head">
-                  <span class="dbc-dots"><i></i><i></i><i></i></span>
-                  <span class="dbc-title">Finder · ~/Downloads</span>
+            <!-- Векторный холст питомцев вокруг выреза (корги, кот, будка, когтеточка и живой мячик) -->
+            <canvas id="pets-canvas" class="pets-canvas" width="960" height="310" aria-label="Интерактивные питомцы вокруг выреза: кликните, чтобы погладить или бросить мячик"></canvas>
+
+            <!-- ДИНАМИЧЕСКИЙ ОСТРОВ (морфинг ушек <-> полного интерфейса через blur-bridge) -->
+            <div id="live-island" class="live-island is-expanded" data-eq-style="bars">
+              <div id="island-ambient-tint" class="island-ambient-tint" aria-hidden="true"></div>
+
+              <!-- Слой A: Свёрнутые ушки по бокам физической камеры (iPhone 16 Pro Max крылья / индикатор апдейта) -->
+              <div id="island-collapsed-layer" class="island-collapsed-layer">
+                <div class="wing-left">
+                  <div id="wing-album-art" class="album-swatch swatch-sm" aria-hidden="true"></div>
+                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.0" hidden>⬇</span>
                 </div>
-                <div class="dbc-files">
-                  <div class="dbc-file-tile">
-                    <span class="dbc-ext ext-pdf">PDF</span>
-                    <span class="dbc-fn">release-v0.8.5.pdf</span>
-                    <span class="dbc-sz">1.4 МБ · ⌘C</span>
-                  </div>
-                  <div class="dbc-file-tile">
-                    <span class="dbc-ext ext-png">PNG</span>
-                    <span class="dbc-fn">icon-1024.png</span>
-                    <span class="dbc-sz">477 КБ · ⌘C</span>
-                  </div>
-                  <div class="dbc-file-tile">
-                    <span class="dbc-ext ext-mp4">MP4</span>
-                    <span class="dbc-fn">demo-cut.mp4</span>
-                    <span class="dbc-sz">8.2 МБ · ⌘C</span>
+                <div class="hardware-camera-cutout" aria-hidden="true">
+                  <span class="camera-optic"></span>
+                </div>
+                <div class="wing-right">
+                  <div id="wing-eq" class="eq-bars eq-wing" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span><span></span><span></span>
                   </div>
                 </div>
               </div>
 
-              <!-- HiDPI векторный холст питомцев вокруг выреза (Корги, Кот, будка, когтеточка и мячик) -->
-              <canvas id="cinetic-pets-canvas" class="cinetic-pets-canvas" width="920" height="360" aria-hidden="true"></canvas>
-
-              <!-- Динамический остров MyNotch v0.8.5 -->
-              <div id="cinetic-island" class="cinetic-island" style="--wave-tint: #59d499;">
-                <div id="island-radial-glow" class="island-radial-glow" aria-hidden="true"></div>
-
-                <!-- Свёрнутые стерео-ушки вокруг камеры (Глава 1) -->
-                <div id="stage-wings" class="stage-wings">
-                  <div class="wing-slot wing-left">
-                    <div id="wing-art" class="art-thumb art-wing"></div>
+              <!-- Слой B: Раскрытый интерфейс MyNotch v0.8.8 -->
+              <div id="island-expanded-layer" class="island-expanded-layer">
+                <!-- Верхняя шапка вокруг камеры -->
+                <div class="isl-top-bar">
+                  <span id="isl-billing-hint" class="isl-billing-hint">Claude Max · 100$ · завтра</span>
+                  <div class="hardware-camera-cutout" aria-hidden="true">
+                    <span class="camera-optic"></span>
                   </div>
-                  <div class="notch-camera-cutout" aria-hidden="true">
-                    <span class="camera-lens"></span>
-                  </div>
-                  <div class="wing-slot wing-right">
-                    <div id="wing-eq" class="stereo-bars wing-bars" aria-hidden="true">
-                      <span></span><span></span><span></span><span></span><span></span><span></span>
-                    </div>
+                  <div class="isl-top-actions">
+                    <button id="isl-scale-btn" class="isl-pill-btn" type="button" aria-pressed="false" title="Векторный масштаб интерфейса для 4K-мониторов">
+                      100%
+                    </button>
+                    <button id="isl-pin-btn" class="isl-icon-btn is-pinned" type="button" aria-pressed="true" aria-label="Закрепить остров поверх окон">
+                      📌
+                    </button>
                   </div>
                 </div>
 
-                <!-- Раскрытый интерфейс MyNotch v0.8.5 (Главы 2..5) -->
-                <div id="stage-expanded" class="stage-expanded">
-                  <!-- Верхняя строка с отступом topInset вокруг физической камеры -->
-                  <div class="exp-header">
-                    <span id="exp-sub-top" class="exp-sub-label">Claude Max · 100$ · завтра</span>
-                    <div class="notch-camera-cutout" aria-hidden="true">
-                      <span class="camera-lens"></span>
+                <!-- Плашка обновления сборки в 1 клик -->
+                <div id="isl-update-banner" class="isl-update-banner" hidden>
+                  <button id="isl-run-update-btn" class="isl-update-trigger" type="button">
+                    <span class="upd-arrow" aria-hidden="true">⬇</span>
+                    <span id="isl-update-text">Вышло обновление v0.9.0 · Обновить сборку в 1 клик</span>
+                  </button>
+                  <button id="isl-dismiss-update-btn" class="isl-update-close" type="button" aria-label="Скрыть уведомление об обновлении">✕</button>
+                </div>
+
+                <!-- Строка плеера + переключатель 4 стилей эквалайзера -->
+                <div class="isl-media-row">
+                  <div id="isl-album-art" class="album-swatch swatch-lg" aria-hidden="true"></div>
+                  <div class="isl-track-meta">
+                    <strong id="isl-track-title">Emerald Rush</strong>
+                    <div class="isl-artist-line">
+                      <span id="isl-track-artist">Jon Hopkins</span>
+                      <span id="isl-player-pill" class="isl-player-pill">Spotify</span>
                     </div>
-                    <div class="exp-actions">
-                      <button id="exp-scale-btn" class="exp-scale-tag" type="button" aria-label="Переключить масштаб 4K 135%">100%</button>
-                      <button id="exp-pin-btn" class="exp-icon-btn is-pinned" type="button" aria-label="Закрепить остров" aria-pressed="true">
-                        <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182a.5.5 0 1 1-.707-.708l3.182-3.182L2.398 7.23a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.109-1.022.589-1.503a.5.5 0 0 1 .359-.144z"/></svg>
+                  </div>
+                  <div class="isl-transport">
+                    <button id="isl-prev-btn" class="isl-round-btn" type="button" aria-label="Предыдущий трек">⏮</button>
+                    <button id="isl-play-btn" class="isl-round-btn" type="button" aria-pressed="true" aria-label="Пауза или воспроизведение">⏸</button>
+                    <button id="isl-next-btn" class="isl-round-btn" type="button" aria-label="Следующий трек">⏭</button>
+                  </div>
+                </div>
+
+                <!-- Зелёные кольца заряда macOS (переключаются в компактные проценты по клику) -->
+                <div id="isl-battery-rings" class="isl-battery-rings" role="group" aria-label="Заряд подключённых устройств">
+                  <button class="bat-ring-btn" type="button" data-ring-toggle title="Клик: переключить кольца и компактные проценты">
+                    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+                      <circle cx="18" cy="18" r="14.5" class="ring-bg"/>
+                      <circle cx="18" cy="18" r="14.5" class="ring-fg" style="stroke-dashoffset: 5.5"/>
+                    </svg>
+                    <span class="ring-bolt" aria-hidden="true">⚡</span>
+                    <span class="ring-label">Mac 94%</span>
+                  </button>
+                  <button class="bat-ring-btn" type="button" data-ring-toggle title="AirPods Pro: левый и правый наушник">
+                    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+                      <circle cx="18" cy="18" r="14.5" class="ring-bg"/>
+                      <circle cx="18" cy="18" r="14.5" class="ring-fg" style="stroke-dashoffset: 0"/>
+                    </svg>
+                    <span class="ring-bolt" aria-hidden="true">⚡</span>
+                    <span class="ring-label">AirPods 100%</span>
+                  </button>
+                  <button class="bat-ring-btn" type="button" data-ring-toggle title="Зарядный кейс AirPods">
+                    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+                      <circle cx="18" cy="18" r="14.5" class="ring-bg"/>
+                      <circle cx="18" cy="18" r="14.5" class="ring-fg" style="stroke-dashoffset: 29"/>
+                    </svg>
+                    <span class="ring-label">Кейс 68%</span>
+                  </button>
+                  <button class="bat-ring-btn" type="button" data-ring-toggle title="BLE-клавиатура через IOKit GATT">
+                    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+                      <circle cx="18" cy="18" r="14.5" class="ring-bg"/>
+                      <circle cx="18" cy="18" r="14.5" class="ring-fg" style="stroke-dashoffset: 14.5"/>
+                    </svg>
+                    <span class="ring-label">Node 75 · 84%</span>
+                  </button>
+                </div>
+
+                <!-- Компактная строка процентов заряда (альтернативный режим по выбору пользователя) -->
+                <div id="isl-battery-compact" class="isl-battery-compact" hidden>
+                  <button class="isl-chip" type="button" data-ring-toggle><span class="green-charge-dot"></span>MacBook 94%</button>
+                  <button class="isl-chip" type="button" data-ring-toggle><span class="green-charge-dot"></span>AirPods 100% · Кейс 68%</button>
+                  <button class="isl-chip" type="button" data-ring-toggle>Node 75 LP-1 · 84%</button>
+                </div>
+
+                <!-- Адаптивный поток живых чипов модулей -->
+                <div class="isl-chips-flow">
+                  <button id="chip-launcher-toggle" class="isl-chip chip-accent" type="button" aria-expanded="false" aria-controls="drawer-launcher">
+                    <span>Поиск ⌥Space</span>
+                  </button>
+
+                  <button id="chip-buf-toggle" class="isl-chip chip-accent" type="button" aria-expanded="false" aria-controls="drawer-clipboard">
+                    <span id="chip-buf-text">Буфер · 3 файла</span>
+                  </button>
+
+                  <!-- Живые чипы локальных портов с иконками приложений (v0.8.6) -->
+                  <div id="ports-inline-group" class="ports-inline-group">
+                    <span class="isl-port-chip" data-port="3001" data-app="Dolphin Anty">
+                      <button class="port-open-part" type="button" title="Открыть http://localhost:3001 (Dolphin Anty)">
+                        <span class="app-mini-badge badge-dolphin" aria-hidden="true">D</span>
+                        <span>Dolphin Anty</span>
+                        <span class="port-num">:3001</span>
+                      </button>
+                      <button class="port-kill-part" type="button" aria-label="Остановить Dolphin Anty на порту 3001">✕</button>
+                    </span>
+
+                    <span class="isl-port-chip" data-port="3000" data-app="Next.js · web">
+                      <button class="port-open-part" type="button" title="Открыть http://localhost:3000 (Next.js · web)">
+                        <span class="app-mini-badge badge-next" aria-hidden="true">▲</span>
+                        <span>Next.js · web</span>
+                        <span class="port-num">:3000</span>
+                      </button>
+                      <button class="port-kill-part" type="button" aria-label="Остановить Next.js · web на порту 3000">✕</button>
+                    </span>
+                  </div>
+
+                  <!-- Пустое состояние портов (R-27 Empty State) -->
+                  <button id="ports-restore-chip" class="isl-chip chip-muted-action" type="button" hidden>
+                    Портов нет · Запустить демо :3000/:3001
+                  </button>
+
+                  <!-- Квота API с реальными состояниями Loading / Ready / Error (R-27) -->
+                  <button id="chip-quota-sync" class="isl-chip" type="button" title="Клик: обновить расход квоты по API">
+                    <span id="quota-dot" class="quota-status-dot is-ok" aria-hidden="true"></span>
+                    <span id="chip-quota-label">OpenRouter · 14.2$ / 50$</span>
+                  </button>
+
+                  <span class="isl-chip">Claude Code · 184.9K</span>
+
+                  <button id="chip-pomo-toggle" class="isl-chip" type="button" title="Клик: старт/пауза таймера Помодоро">
+                    <span id="chip-pomo-label">Помодоро 25:00</span>
+                  </button>
+                </div>
+
+                <!-- Выдвижная панель 1: Буфер обмена файлов с прямым перетаскиванием 1:1 в Dock -->
+                <div id="drawer-clipboard" class="isl-drawer" hidden>
+                  <div class="drawer-head">
+                    <span>Файлы в буфере: <strong id="drawer-file-count">3</strong> (потяните стопку вниз в Telegram в Dock)</span>
+                    <div class="drawer-actions">
+                      <button id="drag-stack-handle" class="drag-pill-btn" type="button" title="Зажмите и перетащите в иконку Dock ниже или нажмите для мгновенной отправки">
+                        ⇅ В Dock (3)
                       </button>
                     </div>
                   </div>
-
-                  <!-- Строка плеера -->
-                  <div class="exp-music-row">
-                    <div id="exp-art" class="art-thumb art-main"></div>
-                    <div class="exp-track-meta">
-                      <div id="exp-title" class="exp-track-title">Emerald Rush</div>
-                      <div class="exp-track-sub">
-                        <span id="exp-artist">Jon Hopkins</span>
-                        <span id="exp-player-badge" class="exp-player-pill">Spotify</span>
-                      </div>
-                    </div>
-                    <div class="exp-transport">
-                      <button id="exp-prev" class="exp-icon-btn" type="button" aria-label="Предыдущий трек">
-                        <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 3.5A.5.5 0 0 1 4 4v3.248l6.267-3.636c.54-.313 1.233.066 1.233.696v7.384c0 .63-.693 1.01-1.233.696L4 8.752V12a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5z"/></svg>
-                      </button>
-                      <button id="exp-play" class="exp-icon-btn" type="button" aria-label="Пауза или воспроизведение" aria-pressed="true">
-                        <svg id="exp-play-svg" width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z"/></svg>
-                      </button>
-                      <button id="exp-next" class="exp-icon-btn" type="button" aria-label="Следующий трек">
-                        <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.5 4a.5.5 0 0 0-1 0v3.248L5.233 3.612C4.693 3.3 4 3.678 4 4.308v7.384c0 .63.693 1.01 1.233.696L11.5 8.752V12a.5.5 0 0 0 1 0V4z"/></svg>
-                      </button>
-                    </div>
+                  <div class="drawer-files">
+                    <span class="file-card-mini"><b class="ext-tag tag-pdf">PDF</b>release-v0.9.0.pdf</span>
+                    <span class="file-card-mini"><b class="ext-tag tag-png">PNG</b>icon-1024.png</span>
+                    <span class="file-card-mini"><b class="ext-tag tag-mp4">MP4</b>demo-cut.mp4</span>
                   </div>
+                </div>
 
-                  <!-- Зелёные кольца заряда macOS (MacBook + AirPods + Кейс + Клавиатура BLE) -->
-                  <div id="battery-rings-row" class="battery-rings-row" aria-label="Зелёные кольца заряда устройств">
-                    <div class="bat-ring-item" data-pct="91">
-                      <div class="bat-ring-svg-wrap">
-                        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-                          <circle cx="18" cy="18" r="14.5" class="ring-track"/>
-                          <circle cx="18" cy="18" r="14.5" class="ring-fill" data-target="83"/>
-                        </svg>
-                        <span class="ring-bolt" aria-hidden="true">⚡</span>
-                        <span class="ring-glyph" aria-hidden="true">💻</span>
-                      </div>
-                      <span class="ring-pct">91%</span>
-                    </div>
-
-                    <div class="bat-ring-item" data-pct="100">
-                      <div class="bat-ring-svg-wrap">
-                        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-                          <circle cx="18" cy="18" r="14.5" class="ring-track"/>
-                          <circle cx="18" cy="18" r="14.5" class="ring-fill" data-target="91"/>
-                        </svg>
-                        <span class="ring-bolt" aria-hidden="true">⚡</span>
-                        <svg class="ring-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3A2.5 2.5 0 0 0 2 5.5v2A2.5 2.5 0 0 0 4.5 10H5v4a1 1 0 0 0 2 0V5.5A2.5 2.5 0 0 0 4.5 3m7 0A2.5 2.5 0 0 0 9 5.5V14a1 1 0 0 0 2 0v-4h.5A2.5 2.5 0 0 0 14 7.5v-2A2.5 2.5 0 0 0 11.5 3"/></svg>
-                      </div>
-                      <span class="ring-pct">100%</span>
-                    </div>
-
-                    <div class="bat-ring-item" data-pct="63">
-                      <div class="bat-ring-svg-wrap">
-                        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-                          <circle cx="18" cy="18" r="14.5" class="ring-track"/>
-                          <circle cx="18" cy="18" r="14.5" class="ring-fill" data-target="57"/>
-                        </svg>
-                        <svg class="ring-icon-svg" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 4a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm1 3h8V5H4zm3 2.5a.5.5 0 0 0 0 1h2a.5.5 0 0 0 0-1z"/></svg>
-                      </div>
-                      <span class="ring-pct">63%</span>
-                    </div>
-
-                    <div class="bat-ring-item" data-pct="84">
-                      <div class="bat-ring-svg-wrap">
-                        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-                          <circle cx="18" cy="18" r="14.5" class="ring-track"/>
-                          <circle cx="18" cy="18" r="14.5" class="ring-fill" data-target="76"/>
-                        </svg>
-                        <svg class="ring-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M14 5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M13 10.25a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm0-2a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm-5 0A.25.25 0 0 1 8.25 8h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 8 8.75zm2 0a.25.25 0 0 1 .25-.25h1.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-1.5a.25.25 0 0 1-.25-.25zm1 2a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm-5-2A.25.25 0 0 1 6.25 8h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 6 8.75zm-2 0A.25.25 0 0 1 4.25 8h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 4 8.75zm-2 0A.25.25 0 0 1 2.25 8h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 2 8.75zm11-2a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm-2 0a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm-2 0A.25.25 0 0 1 9.25 6h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 9 6.75zm-2 0A.25.25 0 0 1 7.25 6h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 7 6.75zm-2 0A.25.25 0 0 1 5.25 6h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5A.25.25 0 0 1 5 6.75zm-3 0A.25.25 0 0 1 2.25 6h1.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-1.5A.25.25 0 0 1 2 6.75zm0 4a.25.25 0 0 1 .25-.25h.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-.5a.25.25 0 0 1-.25-.25zm2 0a.25.25 0 0 1 .25-.25h5.5a.25.25 0 0 1 .25.25v.5a.25.25 0 0 1-.25.25h-5.5a.25.25 0 0 1-.25-.25z"/></svg>
-                      </div>
-                      <span class="ring-pct">84%</span>
-                    </div>
-                  </div>
-
-                  <!-- Адаптивные многострочные чипы модулей (AdaptiveFlowLayout) -->
-                  <div class="exp-chips-flow">
-                    <button id="chip-clipboard-btn" class="island-chip chip-emerald" type="button">
-                      <span class="chip-dot-icon" aria-hidden="true">📋</span>
-                      <span id="chip-clipboard-label">Буфер · 3 файла</span>
+                <!-- Выдвижная панель 2: Лаунчер ⌥Space + Калькулятор валют + Раскладка окон Rectangle (v0.9.0) -->
+                <div id="drawer-launcher" class="isl-drawer" hidden>
+                  <div class="launcher-search-row">
+                    <label class="sr-only" for="isl-calc-input">Лаунчер программ, калькулятор и конвертер валют</label>
+                    <input id="isl-calc-input" class="isl-calc-input" type="text" value="250 usd to rub" placeholder="1450 * 1.2, 4800 - 15%, 250 usd to rub…" autocomplete="off">
+                    <button id="isl-calc-copy-btn" class="drag-pill-btn" type="button" title="Скопировать вычисленный ответ в буфер">
+                      <span id="isl-calc-result">= 24 125 RUB</span>
                     </button>
-                    <span class="island-chip">Полка (2)</span>
-                    <span class="island-chip">Зеркало</span>
-                    <span class="island-chip">
-                      <span class="chip-app-icon" aria-hidden="true">▲</span>
-                      <span>Next.js · web</span>
-                      <span class="chip-port-accent">:3000</span>
-                    </span>
-                    <span id="chip-quota-or" class="island-chip">
-                      <span id="quota-stepped-spinner" class="quota-spinner" aria-hidden="true"></span>
-                      <span id="chip-quota-or-text">OpenRouter · 14.2$ / 50$</span>
-                    </span>
-                    <span id="chip-quota-cc" class="island-chip">
-                      <span id="chip-quota-cc-text">Claude Code · 181.4K</span>
-                    </span>
-                    <span class="island-chip">Дейли · 15:00</span>
-                    <button id="chip-pomo" class="island-chip" type="button">
-                      <span id="chip-pomo-text">25:00</span>
-                    </button>
+                  </div>
+                  <div class="win-snap-row" role="group" aria-label="Раскладка окон вместо Rectangle">
+                    <span class="win-snap-caption">Окна (Rectangle):</span>
+                    <button class="win-snap-btn" type="button" data-win-snap="left">Лево ⌃⌥←</button>
+                    <button class="win-snap-btn" type="button" data-win-snap="right">Право ⌃⌥→</button>
+                    <button class="win-snap-btn" type="button" data-win-snap="max">Макс ⌃⌥↩</button>
+                    <button class="win-snap-btn" type="button" data-win-snap="4k">На 4K ⌃⌥⇥</button>
+                  </div>
+                </div>
+
+                <!-- Нижняя строка острова: переключатель 4 стилей эквалайзера, живой спектр и часы -->
+                <div class="isl-bottom-bar">
+                  <div class="eq-style-picker" role="group" aria-label="Стиль эквалайзера">
+                    <button class="eq-style-btn is-selected" type="button" data-eq="bars" aria-pressed="true">Полоски</button>
+                    <button class="eq-style-btn" type="button" data-eq="ring" aria-pressed="false">Круг</button>
+                    <button class="eq-style-btn" type="button" data-eq="wave" aria-pressed="false">Волна</button>
+                    <button class="eq-style-btn" type="button" data-eq="dots" aria-pressed="false">Точки</button>
                   </div>
 
-                  <!-- Встроенная панель Буфера обмена с 3 файлами и капсулой переноса в Dock -->
-                  <div id="inline-clipboard-drawer" class="inline-clipboard-drawer" hidden>
-                    <div class="icd-head">
-                      <span class="icd-title">Файлы в буфере: <strong id="icd-count">3</strong></span>
-                      <span id="icd-drag-pill" class="icd-drag-pill">⇅ В Dock (3)</span>
-                    </div>
-                    <div class="icd-files-row">
-                      <div class="icd-file-chip">
-                        <span class="icd-badge ext-pdf">PDF</span>
-                        <span>release-v0.8.5.pdf</span>
-                      </div>
-                      <div class="icd-file-chip">
-                        <span class="icd-badge ext-png">PNG</span>
-                        <span>icon-1024.png</span>
-                      </div>
-                      <div class="icd-file-chip">
-                        <span class="icd-badge ext-mp4">MP4</span>
-                        <span>demo-cut.mp4</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Нижняя строка: переключатель колец, полноширинный 9-полосный стерео-эквалайзер и часы -->
-                  <div class="exp-footer">
-                    <span class="exp-rings-toggle">
-                      <span class="green-dot" aria-hidden="true"></span>
-                      <span>Кольца</span>
-                    </span>
-                    <div id="main-eq" class="stereo-bars main-bars" aria-hidden="true">
+                  <div id="main-eq-wrap" class="main-eq-wrap" aria-hidden="true">
+                    <div id="main-eq-bars" class="eq-bars eq-main">
                       <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
                     </div>
-                    <span id="exp-clock" class="exp-clock">10:18:24</span>
+                    <div id="main-eq-ring" class="eq-ring-pulse" hidden></div>
                   </div>
 
-                  <span class="resize-corner-glyph" aria-hidden="true">⤡</span>
+                  <span id="isl-clock" class="isl-clock">12:42:18</span>
                 </div>
               </div>
+            </div>
 
-              <!-- Летящая стопка из 3 файлов при перетаскивании из Буфера обмена в Dock (Глава 3) -->
-              <div id="flying-file-stack" class="flying-file-stack" aria-hidden="true">
-                <div class="ffs-card ffs-back-2">demo-cut.mp4</div>
-                <div class="ffs-card ffs-back-1">icon-1024.png</div>
-                <div class="ffs-card ffs-front">
-                  <span class="icd-badge ext-pdf">PDF</span>
-                  <span>release-v0.8.5.pdf</span>
-                </div>
-                <span class="ffs-count-badge">3</span>
+            <!-- Перетаскиваемая стопка из 3 файлов (следует 1:1 за пальцем или мышью через setPointerCapture) -->
+            <div id="floating-drag-stack" class="floating-drag-stack" hidden aria-hidden="true">
+              <div class="stack-card stack-back">icon-1024.png</div>
+              <div class="stack-card stack-front">
+                <b class="ext-tag tag-pdf">PDF</b>
+                <span>release-v0.9.0.pdf + ещё 2</span>
               </div>
+            </div>
 
-              <!-- Системное уведомление macOS в правом верхнем углу (с настоящей иконкой MyNotch) -->
-              <div id="macos-toast" class="macos-toast" aria-hidden="true">
-                <img class="toast-icon" src="/assets/app-icon.png" width="34" height="34" alt="">
-                <div class="toast-copy">
-                  <strong id="toast-title">Завтра списание: Claude Max</strong>
-                  <span id="toast-body">100 $ · тихие часы 22:00..08:00 учтены</span>
-                </div>
+            <!-- Демо-окно приложения на рабочем столе для живой проверки тайлинга Rectangle (1/2 -> 2/3 -> 1/3 и перенос на 4K) -->
+            <div id="stage-demo-window" class="stage-demo-window is-left-half" hidden aria-live="polite">
+              <div class="demo-win-bar">
+                <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <strong id="demo-win-title">Терминал · Левая 1/2 (⌃⌥←)</strong>
               </div>
+              <div id="demo-win-body" class="demo-win-body">
+                Повторное нажатие «Лево ⌃⌥←» переключает ширину окна по циклу 1/2 → 2/3 → 1/3, а «На 4K ⌃⌥⇥» переносит окно на внешний монитор.
+              </div>
+            </div>
 
-              <!-- Настоящий Dock рабочего стола macOS (принимает файлы из буфера обмена острова) -->
-              <div class="desktop-macos-dock" aria-hidden="true">
-                <div class="dd-app" data-app="finder">
-                  <div class="dd-tile tile-finder">😊</div>
-                  <span class="dd-dot"></span>
-                </div>
-                <div class="dd-app" data-app="spotify">
-                  <div class="dd-tile tile-spotify">♫</div>
-                  <span class="dd-dot"></span>
-                </div>
-                <div id="dock-drop-target" class="dd-app" data-app="telegram">
-                  <span id="dock-accepted-badge" class="dock-accepted-badge">+3 файла</span>
-                  <div class="dd-tile tile-telegram">✈</div>
-                  <span class="dd-dot"></span>
-                </div>
-                <div class="dd-app" data-app="terminal">
-                  <div class="dd-tile tile-terminal">&gt;_</div>
-                  <span class="dd-dot"></span>
-                </div>
-                <div class="dd-sep"></div>
-                <div class="dd-app" data-app="downloads">
-                  <div class="dd-tile tile-folder">⬇</div>
-                </div>
-              </div>
+            <!-- Подсказка прямого взаимодействия на рабочем столе + живой лог последнего действия -->
+            <div class="desktop-hint-bar">
+              <p id="stage-live-feedback" class="stage-live-feedback" role="status" aria-live="polite">
+                Режим 1: все 9 полос стерео-спектра реагируют на бас, вокал и хай-хэты. Переключите стиль («Полоски», «Круг», «Волна», «Точки») прямо внутри острова.
+              </p>
+            </div>
 
-              <!-- Кинематографичный курсор-персонаж Cinetic (дуговая траектория, наклон по скорости, сходящаяся тень и вспышка контакта) -->
-              <div id="click-bloom" class="click-bloom" aria-hidden="true"></div>
-              <div id="cursor-ground-shadow" class="cursor-ground-shadow" aria-hidden="true">
-                <svg width="24" height="28" viewBox="0 0 20 24" fill="none">
-                  <path d="M2 2L17 12.5L10.2 13.8L14 21L11.1 22.4L7.4 15.1L2 19.2V2Z" fill="rgba(0,0,0,0.45)"/>
-                </svg>
-              </div>
-              <div id="cinetic-cursor" class="cinetic-cursor" aria-hidden="true">
-                <svg width="24" height="28" viewBox="0 0 20 24" fill="none">
-                  <path d="M2 2L17 12.5L10.2 13.8L14 21L11.1 22.4L7.4 15.1L2 19.2V2Z" fill="#111214" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
-                </svg>
-              </div>
+            <!-- Настоящий Dock macOS (Glass элемент 2 из 2 по допуску R-10; принимает перетаскиваемые файлы) -->
+            <div class="macos-dock" role="group" aria-label="Dock macOS для проверки приёма файлов из буфера">
+              <button class="dock-app" type="button" data-dock-app="Finder" aria-label="Finder в Dock">
+                <span class="dock-badge" id="badge-Finder" hidden>0</span>
+                <span class="dock-tile tile-finder" aria-hidden="true">😊</span>
+                <span class="dock-label">Finder</span>
+              </button>
+              <button class="dock-app" type="button" data-dock-app="Spotify" aria-label="Spotify в Dock">
+                <span class="dock-tile tile-spotify" aria-hidden="true">♫</span>
+                <span class="dock-label">Spotify</span>
+              </button>
+              <button id="dock-telegram" class="dock-app is-drop-ready" type="button" data-dock-app="Telegram" aria-label="Telegram в Dock (принимает файлы из буфера)">
+                <span class="dock-badge" id="badge-Telegram" hidden>0</span>
+                <span class="dock-tile tile-telegram" aria-hidden="true">✈</span>
+                <span class="dock-label">Telegram</span>
+              </button>
+              <button class="dock-app" type="button" data-dock-app="Terminal" aria-label="Терминал в Dock">
+                <span class="dock-tile tile-terminal" aria-hidden="true">&gt;_</span>
+                <span class="dock-label">Терминал</span>
+              </button>
             </div>
           </div>
         </div>
+      </div>
+    </section>
 
-        <!-- Отдельная режиссёрская панель под экраном: ни один элемент сцены никогда не перекрывает подпись и главы -->
-        <div class="cinetic-director-bar">
-          <div class="cinetic-progress-rail" aria-hidden="true">
-            <div id="scene-progress-bar" class="cinetic-progress-fill"></div>
-          </div>
-
-          <p id="scene-caption" class="cinetic-caption" role="status" aria-live="polite">
-            Глава 01: вокруг камеры работает 6-полосный стерео-спектр системного звука, реагирующий и на бас, и на высокие частоты.
+    <!-- СЕКЦИЯ 2: Асимметричный инженерный разбор без одинаковых карточек и вложенных рамок (RHYTHM 3) -->
+    <section id="architecture" class="arch-section shell">
+      <div class="arch-grid">
+        <div class="arch-aside">
+          <h2>Системная работа на уровне macOS, а не веб-обёртка</h2>
+          <p>
+            MyNotch собран в один нативный бинарник Apple Silicon. В покое экранный холст не дёргает оконный сервер <code>WindowServer</code> на 4K-мониторах, а при паузе музыки аудиозахват отключается полностью.
           </p>
+          <dl class="arch-facts">
+            <div>
+              <dt>Размер архива</dt>
+              <dd>2.5 МБ</dd>
+            </div>
+            <div>
+              <dt>Автотесты ядра</dt>
+              <dd>218 проверок</dd>
+            </div>
+            <div>
+              <dt>Обновление сборки</dt>
+              <dd>В 1 клик с острова</dd>
+            </div>
+          </dl>
+        </div>
 
-          <div class="cinetic-chapters" role="tablist" aria-label="Главы демонстрации MyNotch">
-            <button class="chapter-tab is-active" type="button" role="tab" aria-selected="true" data-chapter="0">
-              <span class="ch-num">01</span>
-              <span>Спектр у камеры</span>
-            </button>
-            <button class="chapter-tab" type="button" role="tab" aria-selected="false" data-chapter="1">
-              <span class="ch-num">02</span>
-              <span>Кольца заряда</span>
-            </button>
-            <button class="chapter-tab" type="button" role="tab" aria-selected="false" data-chapter="2">
-              <span class="ch-num">03</span>
-              <span>Буфер в Dock</span>
-            </button>
-            <button class="chapter-tab" type="button" role="tab" aria-selected="false" data-chapter="3">
-              <span class="ch-num">04</span>
-              <span>Квоты ИИ</span>
-            </button>
-            <button class="chapter-tab" type="button" role="tab" aria-selected="false" data-chapter="4">
-              <span class="ch-num">05</span>
-              <span>Питомцы и 4K</span>
-            </button>
-          </div>
+        <div class="arch-rows">
+          <article class="arch-row">
+            <div class="arch-row-meta">AXUIElement + Carbon HIToolbox</div>
+            <div class="arch-row-body">
+              <h3>Полная замена Raycast и Rectangle прямо в вырезе</h3>
+              <p>
+                По <code>⌥Space</code> открывается мгновенный лаунчер программ с калькулятором процентов и живыми курсами фиата и крипты, по <code>⌥⌘V</code> доступна история буфера обмена на 200 записей и хранилище сниппетов, которые сохраняются после перезагрузки Mac. Хоткеи <code>⌃⌥</code> управляют окнами с циклом <code>1/2 → 2/3 → 1/3</code>, четвертями и переносом на внешний 4K-монитор (<code>⌃⌥⇥</code>).
+              </p>
+            </div>
+          </article>
+
+          <article class="arch-row">
+            <div class="arch-row-meta">CoreAudio + Accelerate vDSP</div>
+            <div class="arch-row-body">
+              <h3>Стерео-спектр на 1024-точечном БПФ</h3>
+              <p>
+                Вместо случайных анимаций эквалайзер снимает реальный системный микс через <code>CoreAudio Process Tap</code> с наклоном розового шума <code>+4.2 дБ/окт</code> и двойной АРУ, поэтому и бас слева, и высокие частоты справа двигаются синхронно с треком.
+              </p>
+            </div>
+          </article>
+
+          <article class="arch-row">
+            <div class="arch-row-meta">AppKit NSDraggingSession</div>
+            <div class="arch-row-body">
+              <h3>Файловый буфер обмена с переносом прямо в Dock</h3>
+              <p>
+                Остров подхватывает файлы при нажатии <code>⌘C</code> в Finder или перетаскивании к камере, считает точное число документов на чипе и отдаёт нативный мультифайловый стек в любую иконку приложения в Dock macOS.
+              </p>
+            </div>
+          </article>
+
+          <article class="arch-row">
+            <div class="arch-row-meta">Darwin proc_pidpath + NSWorkspace</div>
+            <div class="arch-row-body">
+              <h3>Локальные порты с реальной иконкой и именем приложения</h3>
+              <p>
+                Вместо обезличенного <code>:3001</code> сканер определяет внешний <code>.app</code>-бандл через системные вызовы ядра, вытаскивает родную иконку приложения (<code>Dolphin Anty :3001</code>) и распознаёт рабочую папку проекта для <code>Next.js</code>, <code>Vite</code> и <code>FastAPI</code>.
+              </p>
+            </div>
+          </article>
+
+          <article class="arch-row">
+            <div class="arch-row-meta">IOKit BLE GATT + Keychain + EventKit</div>
+            <div class="arch-row-body">
+              <h3>Кольца заряда клавиатур, квоты ИИ и пуш-обновления</h3>
+              <p>
+                Зелёные кольца показывают заряд MacBook, наушников и кейса AirPods, а также BLE-клавиатур без запроса лишних прав. Расход <code>OpenRouter</code>, <code>OpenAI</code>, <code>Anthropic</code>, <code>DeepSeek</code> и локальных логов <code>Claude Code</code> обновляется автоматически, а свежие релизы с GitHub приходят пушем и ставятся в 1 клик.
+              </p>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- СЕКЦИЯ 3: Интерактивная тактильная клавиатура MacBook (Carbon HIToolbox) -->
-    <section id="keyboard" class="keyboard-section shell">
-      <div class="kbd-layout">
-        <div class="kbd-copy">
-          <h2>Одно нажатие без запроса лишних прав</h2>
+    <!-- СЕКЦИЯ 3: Мгновенные горячие клавиши (0 мс задержки по правилу 100x/день) + CLI контракт для агентов -->
+    <section id="shortcuts" class="shortcuts-section shell">
+      <div class="shortcuts-split">
+        <div class="kbd-column">
+          <h2>Мгновенный отклик по клавише без запроса «Универсального доступа»</h2>
           <p>
-            Закрепление острова работает через штатный вызов <code>Carbon RegisterEventHotKey</code>. MyNotch не требует доступа к «Универсальному доступу» и открывается поверх любого полноэкранного окна.
+            Глобальный хоткей регистрируется через штатный <code>Carbon RegisterEventHotKey</code>. Действия с клавиатуры выполняются десятки раз в день, поэтому закрепление срабатывает без искусственной задержки.
           </p>
 
-          <div class="preset-pills" role="group" aria-label="Выбор комбинации клавиш">
-            <button class="ghost-btn hk-preset is-selected" type="button" data-hk="opt_cmd_n" aria-pressed="true">
+          <div class="hk-preset-row" role="group" aria-label="Выбор глобального сочетания клавиш">
+            <button class="ghost-btn hk-btn is-selected" type="button" data-hk="opt_cmd_n" aria-pressed="true">
               <kbd>⌥</kbd> + <kbd>⌘</kbd> + <kbd>N</kbd>
             </button>
-            <button class="ghost-btn hk-preset" type="button" data-hk="ctrl_opt_n" aria-pressed="false">
+            <button class="ghost-btn hk-btn" type="button" data-hk="ctrl_opt_n" aria-pressed="false">
               <kbd>⌃</kbd> + <kbd>⌥</kbd> + <kbd>N</kbd>
             </button>
-            <button class="ghost-btn hk-preset" type="button" data-hk="shift_cmd_n" aria-pressed="false">
+            <button class="ghost-btn hk-btn" type="button" data-hk="shift_cmd_n" aria-pressed="false">
               <kbd>⇧</kbd> + <kbd>⌘</kbd> + <kbd>N</kbd>
             </button>
-            <button class="ghost-btn hk-preset" type="button" data-hk="opt_space" aria-pressed="false">
+            <button class="ghost-btn hk-btn" type="button" data-hk="opt_space" aria-pressed="false">
               <kbd>⌥</kbd> + <kbd>Space</kbd>
             </button>
           </div>
 
-          <p id="kbd-live-status" class="kbd-status" role="status" aria-live="polite">
-            Нажмите подсвеченные клавиши мышью или на своей клавиатуре, чтобы закрепить мини-остров.
-          </p>
+          <div class="tactile-kbd-deck" role="group" aria-label="Интерактивные клавиши MacBook: нажмите мышью или на своей клавиатуре">
+            <div class="kbd-mini-readout">
+              <span id="kbd-pin-led" class="kbd-pin-led" aria-hidden="true"></span>
+              <span id="kbd-readout-text" role="status" aria-live="polite">Свёрнут у камеры · нажмите ⌥⌘N или кликните по подсвеченной клавише</span>
+            </div>
+            <div class="hw-keys-strip">
+              <button class="hw-keycap" type="button" data-key="ctrl"><span>control</span><strong>⌃</strong></button>
+              <button class="hw-keycap is-lit" type="button" data-key="opt"><span>option</span><strong>⌥</strong></button>
+              <button class="hw-keycap" type="button" data-key="shift"><span>shift</span><strong>⇧</strong></button>
+              <button class="hw-keycap is-lit" type="button" data-key="cmd"><span>command</span><strong>⌘</strong></button>
+              <button class="hw-keycap is-lit" type="button" data-key="n"><span>клавиша</span><strong>N</strong></button>
+              <button class="hw-keycap hw-keycap-wide" type="button" data-key="space"><span>space</span><strong>␣</strong></button>
+            </div>
+          </div>
         </div>
 
-        <div class="kbd-stage">
-          <div id="kbd-mini-notch" class="kbd-mini-notch">
-            <span class="kbd-mini-dot"></span>
-            <span id="kbd-mini-text">Свёрнут у камеры · нажмите ⌥⌘N</span>
+        <div class="cli-column">
+          <h2>Прямое управление для терминала и ИИ-агентов</h2>
+          <p>
+            В репозитории лежит спецификация <a href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a> и атомарные CLI-утилиты, чтобы <code>Claude Code</code>, <code>Codex CLI</code> и <code>Gemini CLI</code> могли подключать квоты, добавлять подписки и смотреть статистику установок.
+          </p>
+
+          <div class="cli-switcher" role="tablist" aria-label="Примеры команд CLI">
+            <button id="cli-tab-0" class="cli-tab is-active" type="button" role="tab" aria-selected="true" tabindex="0" data-cli="0">Установка / Апдейт</button>
+            <button id="cli-tab-1" class="cli-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="1">Квоты для агента</button>
+            <button id="cli-tab-2" class="cli-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="2">Воронка метрик</button>
           </div>
 
-          <div class="hw-keyboard" role="group" aria-label="Интерактивный фрагмент клавиатуры MacBook">
-            <div class="hw-row">
-              <button class="hw-key hw-key-dim" type="button" data-key="shift" aria-label="Клавиша Shift">
-                <span class="key-sym">⇧</span>
-                <span class="key-cap">shift</span>
-              </button>
-              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">Z</button>
-              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">X</button>
-              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">C</button>
-              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">V</button>
-              <button class="hw-key is-lit" type="button" data-key="n" aria-label="Клавиша N">
-                <span class="key-main">N</span>
-              </button>
-              <button class="hw-key hw-key-muted" type="button" tabindex="-1" aria-hidden="true">M</button>
-            </div>
-            <div class="hw-row">
-              <button class="hw-key" type="button" data-key="ctrl" aria-label="Клавиша Control">
-                <span class="key-sym">⌃</span>
-                <span class="key-cap">control</span>
-              </button>
-              <button class="hw-key is-lit" type="button" data-key="opt" aria-label="Клавиша Option">
-                <span class="key-sym">⌥</span>
-                <span class="key-cap">option</span>
-              </button>
-              <button class="hw-key hw-key-cmd is-lit" type="button" data-key="cmd" aria-label="Клавиша Command">
-                <span class="key-sym">⌘</span>
-                <span class="key-cap">command</span>
-              </button>
-              <button class="hw-key hw-key-space" type="button" data-key="space" aria-label="Клавиша Пробел">
-                <span class="key-cap">space</span>
+          <div class="cli-snippet-box">
+            <div class="cli-snippet-head">
+              <span id="cli-snippet-caption">Обновляет и перезапускает MyNotch.app с сохранением настроек</span>
+              <button id="cli-copy-btn" class="ghost-btn cli-copy-btn" type="button">
+                <span id="cli-copy-label" class="blur-morph-text">Копировать</span>
               </button>
             </div>
+            <pre class="cli-pre"><code id="cli-code-block">curl -fsSL https://mynotch.vercel.app/install.sh | bash</code></pre>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Модальное окно быстрой установки через Терминал -->
-  <div id="terminal-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
-    <div class="modal-panel">
-      <div class="modal-head">
-        <h2 id="modal-title">Установка одной строкой в Терминале</h2>
-        <button id="close-terminal-modal" class="ghost-btn" type="button" aria-label="Закрыть окно установки">
-          Закрыть
-        </button>
+  <!-- Модальное окно проверки контрольной суммы SHA-256 и инструкции быстрого обновления (закрывается по Escape) -->
+  <div id="verify-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
+    <div class="modal-sheet">
+      <div class="modal-sheet-head">
+        <h2 id="verify-modal-title">Контрольная сумма и обновление сборки v0.9.0</h2>
+        <button id="close-verify-modal" class="ghost-btn modal-close-btn" type="button" aria-label="Закрыть окно">✕</button>
       </div>
-      <p class="modal-desc">
-        Скрипт скачивает <code>MyNotch.zip</code> (v0.8.8), распаковывает в <code>/Applications</code>, снимает карантин Gatekeeper и запускает остров:
+      <p class="modal-copy-p">
+        Если у вас уже установлена ранняя версия MyNotch, нажмите зелёную плашку обновления прямо внутри острова (или выполните команду ниже: она заменит <code>/Applications/MyNotch.app</code> за пару секунд и сохранит все ваши настройки, историю буфера и подписки):
       </p>
-      <div class="modal-cmd-row">
-        <label class="sr-only" for="modal-cmd-input">Однострочная команда установки</label>
-        <input
-          id="modal-cmd-input"
-          class="modal-cmd-input"
-          type="text"
-          readonly
-          value="curl -fsSL https://mynotch.vercel.app/install.sh | bash"
-        >
+      <div class="modal-cmd-line">
+        <code id="modal-install-cmd">curl -fsSL https://mynotch.vercel.app/install.sh | bash</code>
         <button id="modal-copy-btn" class="beveled-cta" type="button">Скопировать</button>
       </div>
-      <p class="modal-sha">
-        SHA-256: <code>b2ca3a3f4e4763f316a370901744ed42c032b28377ea6203586fe60f18cacbfa</code>
+      <p class="modal-sha-box">
+        SHA-256 архива <code>MyNotch.zip</code> (v0.9.0):<br>
+        <code>3e8656610a6d395836699ef57ae0232e0b165557c252d5f913e8f1cb7dbe689c</code>
       </p>
-      <span id="modal-copy-status" class="inline-feedback" role="status" aria-live="polite"></span>
+      <span id="modal-copy-status" class="modal-status-msg" role="status" aria-live="polite"></span>
     </div>
   </div>
 
   <footer class="site-footer">
-    <div class="shell footer-row">
-      <div class="footer-brand-meta">
-        <span>MyNotch v0.8.8 · Открытый исходный код (MIT)</span>
-        <span class="footer-sha">SHA-256: <code>b2ca3a3f4e4763f316a370901744ed42c032b28377ea6203586fe60f18cacbfa</code></span>
+    <div class="shell footer-inner">
+      <div class="footer-meta">
+        <strong>MyNotch v0.9.0 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
+        <span class="footer-sha">SHA-256: <code>3e8656610a6d395836699ef57ae0232e0b165557c252d5f913e8f1cb7dbe689c</code></span>
       </div>
-      <div class="footer-links">
+      <div class="footer-nav">
         <a href="#hero">Наверх</a>
         <a href="/api/download?src=web_footer">Скачать MyNotch.zip</a>
         <a href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer">Telegram</a>
@@ -547,7 +605,7 @@
     </div>
   </footer>
 
-  <!-- Vercel Web Analytics & Speed Insights -->
+  <script defer src="app.js"></script>
   <script>
     window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
     window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };

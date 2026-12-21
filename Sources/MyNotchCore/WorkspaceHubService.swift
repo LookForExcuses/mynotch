@@ -220,30 +220,41 @@ public struct ClipboardFileItem: Identifiable, Equatable, Codable {
     }
 }
 
-public struct ClipboardEntry: Identifiable, Equatable {
-    public let id = UUID()
+public struct ClipboardEntry: Identifiable, Equatable, Codable {
+    public let id: UUID
     public let text: String
     public let capturedAt: Date
+    public var pinned: Bool
 
-    public init(text: String, capturedAt: Date = Date()) {
+    public init(id: UUID = UUID(), text: String, capturedAt: Date = Date(), pinned: Bool = false) {
+        self.id = id
         self.text = text
         self.capturedAt = capturedAt
+        self.pinned = pinned
+    }
+
+    public var isURL: Bool {
+        let lower = text.lowercased()
+        return (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && !text.contains(" ")
     }
 
     public var previewLine: String {
         let single = text
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if single.count <= 54 { return single }
-        return String(single.prefix(53)) + "…"
+        if single.count <= 58 { return single }
+        return String(single.prefix(57)) + "…"
     }
 }
 
 public final class ClipboardNotesService: ObservableObject {
     public static let shared = ClipboardNotesService()
+    public static let maxHistoryItems = 200
 
     @Published public var files: [ClipboardFileItem] = []
     @Published public var history: [ClipboardEntry] = []
+    @Published public var searchQuery: String = ""
+    @Published public var showSnippetsTab: Bool = false
     @Published public var scratchpad: String {
         didSet {
             if !loadingNotes { saveNotes() }
@@ -254,7 +265,10 @@ public final class ClipboardNotesService: ObservableObject {
 
     public let notesURL: URL
     public let filesStorageURL: URL
+    public let historyStorageURL: URL
+    public let shotsDirectoryURL: URL
     private var lastChangeCount: Int = -1
+    private var lastCapturedImageSignature: Int = 0
     private var loadingNotes = false
     public var onFilesCountChange: (() -> Void)?
 
@@ -272,16 +286,30 @@ public final class ClipboardNotesService: ObservableObject {
     public static let defaultFilesStorageURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".mynotch/clipboard-files.json")
 
+    public static let defaultHistoryStorageURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".mynotch/clipboard-history.json")
+
     public init(
         notesURL: URL = ClipboardNotesService.defaultNotesURL,
-        filesStorageURL: URL? = nil
+        filesStorageURL: URL? = nil,
+        historyStorageURL: URL? = nil
     ) {
         self.notesURL = notesURL
-        self.filesStorageURL = filesStorageURL ?? notesURL.deletingLastPathComponent().appendingPathComponent("clipboard-files.json")
+        let baseDir = notesURL.deletingLastPathComponent()
+        self.filesStorageURL = filesStorageURL ?? baseDir.appendingPathComponent("clipboard-files.json")
+        self.historyStorageURL = historyStorageURL ?? baseDir.appendingPathComponent("clipboard-history.json")
+        self.shotsDirectoryURL = baseDir.appendingPathComponent("clipboard-shots")
         self.loadingNotes = true
         self.scratchpad = (try? String(contentsOf: notesURL, encoding: .utf8)) ?? ""
         self.loadingNotes = false
         loadFiles()
+        loadHistory()
+    }
+
+    public var filteredHistory: [ClipboardEntry] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return history }
+        return history.filter { $0.text.lowercased().contains(q) }
     }
 
     /// Склонение счётчика файлов для чипа и заголовка («1 файл», «2 файла», «5 файлов»).
@@ -319,16 +347,64 @@ public final class ClipboardNotesService: ObservableObject {
         try? fm.createDirectory(at: filesStorageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(files) {
             try? data.write(to: filesStorageURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: filesStorageURL.path)
         }
+    }
+
+    public func loadHistory() {
+        guard let data = try? Data(contentsOf: historyStorageURL),
+              let decoded = try? JSONDecoder().decode([ClipboardEntry].self, from: data) else {
+            return
+        }
+        let pinned = decoded.filter(\.pinned)
+        let unpinned = decoded.filter { !$0.pinned }
+        history = Array((pinned + unpinned).prefix(Self.maxHistoryItems))
+    }
+
+    public func saveHistory() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: historyStorageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(history) {
+            try? data.write(to: historyStorageURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyStorageURL.path)
+        }
+    }
+
+    /// Если после перезагрузки Mac системный NSPasteboard пуст, автоматически восстанавливает в него последний элемент для мгновенного ⌘V.
+    @discardableResult
+    public func restoreLatestToSystemPasteboardIfEmpty(_ pb: NSPasteboard = .general) -> Bool {
+        let hasItems = !(pb.pasteboardItems ?? []).isEmpty
+        if hasItems {
+            if let str = pb.string(forType: .string), !str.isEmpty { return false }
+            if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+                return false
+            }
+        }
+
+        let latestFileDate = files.first?.capturedAt ?? .distantPast
+        let latestTextDate = history.first?.capturedAt ?? .distantPast
+
+        if !files.isEmpty && latestFileDate >= latestTextDate {
+            copyAllFilesToPasteboard(pb)
+            return true
+        }
+        if let topText = history.first {
+            pb.clearContents()
+            pb.setString(topText.text, forType: .string)
+            lastChangeCount = pb.changeCount
+            return true
+        }
+        return false
     }
 
     public func saveNotes() {
         let fm = FileManager.default
         try? fm.createDirectory(at: notesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? scratchpad.write(to: notesURL, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: notesURL.path)
     }
 
-    /// Проверяет системный буфер обмена (подхватывает и скопированные в Finder файлы ⌘C, и обычный текст, пропуская секреты).
+    /// Проверяет системный буфер обмена (подхватывает файлы ⌘C, скриншоты ⌘⌃⇧4 и текст до 100 записей с сохранением на диск, пропуская пароли).
     public func pollGeneralPasteboard(_ pb: NSPasteboard = .general) {
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
@@ -342,8 +418,40 @@ public final class ClipboardNotesService: ObservableObject {
             return
         }
 
-        guard let str = pb.string(forType: .string) else { return }
-        recordText(str)
+        if let str = pb.string(forType: .string), !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            recordText(str)
+            return
+        }
+
+        // Скриншот в буфер (⌘⌃⇧4): сохраняем PNG в ~/.mynotch/clipboard-shots/, чтобы он пережил перезагрузку и тянулся в Dock!
+        if let imgData = pb.data(forType: .png) ?? pb.data(forType: .tiff) {
+            _ = recordPasteboardImageData(imgData)
+        }
+    }
+
+    @discardableResult
+    public func recordPasteboardImageData(_ rawData: Data) -> URL? {
+        let sig = rawData.hashValue
+        guard sig != lastCapturedImageSignature,
+              let rep = NSBitmapImageRep(data: rawData),
+              let pngData = rep.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+        lastCapturedImageSignature = sig
+        let fm = FileManager.default
+        try? fm.createDirectory(at: shotsDirectoryURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyyMMdd-HHmmss"
+        let filename = "screenshot-\(fmt.string(from: Date()))-\(UUID().uuidString.prefix(4)).png"
+        let outURL = shotsDirectoryURL.appendingPathComponent(filename)
+        do {
+            try pngData.write(to: outURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: outURL.path)
+            _ = recordFileURLs([outURL])
+            return outURL
+        } catch {
+            return nil
+        }
     }
 
     public static func shouldIgnorePasteboardTypes(_ typeNames: Set<String>) -> Bool {
@@ -424,16 +532,42 @@ public final class ClipboardNotesService: ObservableObject {
 
     public func recordText(_ raw: String) {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, clean.count <= 20_000 else { return }
+        guard !clean.isEmpty, clean.count <= 50_000 else { return }
+        let wasPinned = history.first(where: { $0.text == clean })?.pinned ?? false
         history.removeAll { $0.text == clean }
-        history.insert(ClipboardEntry(text: clean), at: 0)
-        if history.count > 10 {
-            history = Array(history.prefix(10))
+        let entry = ClipboardEntry(text: clean, pinned: wasPinned)
+        if wasPinned {
+            history.insert(entry, at: 0)
+        } else {
+            let firstUnpinnedIdx = history.firstIndex(where: { !$0.pinned }) ?? history.endIndex
+            history.insert(entry, at: firstUnpinnedIdx)
         }
+        let pinnedItems = history.filter(\.pinned)
+        let unpinnedItems = history.filter { !$0.pinned }
+        let remainingSlots = max(0, Self.maxHistoryItems - pinnedItems.count)
+        history = pinnedItems + Array(unpinnedItems.prefix(remainingSlots))
+        saveHistory()
     }
 
-    public func copyEntry(_ entry: ClipboardEntry) {
-        let pb = NSPasteboard.general
+    public func togglePin(id: UUID) {
+        guard let idx = history.firstIndex(where: { $0.id == id }) else { return }
+        var item = history.remove(at: idx)
+        item.pinned.toggle()
+        if item.pinned {
+            history.insert(item, at: 0)
+        } else {
+            let firstUnpinnedIdx = history.firstIndex(where: { !$0.pinned }) ?? history.endIndex
+            history.insert(item, at: firstUnpinnedIdx)
+        }
+        saveHistory()
+    }
+
+    public func removeEntry(id: UUID) {
+        history.removeAll { $0.id == id }
+        saveHistory()
+    }
+
+    public func copyEntry(_ entry: ClipboardEntry, pb: NSPasteboard = .general) {
         pb.clearContents()
         pb.setString(entry.text, forType: .string)
         lastChangeCount = pb.changeCount
@@ -445,7 +579,12 @@ public final class ClipboardNotesService: ObservableObject {
         }
     }
 
-    public func clearHistory() {
-        history.removeAll()
+    public func clearHistory(includePinned: Bool = false) {
+        if includePinned {
+            history.removeAll()
+        } else {
+            history.removeAll { !$0.pinned }
+        }
+        saveHistory()
     }
 }

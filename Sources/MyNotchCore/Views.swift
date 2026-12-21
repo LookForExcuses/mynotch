@@ -539,6 +539,8 @@ public struct ChipsRow: View {
     @ObservedObject var clip = ClipboardNotesService.shared
     @ObservedObject var agents = AgentStatusService.shared
     @ObservedObject var servers = LocalServersService.shared
+    @ObservedObject var sysCmd = SystemCommandsService.shared
+    @ObservedObject var winMgr = WindowManagerService.shared
 
     public var includeSubscriptionChip: Bool = false
     public var fontSize: CGFloat = 11
@@ -600,6 +602,50 @@ public struct ChipsRow: View {
             }
 
             // Быстрые инструменты: автоматически сокращают подписи под текущую ширину острова!
+            if m.launcherOn {
+                Button {
+                    m.toggleDrawer("launcher")
+                } label: {
+                    chip(
+                        accent: m.activeInlineDrawer == "launcher" ? m.accentColor : nil,
+                        activeBorder: m.activeInlineDrawer == "launcher"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(m.activeInlineDrawer == "launcher" ? .white : m.accentColor)
+                            if !isIconCompact {
+                                Text(isMediumCompact ? "Поиск" : "Поиск ⌥Space")
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Лаунчер программ, умный калькулятор, курс валют и крипты (⌥Space)")
+            }
+
+            if m.windowManagerOn {
+                Button {
+                    m.toggleDrawer("windows")
+                } label: {
+                    chip(
+                        accent: !winMgr.isAccessibilityTrusted ? .orange : (m.activeInlineDrawer == "windows" ? m.accentColor : nil),
+                        activeBorder: m.activeInlineDrawer == "windows"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "macwindow.split.2x1")
+                                .foregroundColor(!winMgr.isAccessibilityTrusted ? .orange : (m.activeInlineDrawer == "windows" ? .white : m.accentColor))
+                            if !isIconCompact {
+                                Text("Окна")
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Менеджер окон (замена Rectangle): половины, четверти, циклы 1/2 → 2/3 → 1/3 и перенос на 4K-экран (⌃⌥⇥)")
+            }
+
             if m.fileTrayOn {
                 Button {
                     m.toggleDrawer("tray")
@@ -672,6 +718,50 @@ public struct ChipsRow: View {
                 }
                 .buttonStyle(.plain)
                 .help("Быстрое зеркало с фронтальной камеры перед созвоном")
+            }
+
+            if m.systemCommandsOn {
+                Button {
+                    m.toggleDrawer("system")
+                } label: {
+                    chip(
+                        accent: sysCmd.caffeinateActive ? .green : (m.activeInlineDrawer == "system" ? m.accentColor : nil),
+                        activeBorder: m.activeInlineDrawer == "system"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: sysCmd.caffeinateActive ? "cup.and.saucer.fill" : "bolt.horizontal.circle.fill")
+                                .foregroundColor(sysCmd.caffeinateActive ? .white : m.accentColor)
+                            if !isIconCompact {
+                                Text(sysCmd.caffeinateActive ? sysCmd.caffeinateChipText : "Система")
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Системные команды в 1 клик: Кофеин (не засыпать), Корзина, иконки стола, тема macOS, диски и IP")
+            }
+
+            if m.processManagerOn {
+                Button {
+                    m.toggleDrawer("processes")
+                } label: {
+                    chip(
+                        accent: m.activeInlineDrawer == "processes" ? m.accentColor : nil,
+                        activeBorder: m.activeInlineDrawer == "processes"
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "cpu")
+                                .foregroundColor(m.activeInlineDrawer == "processes" ? .white : m.accentColor)
+                            if !isIconCompact {
+                                Text("Процессы")
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Диспетчер процессов по памяти и CPU с мгновенным завершением зависших программ")
             }
 
             // Статус фоновых ИИ-агентов
@@ -977,6 +1067,11 @@ private struct IslandInlineDrawer: View {
     @ObservedObject var calendar = CalendarService.shared
     @ObservedObject var tray = FileTrayService.shared
     @ObservedObject var clip = ClipboardNotesService.shared
+    @ObservedObject var snippets = SnippetsVaultService.shared
+    @ObservedObject var launcher = QuickLauncherService.shared
+    @ObservedObject var winMgr = WindowManagerService.shared
+    @ObservedObject var sysCmd = SystemCommandsService.shared
+    @ObservedObject var procMon = ProcessMonitorService.shared
     @ObservedObject var mirror = CameraMirrorService.shared
     var onOpenSettings: () -> Void
 
@@ -1264,42 +1359,174 @@ private struct IslandInlineDrawer: View {
 
                 Divider().background(Color.white.opacity(0.12))
 
-                // Нижняя половина: Текстовый буфер + Быстрая заметка
+                // Нижняя половина: Постоянная история буфера (до 200 записей после перезагрузки) / Сниппеты + Быстрая заметка
                 HStack(alignment: .top, spacing: 10 * s) {
-                    VStack(alignment: .leading, spacing: 3 * s) {
-                        Text("Текст в буфере (клик: ⌘C)")
-                            .font(.system(size: 9.5 * s, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.62))
-                        if clip.history.isEmpty {
-                            Text("Скопируйте любой текст (⌘C)")
-                                .font(.system(size: 10 * s))
-                                .foregroundColor(.white.opacity(0.45))
-                        } else {
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 2.5 * s) {
-                                    ForEach(Array(clip.history.prefix(3))) { entry in
-                                        Button {
-                                            clip.copyEntry(entry)
-                                        } label: {
+                    VStack(alignment: .leading, spacing: 4 * s) {
+                        HStack(spacing: 5 * s) {
+                            Button {
+                                clip.showSnippetsTab = false
+                            } label: {
+                                Text("История (\(clip.history.count))")
+                                    .font(.system(size: 9.2 * s, weight: !clip.showSnippetsTab ? .bold : .medium))
+                                    .foregroundColor(!clip.showSnippetsTab ? .black : .white.opacity(0.75))
+                                    .padding(.horizontal, 6.5 * s)
+                                    .padding(.vertical, 2 * s)
+                                    .background(Capsule().fill(!clip.showSnippetsTab ? m.accentColor : Color.white.opacity(0.10)))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                clip.showSnippetsTab = true
+                            } label: {
+                                Text("Сниппеты (\(snippets.snippets.count))")
+                                    .font(.system(size: 9.2 * s, weight: clip.showSnippetsTab ? .bold : .medium))
+                                    .foregroundColor(clip.showSnippetsTab ? .black : .white.opacity(0.75))
+                                    .padding(.horizontal, 6.5 * s)
+                                    .padding(.vertical, 2 * s)
+                                    .background(Capsule().fill(clip.showSnippetsTab ? m.accentColor : Color.white.opacity(0.10)))
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer(minLength: 2)
+                            if !clip.showSnippetsTab && clip.history.contains(where: { !$0.pinned }) {
+                                Button("Очистить") { clip.clearHistory(includePinned: false) }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 8.8 * s))
+                                    .foregroundColor(.white.opacity(0.55))
+                                    .help("Очистить незакреплённые записи (закреплённые булавкой сохранятся)")
+                            }
+                        }
+
+                        if !clip.showSnippetsTab {
+                            TextField("Поиск по истории буфера (⌥⌘V)…", text: $clip.searchQuery)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 9.5 * s))
+
+                            if clip.filteredHistory.isEmpty {
+                                Text(clip.history.isEmpty ? "Скопируйте текст или скриншот (сохраняется после перезагрузки)" : "Ничего не найдено")
+                                    .font(.system(size: 9.5 * s))
+                                    .foregroundColor(.white.opacity(0.45))
+                                    .frame(height: 58 * s, alignment: .topLeading)
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 3 * s) {
+                                        ForEach(clip.filteredHistory) { entry in
                                             HStack(spacing: 4 * s) {
-                                                Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
-                                                    .font(.system(size: 9 * s))
-                                                    .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
-                                                Text(entry.previewLine)
-                                                    .font(.system(size: 10 * s))
-                                                    .foregroundColor(.white)
-                                                    .lineLimit(1)
+                                                Button {
+                                                    clip.copyEntry(entry)
+                                                } label: {
+                                                    HStack(spacing: 4 * s) {
+                                                        Image(systemName: clip.copiedFlashID == entry.id ? "checkmark.circle.fill" : (entry.isURL ? "link" : "doc.on.doc"))
+                                                            .font(.system(size: 9 * s))
+                                                            .foregroundColor(clip.copiedFlashID == entry.id ? .green : m.accentColor)
+                                                        Text(entry.previewLine)
+                                                            .font(.system(size: 9.8 * s))
+                                                            .foregroundColor(.white)
+                                                            .lineLimit(1)
+                                                    }
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help("Клик: вернуть в буфер обмена (⌘V)")
+
+                                                Button {
+                                                    clip.togglePin(id: entry.id)
+                                                } label: {
+                                                    Image(systemName: entry.pinned ? "pin.fill" : "pin")
+                                                        .font(.system(size: 8.5 * s))
+                                                        .foregroundColor(entry.pinned ? m.accentColor : .white.opacity(0.42))
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help(entry.pinned ? "Открепить" : "Закрепить навсегда")
+
+                                                Button {
+                                                    clip.removeEntry(id: entry.id)
+                                                } label: {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 8 * s, weight: .bold))
+                                                        .foregroundColor(.white.opacity(0.38))
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help("Удалить запись")
                                             }
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 5 * s)
-                                            .padding(.vertical, 2 * s)
-                                            .background(RoundedRectangle(cornerRadius: 5 * s).fill(Color.white.opacity(0.07)))
+                                            .padding(.horizontal, 5.5 * s)
+                                            .padding(.vertical, 2.5 * s)
+                                            .background(RoundedRectangle(cornerRadius: 5.5 * s).fill(Color.white.opacity(entry.pinned ? 0.13 : 0.07)))
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
+                                .frame(height: 62 * s)
                             }
-                            .frame(height: 44 * s)
+                        } else {
+                            HStack(spacing: 4 * s) {
+                                TextField(";алиас", text: $snippets.draftKeyword)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 9 * s))
+                                    .frame(width: 58 * s)
+                                TextField("Текст шаблона, промпта или ссылки…", text: $snippets.draftContent)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 9 * s))
+                                    .onSubmit { snippets.addFromDraft() }
+                                Button("+") {
+                                    snippets.addFromDraft()
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10.5 * s, weight: .bold))
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 6.5 * s)
+                                .padding(.vertical, 2.5 * s)
+                                .background(Capsule().fill(m.accentColor))
+                            }
+
+                            if snippets.snippets.isEmpty {
+                                Text("Добавьте частые шаблоны, ссылки или промпты (доступны также в ⌥Space по ;алиасу)")
+                                    .font(.system(size: 9.2 * s))
+                                    .foregroundColor(.white.opacity(0.45))
+                                    .frame(height: 58 * s, alignment: .topLeading)
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 3 * s) {
+                                        ForEach(snippets.snippets) { sn in
+                                            HStack(spacing: 4 * s) {
+                                                Button {
+                                                    snippets.copyToPasteboard(sn)
+                                                } label: {
+                                                    HStack(spacing: 4 * s) {
+                                                        Image(systemName: snippets.copiedID == sn.id ? "checkmark.circle.fill" : "text.quote")
+                                                            .font(.system(size: 9 * s))
+                                                            .foregroundColor(snippets.copiedID == sn.id ? .green : m.accentColor)
+                                                        if !sn.keyword.isEmpty {
+                                                            Text(sn.keyword)
+                                                                .font(.system(size: 9 * s, weight: .bold, design: .monospaced))
+                                                                .foregroundColor(m.accentColor)
+                                                        }
+                                                        Text(sn.previewLine)
+                                                            .font(.system(size: 9.6 * s))
+                                                            .foregroundColor(.white)
+                                                            .lineLimit(1)
+                                                    }
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help("Клик: скопировать сниппет в буфер (⌘V)")
+
+                                                Button {
+                                                    snippets.remove(id: sn.id)
+                                                } label: {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 8 * s, weight: .bold))
+                                                        .foregroundColor(.white.opacity(0.38))
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                            .padding(.horizontal, 5.5 * s)
+                                            .padding(.vertical, 2.5 * s)
+                                            .background(RoundedRectangle(cornerRadius: 5.5 * s).fill(Color.white.opacity(0.08)))
+                                        }
+                                    }
+                                }
+                                .frame(height: 62 * s)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1476,6 +1703,406 @@ private struct IslandInlineDrawer: View {
                         RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
                             .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
                     )
+            )
+            .padding(.horizontal, 18 * s)
+        } else if m.activeInlineDrawer == "launcher" {
+            VStack(alignment: .leading, spacing: 6 * s) {
+                HStack(spacing: 6 * s) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5 * s, weight: .bold))
+                        .foregroundColor(m.accentColor)
+                    TextField("Программа, 1450*1.2, 4800-15%, 250 usd to rub, ;сниппет…", text: $launcher.query)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11 * s))
+                        .onSubmit {
+                            if launcher.executeSelected() && !m.pinned {
+                                m.activeInlineDrawer = ""
+                                m.hotkeyOpenHold = false
+                            }
+                        }
+                    Text("⌥Space")
+                        .font(.system(size: 9 * s, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.5))
+                    Button {
+                        m.activeInlineDrawer = ""
+                        m.hotkeyOpenHold = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3.5 * s) {
+                        ForEach(Array(launcher.results.enumerated()), id: \.element.id) { idx, item in
+                            let isSel = idx == launcher.selectedIndex
+                            Button {
+                                if launcher.execute(item) && !m.pinned {
+                                    m.activeInlineDrawer = ""
+                                    m.hotkeyOpenHold = false
+                                }
+                            } label: {
+                                HStack(spacing: 7 * s) {
+                                    if let iconImg = launcher.icon(for: item.iconFilePath) {
+                                        Image(nsImage: iconImg)
+                                            .resizable()
+                                            .frame(width: 19 * s, height: 19 * s)
+                                    } else {
+                                        Image(systemName: item.symbolName)
+                                            .font(.system(size: 11.5 * s, weight: .semibold))
+                                            .foregroundColor(isSel ? .black : m.accentColor)
+                                            .frame(width: 19 * s, height: 19 * s)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 0.5) {
+                                        Text(item.title)
+                                            .font(.system(size: 10.5 * s, weight: .semibold))
+                                            .foregroundColor(isSel ? .black : .white)
+                                            .lineLimit(1)
+                                        Text(item.subtitle)
+                                            .font(.system(size: 8.8 * s))
+                                            .foregroundColor(isSel ? .black.opacity(0.72) : .white.opacity(0.54))
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text(item.badge)
+                                        .font(.system(size: 8.8 * s, weight: .bold, design: .monospaced))
+                                        .foregroundColor(isSel ? .black : m.accentColor)
+                                        .padding(.horizontal, 6 * s)
+                                        .padding(.vertical, 2 * s)
+                                        .background(Capsule().fill(isSel ? Color.black.opacity(0.14) : Color.white.opacity(0.09)))
+                                }
+                                .padding(.horizontal, 8 * s)
+                                .padding(.vertical, 4 * s)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7 * s, style: .continuous)
+                                        .fill(isSel ? m.accentColor : Color.white.opacity(0.06))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(height: 126 * s)
+
+                if !launcher.lastFeedback.isEmpty {
+                    Text(launcher.lastFeedback)
+                        .font(.system(size: 9 * s, weight: .medium))
+                        .foregroundColor(m.accentColor)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
+            .background(
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18 * s)
+        } else if m.activeInlineDrawer == "windows" {
+            VStack(alignment: .leading, spacing: 6 * s) {
+                HStack(spacing: 6 * s) {
+                    Image(systemName: "macwindow.split.2x1")
+                        .font(.system(size: 11 * s, weight: .semibold))
+                        .foregroundColor(m.accentColor)
+                    Text(winMgr.lastTargetAppName.isEmpty ? "Раскладка окон (замена Rectangle)" : "Окно: \(winMgr.lastTargetAppName)")
+                        .font(.system(size: 10.5 * s, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    if !winMgr.isAccessibilityTrusted {
+                        Button("Выдать Универсальный доступ") {
+                            winMgr.requestAccessibilityPermission()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5 * s, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 8 * s)
+                        .padding(.vertical, 2.5 * s)
+                        .background(Capsule().fill(Color.orange))
+                    } else {
+                        Text("Повтор ⌃⌥←/→: 1/2 → 2/3 → 1/3")
+                            .font(.system(size: 8.8 * s))
+                            .foregroundColor(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
+                    Button {
+                        m.activeInlineDrawer = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                let row1: [WindowTileLayout] = [.leftHalf, .rightHalf, .maximize, .center, .nextDisplay, .restore]
+                HStack(spacing: 5 * s) {
+                    ForEach(row1) { lay in
+                        Button {
+                            _ = winMgr.apply(layout: lay)
+                        } label: {
+                            HStack(spacing: 3.5 * s) {
+                                Image(systemName: lay.symbolName)
+                                    .font(.system(size: 10 * s))
+                                    .foregroundColor(m.accentColor)
+                                Text(lay.shortTitle)
+                                    .font(.system(size: 9.8 * s, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 7 * s)
+                            .padding(.vertical, 4.5 * s)
+                            .frame(maxWidth: .infinity)
+                            .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(Color.white.opacity(0.09)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(lay.title) (\(lay.shortcutHint))")
+                    }
+                }
+
+                let row2: [WindowTileLayout] = [.topHalf, .bottomHalf, .topLeft, .topRight, .bottomLeft, .bottomRight]
+                HStack(spacing: 5 * s) {
+                    ForEach(row2) { lay in
+                        Button {
+                            _ = winMgr.apply(layout: lay)
+                        } label: {
+                            HStack(spacing: 3.5 * s) {
+                                Image(systemName: lay.symbolName)
+                                    .font(.system(size: 10 * s))
+                                    .foregroundColor(.white.opacity(0.75))
+                                Text(lay.shortTitle)
+                                    .font(.system(size: 9.5 * s, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.9))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 6 * s)
+                            .padding(.vertical, 4 * s)
+                            .frame(maxWidth: .infinity)
+                            .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(Color.white.opacity(0.06)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(lay.title) (\(lay.shortcutHint))")
+                    }
+                }
+
+                if !winMgr.statusMessage.isEmpty {
+                    Text(winMgr.statusMessage)
+                        .font(.system(size: 9 * s, weight: .medium))
+                        .foregroundColor(winMgr.isAccessibilityTrusted ? m.accentColor : .orange)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
+            .background(
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18 * s)
+        } else if m.activeInlineDrawer == "system" {
+            VStack(alignment: .leading, spacing: 6 * s) {
+                HStack(spacing: 5 * s) {
+                    Image(systemName: "cup.and.saucer.fill")
+                        .font(.system(size: 11 * s))
+                        .foregroundColor(sysCmd.caffeinateActive ? .green : m.accentColor)
+                    Text("Кофеин (не спать):")
+                        .font(.system(size: 10 * s, weight: .semibold))
+                        .foregroundColor(.white)
+                    ForEach(CaffeinateDuration.allCases) { mode in
+                        let active = sysCmd.caffeinateMode == mode
+                        Button {
+                            sysCmd.setCaffeinate(mode)
+                        } label: {
+                            Text(mode.title)
+                                .font(.system(size: 9.5 * s, weight: active ? .bold : .medium))
+                                .foregroundColor(active ? .black : .white)
+                                .padding(.horizontal, 7 * s)
+                                .padding(.vertical, 3 * s)
+                                .background(Capsule().fill(active ? m.accentColor : Color.white.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Button {
+                        m.activeInlineDrawer = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 5 * s) {
+                    Button { _ = sysCmd.emptyTrash() } label: {
+                        Label("Корзина", systemImage: "trash.fill")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Очистить Корзину macOS")
+
+                    Button { sysCmd.toggleDesktopIcons() } label: {
+                        Label("Стол", systemImage: "menubar.dock.rectangle")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Скрыть или показать иконки рабочего стола")
+
+                    Button { sysCmd.toggleSystemAppearance() } label: {
+                        Label("Тема", systemImage: "circle.lefthalf.filled")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Переключить Тёмную / Светлую тему macOS")
+
+                    Button { sysCmd.ejectExternalDisks() } label: {
+                        Label("Диски", systemImage: "eject.fill")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Безопасно извлечь внешние диски и флешки")
+
+                    Button { _ = sysCmd.copyLocalIP() } label: {
+                        Label("Мой IP", systemImage: "network")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Скопировать локальный IPv4 адрес в буфер")
+
+                    Button { sysCmd.lockScreen() } label: {
+                        Label("Блок", systemImage: "lock.fill")
+                            .font(.system(size: 9.5 * s, weight: .medium))
+                            .padding(.horizontal, 7 * s).padding(.vertical, 4 * s)
+                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                    }.buttonStyle(.plain).help("Погасить и заблокировать экран")
+                }
+                .foregroundColor(.white)
+
+                if !sysCmd.lastCommandFeedback.isEmpty {
+                    Text(sysCmd.lastCommandFeedback)
+                        .font(.system(size: 9 * s, weight: .medium))
+                        .foregroundColor(m.accentColor)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
+            .background(
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
+            )
+            .padding(.horizontal, 18 * s)
+        } else if m.activeInlineDrawer == "processes" {
+            VStack(alignment: .leading, spacing: 6 * s) {
+                HStack(spacing: 6 * s) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 11 * s))
+                        .foregroundColor(m.accentColor)
+                    TextField("Фильтр процесса или PID…", text: $procMon.filterQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10 * s))
+                    Button(procMon.sortByCPU ? "По CPU %" : "По памяти") {
+                        procMon.sortByCPU.toggle()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9.5 * s, weight: .bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 7.5 * s)
+                    .padding(.vertical, 3 * s)
+                    .background(Capsule().fill(m.accentColor))
+
+                    Button {
+                        procMon.refresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5 * s, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Обновить список процессов")
+
+                    Button {
+                        m.activeInlineDrawer = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12 * s)).foregroundColor(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3 * s) {
+                        ForEach(procMon.filteredProcesses) { proc in
+                            HStack(spacing: 6 * s) {
+                                if let ic = procMon.icon(for: proc) {
+                                    Image(nsImage: ic)
+                                        .resizable()
+                                        .frame(width: 16 * s, height: 16 * s)
+                                } else {
+                                    Image(systemName: "gearshape.2.fill")
+                                        .font(.system(size: 10 * s))
+                                        .foregroundColor(m.accentColor)
+                                        .frame(width: 16 * s, height: 16 * s)
+                                }
+
+                                Text(proc.displayName)
+                                    .font(.system(size: 10 * s, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 4)
+
+                                Text("\(proc.memoryMB) МБ")
+                                    .font(.system(size: 9.2 * s, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.8))
+
+                                Text(String(format: "%.1f%%", proc.cpuPercent))
+                                    .font(.system(size: 9.2 * s, design: .monospaced))
+                                    .foregroundColor(proc.cpuPercent > 40 ? .orange : .white.opacity(0.62))
+                                    .frame(width: 44 * s, alignment: .trailing)
+
+                                Button("Стоп") {
+                                    procMon.terminate(proc, force: false)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 8.8 * s, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 5.5 * s)
+                                .padding(.vertical, 2 * s)
+                                .background(Capsule().fill(Color.white.opacity(0.14)))
+                                .help("Мягко завершить процесс (SIGTERM, PID \(proc.pid))")
+
+                                Button("Kill") {
+                                    procMon.terminate(proc, force: true)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 8.8 * s, weight: .bold))
+                                .foregroundColor(.orange)
+                                .padding(.horizontal, 5.5 * s)
+                                .padding(.vertical, 2 * s)
+                                .background(Capsule().fill(Color.orange.opacity(0.16)))
+                                .help("Принудительно убить зависший процесс (SIGKILL -9, PID \(proc.pid))")
+                            }
+                            .padding(.horizontal, 7 * s)
+                            .padding(.vertical, 3 * s)
+                            .background(RoundedRectangle(cornerRadius: 6 * s, style: .continuous).fill(Color.white.opacity(0.06)))
+                        }
+                    }
+                }
+                .frame(height: 112 * s)
+
+                if !procMon.statusText.isEmpty {
+                    Text(procMon.statusText)
+                        .font(.system(size: 9 * s, weight: .medium))
+                        .foregroundColor(m.accentColor)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 12 * s)
+            .padding(.vertical, 8 * s)
+            .background(
+                RoundedRectangle(cornerRadius: 11 * s, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.7))
             )
             .padding(.horizontal, 18 * s)
         }
@@ -1989,6 +2616,13 @@ public struct IslandView: View {
         }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
+            Button("Лаунчер и калькулятор (⌥Space)") { m.toggleDrawerViaHotKey("launcher") }
+            Button("Буфер обмена и сниппеты (⌥⌘V)") { m.toggleDrawerViaHotKey("clipboard") }
+            Button("Раскладка окон (замена Rectangle)") { m.toggleDrawerViaHotKey("windows") }
+            Button(SystemCommandsService.shared.caffeinateActive ? "Выключить Кофеин" : "Включить Кофеин (не спать)") {
+                SystemCommandsService.shared.toggleCaffeinateQuick()
+            }
+            Divider()
             Menu("Масштаб интерфейса (\(Int((m.uiScale * 100).rounded()))%)") {
                 ForEach([0.9, 1.0, 1.15, 1.30, 1.45, 1.60, 1.75], id: \.self) { sc in
                     let pct = Int((sc * 100).rounded())
@@ -2125,6 +2759,7 @@ public struct SettingsView: View {
     @ObservedObject var audioBeat = AudioBeatService.shared
     @ObservedObject var petWorld = PetWorldService.shared
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var winMgr = WindowManagerService.shared
 
     public init(m: Model) { self.m = m }
 
@@ -2707,6 +3342,39 @@ public struct SettingsView: View {
                     Spacer()
                     Text("Сейчас: \(pomo.workMinutes) мин фокус / \(pomo.breakMinutes) мин отдых")
                         .font(.caption).foregroundColor(.secondary)
+                }
+            }
+
+            Card("Замена Raycast и Rectangle: Лаунчер ⌥Space, Окна ⌃⌥ и Система") {
+                HStack(spacing: 18) {
+                    Toggle("Лаунчер программ, калькулятор и валюты", isOn: $m.launcherOn)
+                    Toggle("Глобальный хоткей ⌥Space", isOn: $m.launcherHotKeyOn)
+                }
+                HStack(spacing: 18) {
+                    Toggle("Менеджер окон (замена Rectangle)", isOn: $m.windowManagerOn)
+                    Toggle("Хоткеи окон Rectangle (⌃⌥ стрелки / ↩ / C / ⇥ / ⌫)", isOn: $m.windowHotKeysOn)
+                }
+                HStack(spacing: 18) {
+                    Toggle("Хоткей буфера и сниппетов ⌥⌘V", isOn: $m.clipboardHotKeyOn)
+                    Toggle("Системные команды и Кофеин", isOn: $m.systemCommandsOn)
+                    Toggle("Диспетчер процессов", isOn: $m.processManagerOn)
+                }
+                Divider()
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(winMgr.isAccessibilityTrusted ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(winMgr.isAccessibilityTrusted
+                        ? "Универсальный доступ активен: управление окнами и перенос на 4K-экран готовы"
+                        : "Для управления окнами вместо Rectangle выдайте MyNotch право «Универсальный доступ»")
+                        .font(.caption)
+                        .foregroundColor(winMgr.isAccessibilityTrusted ? .secondary : .orange)
+                    Spacer()
+                    Button(winMgr.isAccessibilityTrusted ? "Проверить доступ" : "Выдать доступ…") {
+                        if !winMgr.refreshTrustStatus() {
+                            winMgr.requestAccessibilityPermission()
+                        }
+                    }
                 }
             }
 

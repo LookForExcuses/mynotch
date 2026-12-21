@@ -72,7 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var screen: NSScreen!
 
     private var globalMouseMonitor: Any?
+    private var globalClickMonitor: Any?
     private var localMouseMonitor: Any?
+    private var localKeyMonitor: Any?
     private var lastHoverInside = false
 
     /// Постоянный размер буфера панели: не зависит от `model.expanded`, поэтому наведение мыши не пересоздаёт текстуру окна (0 вызовов setFrame на hover).
@@ -137,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applyFrame() {
         guard panel != nil else { return }
-        let wantsKey = model.expanded && model.activeInlineDrawer == "clipboard"
+        let wantsKey = model.expanded && ["clipboard", "launcher", "processes"].contains(model.activeInlineDrawer)
         panel.allowKeyInput = wantsKey
         if wantsKey {
             panel.makeKey()
@@ -171,8 +173,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
             self?.evaluateMouseHover()
         }
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self else { return }
+            self.evaluateMouseHover()
+            if self.model.hotkeyOpenHold && !self.lastHoverInside && !self.model.pinned {
+                self.model.activeInlineDrawer = ""
+                self.model.hotkeyOpenHold = false
+            }
+        }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
             self?.evaluateMouseHover()
+            return event
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self = self, self.model.expanded else { return event }
+            if event.keyCode == 53 && !self.model.activeInlineDrawer.isEmpty { // Escape
+                self.model.activeInlineDrawer = ""
+                self.model.hotkeyOpenHold = false
+                return nil
+            }
+            if self.model.activeInlineDrawer == "launcher" {
+                if event.keyCode == 125 { // DownArrow
+                    QuickLauncherService.shared.moveSelection(delta: 1)
+                    return nil
+                } else if event.keyCode == 126 { // UpArrow
+                    QuickLauncherService.shared.moveSelection(delta: -1)
+                    return nil
+                }
+            }
             return event
         }
     }
@@ -214,10 +242,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.notchW = notchW
     }
 
+    private func focusIslandPanelForTyping() {
+        guard let panel = panel else { return }
+        panel.allowKeyInput = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     func registerHotKey() {
-        HotKeyService.shared.register(preset: model.hotKeyPreset) { [weak self] in
-            self?.model.pinned.toggle()
-        }
+        HotKeyService.shared.registerSuite(
+            islandPreset: model.hotKeyPreset,
+            onToggleIsland: { [weak self] in
+                self?.model.pinned.toggle()
+            },
+            launcherHotKeyEnabled: model.launcherHotKeyOn,
+            onToggleLauncher: { [weak self] in
+                guard let self = self else { return }
+                self.model.toggleDrawerViaHotKey("launcher")
+                if self.model.activeInlineDrawer == "launcher" {
+                    self.focusIslandPanelForTyping()
+                }
+            },
+            clipboardHotKeyEnabled: model.clipboardHotKeyOn,
+            onToggleClipboard: { [weak self] in
+                guard let self = self else { return }
+                self.model.toggleDrawerViaHotKey("clipboard")
+                if self.model.activeInlineDrawer == "clipboard" {
+                    self.focusIslandPanelForTyping()
+                }
+            },
+            windowHotKeysEnabled: model.windowHotKeysOn,
+            onWindowTile: { [weak self] layout in
+                guard let self = self else { return }
+                let ok = WindowManagerService.shared.apply(layout: layout)
+                if self.model.hudOn {
+                    let msg = ok ? layout.shortTitle : "Нужен Унив. доступ"
+                    SystemHUDService.shared.presentHUD(
+                        SystemHUDOverlay(kind: .agentAlert, level: 1.0, title: msg),
+                        duration: 1.4
+                    )
+                }
+            }
+        )
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -306,10 +372,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncPetOverlay()
 
         Notifier.setup()
+        WindowManagerService.shared.startTrackingActiveApps()
         registerHotKey()
         if model.calendarOn { CalendarService.shared.enable() }
         if model.devicesOn { DevicesService.shared.start() }
         if model.localServersOn { LocalServersService.shared.start() }
+        if model.clipboardOn { _ = ClipboardNotesService.shared.restoreLatestToSystemPasteboardIfEmpty() }
         QuotaService.shared.startPeriodicSync()
 
         NSWorkspace.shared.notificationCenter.addObserver(

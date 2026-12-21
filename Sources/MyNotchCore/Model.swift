@@ -38,6 +38,7 @@ public final class Model: ObservableObject {
     @Published public var width: Double { didSet { ud.set(width, forKey: "width"); onChange?() } }
     @Published public var height: Double { didSet { ud.set(height, forKey: "height"); onChange?() } }
     @Published public var resizing = false
+    @Published public var hotkeyOpenHold = false { didSet { refresh() } }
     @Published public var activeInlineDrawer: String = "" {
         didSet {
             if oldValue == "mirror" && activeInlineDrawer != "mirror" {
@@ -45,6 +46,18 @@ public final class Model: ObservableObject {
             }
             if activeInlineDrawer == "mirror" {
                 CameraMirrorService.shared.startMirror()
+            }
+            if activeInlineDrawer == "launcher" {
+                QuickLauncherService.shared.prepareOnOpen()
+            }
+            if activeInlineDrawer == "processes" {
+                ProcessMonitorService.shared.refresh()
+            }
+            if activeInlineDrawer == "windows" {
+                _ = WindowManagerService.shared.refreshTrustStatus()
+            }
+            if activeInlineDrawer.isEmpty && hotkeyOpenHold {
+                hotkeyOpenHold = false
             }
             if oldValue != activeInlineDrawer { onChange?() }
         }
@@ -84,6 +97,15 @@ public final class Model: ObservableObject {
             }
         }
     }
+
+    // Замена Raycast и Rectangle v0.9.0
+    @Published public var launcherOn: Bool { didSet { ud.set(launcherOn, forKey: "launcherOn") } }
+    @Published public var launcherHotKeyOn: Bool { didSet { ud.set(launcherHotKeyOn, forKey: "launcherHotKeyOn"); onHotKeyChange?() } }
+    @Published public var clipboardHotKeyOn: Bool { didSet { ud.set(clipboardHotKeyOn, forKey: "clipboardHotKeyOn"); onHotKeyChange?() } }
+    @Published public var windowManagerOn: Bool { didSet { ud.set(windowManagerOn, forKey: "windowManagerOn") } }
+    @Published public var windowHotKeysOn: Bool { didSet { ud.set(windowHotKeysOn, forKey: "windowHotKeysOn"); onHotKeyChange?() } }
+    @Published public var systemCommandsOn: Bool { didSet { ud.set(systemCommandsOn, forKey: "systemCommandsOn") } }
+    @Published public var processManagerOn: Bool { didSet { ud.set(processManagerOn, forKey: "processManagerOn") } }
 
     // Бюджет и уведомления
     @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
@@ -210,6 +232,14 @@ public final class Model: ObservableObject {
         self.mirrorOn = defaults.object(forKey: "mirrorOn") as? Bool ?? true
         self.agentStatusOn = defaults.object(forKey: "agentStatusOn") as? Bool ?? true
         self.localServersOn = defaults.object(forKey: "localServersOn") as? Bool ?? true
+
+        self.launcherOn = defaults.object(forKey: "launcherOn") as? Bool ?? true
+        self.launcherHotKeyOn = defaults.object(forKey: "launcherHotKeyOn") as? Bool ?? true
+        self.clipboardHotKeyOn = defaults.object(forKey: "clipboardHotKeyOn") as? Bool ?? true
+        self.windowManagerOn = defaults.object(forKey: "windowManagerOn") as? Bool ?? true
+        self.windowHotKeysOn = defaults.object(forKey: "windowHotKeysOn") as? Bool ?? true
+        self.systemCommandsOn = defaults.object(forKey: "systemCommandsOn") as? Bool ?? true
+        self.processManagerOn = defaults.object(forKey: "processManagerOn") as? Bool ?? true
 
         self.budget = defaults.double(forKey: "budget")
         self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
@@ -340,7 +370,11 @@ public final class Model: ObservableObject {
         let drawerH: CGFloat = {
             guard !activeInlineDrawer.isEmpty else { return 0 }
             switch activeInlineDrawer {
-            case "clipboard": return 148 * s
+            case "launcher": return 212 * s
+            case "clipboard": return 206 * s
+            case "processes": return 194 * s
+            case "windows": return 138 * s
+            case "system": return 120 * s
             case "tray", "mirror": return 112 * s
             default: return 54 * s
             }
@@ -354,8 +388,21 @@ public final class Model: ObservableObject {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
             if activeInlineDrawer == name {
                 activeInlineDrawer = ""
+                hotkeyOpenHold = false
             } else {
                 activeInlineDrawer = name
+            }
+        }
+    }
+
+    public func toggleDrawerViaHotKey(_ name: String) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            if expanded && activeInlineDrawer == name {
+                activeInlineDrawer = ""
+                hotkeyOpenHold = false
+            } else {
+                activeInlineDrawer = name
+                hotkeyOpenHold = true
             }
         }
     }
@@ -412,8 +459,9 @@ public final class Model: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
         } else {
             if !hover { return }
-            // Если открыто поле быстрых заметок, даём спокойно печатать без мгновенного схлопывания
-            let delay = (activeInlineDrawer == "clipboard" || activeInlineDrawer == "mirror") ? 0.85 : 0.20
+            // Если открыта интерактивная панель с вводом текста, даём спокойно печатать без мгновенного схлопывания
+            let interactive = ["clipboard", "launcher", "processes", "mirror"].contains(activeInlineDrawer)
+            let delay = interactive ? 0.95 : 0.20
             let item = DispatchWorkItem { [weak self] in
                 guard let self = self, self.hover else { return }
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
@@ -426,7 +474,7 @@ public final class Model: ObservableObject {
     }
 
     public func refresh() {
-        let next = hover || pinned || resizing || dragHover
+        let next = hover || pinned || resizing || dragHover || hotkeyOpenHold
         if expanded != next {
             if resizing || !timersActive {
                 expanded = next
@@ -509,7 +557,7 @@ public final class Model: ObservableObject {
     public func exportDict() -> [String: Any] {
         let subsJSON = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(subs))) ?? []
         return [
-            "version": 4,
+            "version": 5,
             "subscriptions": subsJSON,
             "settings": [
                 "width": width,
@@ -534,6 +582,13 @@ public final class Model: ObservableObject {
                 "mirrorOn": mirrorOn,
                 "agentStatusOn": agentStatusOn,
                 "localServersOn": localServersOn,
+                "launcherOn": launcherOn,
+                "launcherHotKeyOn": launcherHotKeyOn,
+                "clipboardHotKeyOn": clipboardHotKeyOn,
+                "windowManagerOn": windowManagerOn,
+                "windowHotKeysOn": windowHotKeysOn,
+                "systemCommandsOn": systemCommandsOn,
+                "processManagerOn": processManagerOn,
                 "theme": themeRaw,
                 "accent": accent,
                 "budget": budget,
@@ -589,6 +644,13 @@ public final class Model: ObservableObject {
             if let v = st["mirrorOn"] as? Bool { mirrorOn = v }
             if let v = st["agentStatusOn"] as? Bool { agentStatusOn = v }
             if let v = st["localServersOn"] as? Bool { localServersOn = v }
+            if let v = st["launcherOn"] as? Bool { launcherOn = v }
+            if let v = st["launcherHotKeyOn"] as? Bool { launcherHotKeyOn = v }
+            if let v = st["clipboardHotKeyOn"] as? Bool { clipboardHotKeyOn = v }
+            if let v = st["windowManagerOn"] as? Bool { windowManagerOn = v }
+            if let v = st["windowHotKeysOn"] as? Bool { windowHotKeysOn = v }
+            if let v = st["systemCommandsOn"] as? Bool { systemCommandsOn = v }
+            if let v = st["processManagerOn"] as? Bool { processManagerOn = v }
             if let v = st["theme"] as? String { themeRaw = v }
             if let v = st["accent"] as? String { accent = v }
             if let v = st["budget"] as? Double { budget = v }
