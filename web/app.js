@@ -78,17 +78,20 @@
     setTimeout(() => morphLabel(heroCopyLabel, "Копировать"), 1800);
   });
 
-  // Модальное окно SHA-256 и инструкции обновления (закрытие по Escape и возврат фокуса)
+  // Модальное окно установки без блокировки Gatekeeper и проверки SHA-256 (открывается и при скачивании архива, закрывается по Escape)
   const verifyModal = document.getElementById("verify-modal");
   const openVerifyBtn = document.getElementById("open-verify-modal");
   const closeVerifyBtn = document.getElementById("close-verify-modal");
   const modalCopyBtn = document.getElementById("modal-copy-btn");
+  const modalXattrCmd = document.getElementById("modal-xattr-cmd");
+  const modalXattrCopyBtn = document.getElementById("modal-xattr-copy-btn");
   const modalCopyStatus = document.getElementById("modal-copy-status");
   let lastTriggerEl = null;
 
-  function openModal() {
+  function openModal(statusHint) {
     lastTriggerEl = document.activeElement;
     verifyModal.hidden = false;
+    modalCopyStatus.textContent = typeof statusHint === "string" ? statusHint : "";
     closeVerifyBtn.focus();
   }
 
@@ -101,16 +104,30 @@
     }
   }
 
-  openVerifyBtn.addEventListener("click", openModal);
+  openVerifyBtn.addEventListener("click", () => openModal(""));
   closeVerifyBtn.addEventListener("click", closeModal);
   verifyModal.addEventListener("click", (e) => {
     if (e.target === verifyModal) closeModal();
   });
 
+  // При клике на любую кнопку скачивания MyNotch.zip открываем памятку по переносу в /Applications и обходу Gatekeeper в macOS Sequoia
+  document.querySelectorAll('a[href^="/api/download"], a[href="/downloads/MyNotch.zip"]').forEach((dlLink) => {
+    dlLink.addEventListener("click", () => {
+      openModal("Загрузка MyNotch.zip началась. Перенесите приложение в папку «Программы» по инструкции выше.");
+    });
+  });
+
   modalCopyBtn.addEventListener("click", async () => {
     await copyToClipboard(installCmd);
-    modalCopyStatus.textContent = "Команда скопирована. Вставьте её в Терминал macOS.";
+    modalCopyStatus.textContent = "Команда быстрой установки скопирована. Вставьте её в Терминал macOS.";
   });
+
+  if (modalXattrCopyBtn && modalXattrCmd) {
+    modalXattrCopyBtn.addEventListener("click", async () => {
+      await copyToClipboard(modalXattrCmd.textContent.trim());
+      modalCopyStatus.textContent = "Команда снятия карантина скопирована. Вставьте её в Терминал после переноса в Программы.";
+    });
+  }
 
   // 4. Интерактивный динамический остров 1:1 + WAI-ARIA вкладки с clip-path скольжением
   const liveIsland = document.getElementById("live-island");

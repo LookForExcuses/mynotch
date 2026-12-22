@@ -2151,12 +2151,16 @@ public struct ArtworkThumb: View {
 public struct IslandView: View {
     @ObservedObject var m: Model
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var installer = AppInstallService.shared
+    @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var hud = SystemHUDService.shared
     public var onOpenSettings: () -> Void
+    public var onOpenPowerMenu: (() -> Void)?
 
-    public init(m: Model, onOpenSettings: @escaping () -> Void) {
+    public init(m: Model, onOpenSettings: @escaping () -> Void, onOpenPowerMenu: (() -> Void)? = nil) {
         self.m = m
         self.onOpenSettings = onOpenSettings
+        self.onOpenPowerMenu = onOpenPowerMenu
     }
 
     var notchW: CGFloat { m.notchW }
@@ -2334,32 +2338,83 @@ public struct IslandView: View {
 
                             Color.clear.frame(width: notchW, height: headerContentH)
 
-                            HStack(spacing: 6 * s) {
+                            HStack(spacing: (lay.isCompactWidth ? 4 : 5.5) * s) {
                                 Spacer(minLength: 0)
                                 if updater.updateAvailable {
                                     TactileIconButton(
                                         "arrow.down.circle.fill",
-                                        size: 11 * s,
-                                        pad: 4.5 * s,
+                                        size: 10.5 * s,
+                                        pad: (lay.isCompactWidth ? 3.8 : 4.5) * s,
                                         tint: Color(red: 0.19, green: 0.84, blue: 0.29),
                                         helpText: "Установить \(updater.latestVersion ?? "обновление") и перезапустить в 1 клик"
                                     ) {
                                         updater.installUpdate()
                                     }
                                 }
-                                TactileIconButton("gearshape.fill", size: 10.5 * s, pad: 4.5 * s, tint: Color.white.opacity(0.68), helpText: "Настройки") {
+                                TactileIconButton("gearshape.fill", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: Color.white.opacity(0.72), helpText: "Настройки MyNotch") {
                                     onOpenSettings()
                                 }
-                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5 * s, pad: 4.5 * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.68), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
+                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.72), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
                                     m.pinned.toggle()
                                 }
+                                TactileIconButton("power", size: 10 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: Color.white.opacity(0.72), helpText: "Свернуть остров, автозапуск или выйти из MyNotch") {
+                                    if let onOpenPowerMenu = onOpenPowerMenu {
+                                        onOpenPowerMenu()
+                                    } else {
+                                        m.collapseIslandNow()
+                                    }
+                                }
                             }
-                            .padding(.leading, 6 * s)
-                            .padding(.trailing, 12 * s)
+                            .padding(.leading, 4 * s)
+                            .padding(.trailing, 10 * s)
                             .frame(width: lay.sideSlotWidth, height: headerContentH)
                         }
                         .padding(.top, topPad)
                         .frame(width: lay.innerWidth, height: headerContentH + topPad)
+
+                        // Предупреждение, если пользователь запустил MyNotch из Загрузок / .dmg / временного карантина (иначе пропадёт после ребута!)
+                        if installer.shouldShowMoveBanner {
+                            HStack(spacing: 8 * s) {
+                                Button {
+                                    _ = installer.installToApplicationsAndRelaunch()
+                                } label: {
+                                    HStack(spacing: 6 * s) {
+                                        Image(systemName: "folder.fill.badge.gearshape")
+                                            .font(.system(size: 12 * s, weight: .bold))
+                                            .foregroundColor(.orange)
+                                        Text(installer.locationKind.warningBannerText)
+                                            .font(.system(size: 10.5 * s, weight: .semibold))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Скопировать MyNotch.app в /Applications, включить автозапуск после перезагрузки и перезапустить")
+
+                                Button {
+                                    installer.bannerDismissed = true
+                                    m.onChange?()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5 * s, weight: .bold))
+                                        .foregroundColor(.white.opacity(0.6))
+                                        .padding(3 * s)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Скрыть подсказку")
+                            }
+                            .padding(.horizontal, 11 * s)
+                            .padding(.vertical, 5.5 * s)
+                            .background(
+                                Capsule()
+                                    .fill(Color.orange.opacity(0.20))
+                                    .overlay(
+                                        Capsule().stroke(Color.orange.opacity(0.62), lineWidth: 1.0)
+                                    )
+                            )
+                            .padding(.horizontal, 16 * s)
+                        }
 
                         // Заметная плашка обновления сборки в 1 клик прямо внутри острова
                         if updater.shouldShowBanner {
@@ -2759,6 +2814,8 @@ public struct SettingsView: View {
     @ObservedObject var audioBeat = AudioBeatService.shared
     @ObservedObject var petWorld = PetWorldService.shared
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var installer = AppInstallService.shared
+    @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var winMgr = WindowManagerService.shared
 
     public init(m: Model) { self.m = m }
@@ -2794,6 +2851,10 @@ public struct SettingsView: View {
                     Button(m.pinned ? "Открепить остров" : "Показать остров") {
                         m.pinned.toggle()
                     }
+                    Button("Выйти") {
+                        NSApp.terminate(nil)
+                    }
+                    .help("Полностью закрыть MyNotch (⌘Q)")
                 }
 
                 Picker("", selection: $d.tab) {
@@ -3062,14 +3123,29 @@ public struct SettingsView: View {
                 Toggle("Показывать обложку и эквалайзер по бокам выреза в свёрнутом виде", isOn: $m.showWings)
             }
 
-            Card("Поведение, тема и экран") {
+            Card("Поведение, автозапуск, строка меню и экран") {
+                if installer.locationKind.needsMoveToApplications {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("MyNotch запущен не из папки «Программы», поэтому после перезагрузки Mac может пропасть.")
+                            .font(.footnote)
+                            .foregroundColor(.orange)
+                        Spacer()
+                        Button("Перенести в Программы") {
+                            _ = installer.installToApplicationsAndRelaunch()
+                        }
+                    }
+                    Divider()
+                }
                 Toggle("Закрепить остров в раскрытом состоянии", isOn: $m.pinned)
-                Toggle("Запускать MyNotch при входе в систему", isOn: Binding(
-                    get: { SMAppService.mainApp.status == .enabled },
+                Toggle("Запускать MyNotch автоматически при входе в систему (после перезагрузки Mac)", isOn: Binding(
+                    get: { loginService.enabled },
                     set: { on in
-                        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                        _ = loginService.setEnabled(on)
                         m.objectWillChange.send()
                     }))
+                Toggle("Показывать иконку MyNotch в строке меню macOS (для быстрого доступа и выхода)", isOn: $m.showMenuBarIcon)
                 Divider()
                 HStack {
                     Text("Тема поверхности").frame(width: 140, alignment: .leading)

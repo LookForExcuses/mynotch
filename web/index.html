@@ -22,7 +22,7 @@
       <a class="brand" href="#hero" aria-label="MyNotch: к началу страницы">
         <img class="brand-icon" src="/assets/app-icon.png" width="30" height="30" fetchpriority="high" alt="Иконка MyNotch">
         <span class="brand-name">MyNotch</span>
-        <span class="brand-ver">v0.9.0</span>
+        <span class="brand-ver">v0.9.1</span>
       </a>
 
       <button id="menu-toggle" class="ghost-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
@@ -78,9 +78,9 @@
         </div>
 
         <div class="hero-meta-row">
-          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.0 · MIT</span>
+          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.1 · MIT</span>
           <span class="meta-dot" aria-hidden="true">·</span>
-          <button id="open-verify-modal" class="text-link-btn" type="button">Проверить SHA-256 и обновление</button>
+          <button id="open-verify-modal" class="text-link-btn" type="button">Если macOS блокирует запуск · SHA-256</button>
           <span class="meta-dot" aria-hidden="true">·</span>
           <a class="meta-inline-link" href="#architecture">Системные фреймворки</a>
           <span class="meta-dot" aria-hidden="true">·</span>
@@ -166,7 +166,7 @@
               <div id="island-collapsed-layer" class="island-collapsed-layer">
                 <div class="wing-left">
                   <div id="wing-album-art" class="album-swatch swatch-sm" aria-hidden="true"></div>
-                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.0" hidden>⬇</span>
+                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.1" hidden>⬇</span>
                 </div>
                 <div class="hardware-camera-cutout" aria-hidden="true">
                   <span class="camera-optic"></span>
@@ -436,7 +436,7 @@
             </div>
             <div>
               <dt>Автотесты ядра</dt>
-              <dd>218 проверок</dd>
+              <dd>242 проверки</dd>
             </div>
             <div>
               <dt>Обновление сборки</dt>
@@ -565,23 +565,37 @@
     </section>
   </main>
 
-  <!-- Модальное окно проверки контрольной суммы SHA-256 и инструкции быстрого обновления (закрывается по Escape) -->
+  <!-- Модальное окно установки без блокировки Gatekeeper в macOS Sequoia, автосохранения в /Applications и проверки SHA-256 (закрывается по Escape) -->
   <div id="verify-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
     <div class="modal-sheet">
       <div class="modal-sheet-head">
-        <h2 id="verify-modal-title">Контрольная сумма и обновление сборки v0.9.0</h2>
+        <h2 id="verify-modal-title">Установка MyNotch v0.9.1 без блокировки macOS</h2>
         <button id="close-verify-modal" class="ghost-btn modal-close-btn" type="button" aria-label="Закрыть окно">✕</button>
       </div>
       <p class="modal-copy-p">
-        Если у вас уже установлена ранняя версия MyNotch, нажмите зелёную плашку обновления прямо внутри острова (или выполните команду ниже: она заменит <code>/Applications/MyNotch.app</code> за пару секунд и сохранит все ваши настройки, историю буфера и подписки):
+        <strong>Способ 1 (за 5 секунд без окон проверки Apple):</strong> команда ниже сразу ставит <code>/Applications/MyNotch.app</code>, снимает карантин браузера и включает автозапуск после перезагрузки Mac:
       </p>
       <div class="modal-cmd-line">
         <code id="modal-install-cmd">curl -fsSL https://mynotch.vercel.app/install.sh | bash</code>
         <button id="modal-copy-btn" class="beveled-cta" type="button">Скопировать</button>
       </div>
+
+      <p class="modal-copy-p modal-subhead">
+        <strong>Способ 2 (если скачали архив <code>MyNotch.zip</code> через браузер):</strong>
+      </p>
+      <ol class="modal-steps-list">
+        <li>Перетащите <code>MyNotch.app</code> в папку <strong>Программы (<code>/Applications</code>)</strong>, чтобы приложение не пропало после перезагрузки Mac.</li>
+        <li>Если macOS показала окно «Файл MyNotch не был открыт», нажмите <strong>«Готово»</strong> (не нажимайте «Переместить в Корзину»), откройте <strong>Системные настройки → Конфиденциальность и безопасность</strong> и внизу нажмите <strong>«Открыть в любом случае»</strong>.</li>
+        <li>Либо снимите карантин с установленной программы одной командой в Терминале:</li>
+      </ol>
+      <div class="modal-cmd-line">
+        <code id="modal-xattr-cmd">xattr -dr com.apple.quarantine /Applications/MyNotch.app &amp;&amp; open /Applications/MyNotch.app</code>
+        <button id="modal-xattr-copy-btn" class="ghost-btn modal-secondary-copy" type="button">Скопировать</button>
+      </div>
+
       <p class="modal-sha-box">
-        SHA-256 архива <code>MyNotch.zip</code> (v0.9.0):<br>
-        <code>3e8656610a6d395836699ef57ae0232e0b165557c252d5f913e8f1cb7dbe689c</code>
+        SHA-256 архива <code>MyNotch.zip</code> (v0.9.1):<br>
+        <code>4c5e3b22a7611346b2adadf4d33932faad9f3aa80441291dc663e97a2bcfab29</code>
       </p>
       <span id="modal-copy-status" class="modal-status-msg" role="status" aria-live="polite"></span>
     </div>
@@ -590,8 +604,8 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div class="footer-meta">
-        <strong>MyNotch v0.9.0 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
-        <span class="footer-sha">SHA-256: <code>3e8656610a6d395836699ef57ae0232e0b165557c252d5f913e8f1cb7dbe689c</code></span>
+        <strong>MyNotch v0.9.1 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
+        <span class="footer-sha">SHA-256: <code>4c5e3b22a7611346b2adadf4d33932faad9f3aa80441291dc663e97a2bcfab29</code></span>
       </div>
       <div class="footer-nav">
         <a href="#hero">Наверх</a>

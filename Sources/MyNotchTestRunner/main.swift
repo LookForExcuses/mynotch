@@ -1381,5 +1381,89 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
     expect(ClipboardNotesService.maxHistoryItems == 200, "Clipboard history capacity bumped to 200 items")
 }
 
+// 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
+run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
+    expect(AppVersion.current == "0.9.1", "AppVersion bumped to 0.9.1")
+
+    // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
+    let fakeHome = "/Users/realuser"
+    expect(AppInstallService.classifyBundlePath("/Applications/MyNotch.app", homeDirectory: fakeHome) == .applications, "/Applications recognized as permanent")
+    expect(AppInstallService.classifyBundlePath("/Users/realuser/Applications/MyNotch.app", homeDirectory: fakeHome) == .applications, "~/Applications recognized as permanent")
+    expect(AppInstallService.classifyBundlePath("/Volumes/MyNotch 0.9.1/MyNotch.app", homeDirectory: fakeHome) == .diskImage, "/Volumes recognized as volatile DMG")
+    expect(AppInstallService.classifyBundlePath("/private/var/folders/zz/abc/T/AppTranslocation/1234-5678/d/MyNotch.app", homeDirectory: fakeHome) == .translocated, "Gatekeeper AppTranslocation recognized as volatile")
+    expect(AppInstallService.classifyBundlePath("/Users/realuser/Downloads/MyNotch.app", homeDirectory: fakeHome) == .downloadsOrTemp, "~/Downloads recognized as volatile")
+    expect(AppInstallService.classifyBundlePath("/Users/realuser/Desktop/MyNotch.app", homeDirectory: fakeHome) == .downloadsOrTemp, "~/Desktop recognized as volatile")
+    expect(AppInstallService.classifyBundlePath("/Users/realuser/dev/MyNotch/.build/debug/MyNotch", homeDirectory: fakeHome) == .developmentOrCustom, "CLI binary does not trigger move prompt")
+    expect(AppInstallService.classifyBundlePath("/Volumes/MyNotch/MyNotch.app", homeDirectory: fakeHome).needsMoveToApplications == true, "DMG path requires move to /Applications")
+    expect(AppInstallService.classifyBundlePath("/Applications/MyNotch.app", homeDirectory: fakeHome).needsMoveToApplications == false, "/Applications does not show move banner")
+
+    // 2) Автозапуск при входе в систему (LaunchAtLoginService): включается при первой установке в /Applications и уважает ручное отключение
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-login-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let plistURL = tmpDir.appendingPathComponent("io.github.lookforexcuses.mynotch.plist")
+    let suiteName = "io.github.lookforexcuses.mynotch.logintest.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    let loginSvc = LaunchAtLoginService(plistURL: plistURL, defaults: ud, allowSMAppService: false)
+    expect(loginSvc.enabled == false, "initially disabled before first install config")
+
+    // Из папки Downloads автозапуск НЕ прописывает временный путь
+    loginSvc.configureDefaultOnFirstInstallIfNeeded(bundlePath: "/Users/realuser/Downloads/MyNotch.app")
+    expect(loginSvc.enabled == false && !FileManager.default.fileExists(atPath: plistURL.path), "does not register volatile Downloads path as LaunchAgent")
+
+    // Из /Applications автоматически включает автозапуск при первом старте
+    loginSvc.configureDefaultOnFirstInstallIfNeeded(bundlePath: "/Applications/MyNotch.app")
+    expect(loginSvc.enabled == true && FileManager.default.fileExists(atPath: plistURL.path), "auto-enables LaunchAgent on first launch from /Applications")
+
+    if let rawData = try? Data(contentsOf: plistURL),
+       let dict = try? PropertyListSerialization.propertyList(from: rawData, options: [], format: nil) as? [String: Any] {
+        expect(dict["Label"] as? String == LaunchAtLoginService.agentLabel, "LaunchAgent Label matches bundle ID")
+        expect(dict["RunAtLoad"] as? Bool == true, "LaunchAgent RunAtLoad is true")
+        expect((dict["ProgramArguments"] as? [String]) == ["/usr/bin/open", "-a", "/Applications/MyNotch.app"], "LaunchAgent opens /Applications/MyNotch.app")
+    } else {
+        expect(false, "LaunchAgent plist should be valid XML property list")
+    }
+
+    // Пользователь вручную выключает автозапуск — выбор сохраняется даже при следующих запусках
+    _ = loginSvc.setEnabled(false)
+    expect(loginSvc.enabled == false && !FileManager.default.fileExists(atPath: plistURL.path), "setEnabled(false) removes LaunchAgent plist")
+    loginSvc.configureDefaultOnFirstInstallIfNeeded(bundlePath: "/Applications/MyNotch.app")
+    expect(loginSvc.enabled == false, "respects user decision to keep Launch at Login disabled")
+
+    // 3) Физика мячика питомцев при раскрытии острова: мячик выталкивается под нижнюю границу раскрытого острова, а не висит внутри него
+    let petWorld = PetWorldService()
+    let collapsedGeom = PetPerimeterGeometry(islandWidth: 200, islandHeight: 32, notchHeight: 32, canvasWidthOverride: 804, canvasHeightOverride: 285)
+    let cfg = PetWorldConfig(selection: .both, foodEnabled: true, ballEnabled: true, propsEnabled: true)
+    petWorld.resetWorld(geometry: collapsedGeom, config: cfg)
+    let snapCollapsed = petWorld.stepForTesting(dt: 0.016)
+    expect(snapCollapsed.ball.y < 80, "ball starts near collapsed notch height: \(snapCollapsed.ball.y)")
+
+    let expandedGeom = PetPerimeterGeometry(islandWidth: 500, islandHeight: 240, notchHeight: 32, canvasWidthOverride: 804, canvasHeightOverride: 285)
+    petWorld.syncConfiguration(geometry: expandedGeom, config: cfg)
+    let snapExpanded = petWorld.stepForTesting(dt: 0.001)
+    expect(snapExpanded.ball.y >= 240, "expanding island immediately pushes ball below expanded island contour: \(snapExpanded.ball.y)")
+    expect(petWorld.isBallGrabbed == false, "ball is not grabbed by default")
+
+    // 4) Быстрое сворачивание острова кнопкой ⏻ -> «Свернуть остров» и экспорт showMenuBarIcon
+    let mSuite = "io.github.lookforexcuses.mynotch.mtest.\(UUID().uuidString)"
+    let mUD = UserDefaults(suiteName: mSuite)!
+    defer { mUD.removePersistentDomain(forName: mSuite) }
+    let m = Model(defaults: mUD, subsURL: tmpDir.appendingPathComponent("s.json"), logURL: tmpDir.appendingPathComponent("l.jsonl"), startTimers: false)
+    m.pinned = true
+    m.hover = true
+    m.hotkeyOpenHold = true
+    m.activeInlineDrawer = "launcher"
+    expect(m.expanded == true, "model is expanded when pinned and drawer open")
+    m.collapseIslandNow()
+    expect(m.expanded == false && m.pinned == false && m.hover == false && m.activeInlineDrawer.isEmpty && m.hotkeyOpenHold == false, "collapseIslandNow cleanly collapses and unpins island")
+
+    m.showMenuBarIcon = false
+    let exported = m.exportDict()
+    m.showMenuBarIcon = true
+    m.apply(exported)
+    expect(m.showMenuBarIcon == false, "showMenuBarIcon round-trips through backup export/import")
+}
+
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
 exit(failed == 0 ? 0 : 1)

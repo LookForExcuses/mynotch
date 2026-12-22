@@ -2,7 +2,7 @@
 # Собирает MyNotch.app и MyNotch.zip в папке dist/. Нужны только Command Line Tools (xcode-select --install).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.9.0}"
+VERSION="${1:-0.9.1}"
 swift build -c release --product MyNotch
 APP="dist/MyNotch.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -28,6 +28,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSCameraUsageDescription</key><string>Показывать быстрое зеркало с фронтальной камеры только при открытии панели зеркала в острове (видео не записывается)</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+codesign --force --deep --sign - "$APP"
 (cd dist && ditto -c -k --keepParent MyNotch.app MyNotch.zip)
 echo "Готово: dist/MyNotch.app, dist/MyNotch.zip"

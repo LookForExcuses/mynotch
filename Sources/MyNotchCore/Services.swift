@@ -5,6 +5,7 @@ import IOBluetooth
 import IOKit.ps
 import UserNotifications
 import Carbon.HIToolbox
+import ServiceManagement
 
 // MARK: - Notifications
 
@@ -1577,6 +1578,283 @@ public final class Updater: ObservableObject {
                 self.installing = false
                 self.statusText = "Ошибка установки: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+// MARK: - Launch at Login & Reboot-Safe /Applications Self-Installer
+
+/// Тип расположения запущенного `.app`-бандла: помогает обнаружить запуск из `.dmg`, карантина AppTranslocation или `~/Downloads`, которые пропадают после перезагрузки Mac.
+public enum AppInstallLocationKind: String, Equatable {
+    case applications
+    case diskImage
+    case translocated
+    case downloadsOrTemp
+    case developmentOrCustom
+
+    public var needsMoveToApplications: Bool {
+        switch self {
+        case .diskImage, .translocated, .downloadsOrTemp:
+            return true
+        case .applications, .developmentOrCustom:
+            return false
+        }
+    }
+
+    public var warningBannerText: String {
+        switch self {
+        case .diskImage:
+            return "Запущено из образа .dmg (пропадёт после перезагрузки) · Перенести в Программы"
+        case .translocated:
+            return "Временная папка карантина macOS · Перенести в Программы в 1 клик"
+        case .downloadsOrTemp:
+            return "Запущено из Загрузок · Перенести в Программы, чтобы не пропало"
+        case .applications, .developmentOrCustom:
+            return ""
+        }
+    }
+}
+
+/// Надёжный автозапуск MyNotch при входе в систему (LaunchAgent в `~/Library/LaunchAgents` + `SMAppService`), работающий даже с ad-hoc подписью без платного сертификата Apple.
+public final class LaunchAtLoginService: ObservableObject {
+    public static let shared = LaunchAtLoginService()
+    public static let agentLabel = "io.github.lookforexcuses.mynotch"
+
+    @Published public private(set) var enabled: Bool = false
+
+    public let plistURL: URL
+    private let defaults: UserDefaults
+    private let allowSMAppService: Bool
+    private let configuredKey = "launchAtLoginConfigured"
+    private let enabledKey = "launchAtLoginEnabled"
+
+    public static var defaultPlistURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/\(agentLabel).plist")
+    }
+
+    public init(
+        plistURL: URL = LaunchAtLoginService.defaultPlistURL,
+        defaults: UserDefaults = .standard,
+        allowSMAppService: Bool = true
+    ) {
+        self.plistURL = plistURL
+        self.defaults = defaults
+        self.allowSMAppService = allowSMAppService
+        self.enabled = Self.computeIsEnabled(plistURL: plistURL, defaults: defaults, allowSMAppService: allowSMAppService)
+    }
+
+    private static func computeIsEnabled(plistURL: URL, defaults: UserDefaults, allowSMAppService: Bool) -> Bool {
+        if allowSMAppService, Bundle.main.bundleURL.pathExtension == "app" {
+            let st = SMAppService.mainApp.status
+            if st == .enabled {
+                return true
+            }
+        }
+        if FileManager.default.fileExists(atPath: plistURL.path) {
+            return true
+        }
+        return false
+    }
+
+    public func refreshStatus() {
+        let next = Self.computeIsEnabled(plistURL: plistURL, defaults: defaults, allowSMAppService: allowSMAppService)
+        if enabled != next {
+            enabled = next
+        }
+    }
+
+    public static func buildLaunchAgentPlistData(appBundlePath: String) throws -> Data {
+        let dict: [String: Any] = [
+            "Label": agentLabel,
+            "ProgramArguments": ["/usr/bin/open", "-a", appBundlePath],
+            "RunAtLoad": true,
+            "KeepAlive": false,
+            "ProcessType": "Interactive",
+        ]
+        return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+    }
+
+    public static func preferredTargetAppPath(explicitPath: String? = nil) -> String {
+        if let explicitPath = explicitPath, !explicitPath.isEmpty {
+            return explicitPath
+        }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: "/Applications/MyNotch.app") {
+            return "/Applications/MyNotch.app"
+        }
+        let userApp = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications/MyNotch.app").path
+        if fm.fileExists(atPath: userApp) {
+            return userApp
+        }
+        return Bundle.main.bundleURL.path
+    }
+
+    @discardableResult
+    public func setEnabled(_ on: Bool, appBundlePath: String? = nil) -> Bool {
+        let fm = FileManager.default
+        if on {
+            let targetApp = Self.preferredTargetAppPath(explicitPath: appBundlePath)
+            var succeeded = false
+
+            // 1. Основной системный механизм macOS 13+ (SMAppService): не требует TCC-доступа к ~/Library/LaunchAgents
+            if allowSMAppService,
+               Bundle.main.bundleURL.pathExtension == "app",
+               AppInstallService.classifyBundlePath(targetApp) == .applications {
+                do {
+                    if SMAppService.mainApp.status != .enabled {
+                        try SMAppService.mainApp.register()
+                    }
+                    let st = SMAppService.mainApp.status
+                    if st == .enabled || st == .requiresApproval {
+                        succeeded = true
+                    }
+                } catch {}
+            }
+
+            // 2. Резервный LaunchAgent plist (для сред без SMAppService и модульных тестов)
+            if !succeeded {
+                do {
+                    try fm.createDirectory(at: plistURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let data = try Self.buildLaunchAgentPlistData(appBundlePath: targetApp)
+                    try data.write(to: plistURL, options: .atomic)
+                    succeeded = true
+                } catch {}
+            }
+
+            if succeeded {
+                defaults.set(true, forKey: configuredKey)
+                defaults.set(true, forKey: enabledKey)
+                enabled = true
+                return true
+            }
+            refreshStatus()
+            return false
+        } else {
+            defaults.set(true, forKey: configuredKey)
+            defaults.set(false, forKey: enabledKey)
+            try? fm.removeItem(at: plistURL)
+            if allowSMAppService, Bundle.main.bundleURL.pathExtension == "app" {
+                try? SMAppService.mainApp.unregister()
+            }
+            enabled = false
+            return true
+        }
+    }
+
+    /// Автоматически включает запуск при входе в систему при первой установке в `/Applications`, чтобы остров не пропадал после перезагрузки Mac.
+    /// Если пользователь сам выключил тумблер в настройках (`launchAtLoginConfigured == true && launchAtLoginEnabled == false`), его выбор сохраняется навсегда.
+    public func configureDefaultOnFirstInstallIfNeeded(bundlePath: String = Bundle.main.bundleURL.path) {
+        let loc = AppInstallService.classifyBundlePath(bundlePath)
+        guard loc == .applications else {
+            refreshStatus()
+            return
+        }
+        let currentlyEnabled = Self.computeIsEnabled(plistURL: plistURL, defaults: defaults, allowSMAppService: allowSMAppService)
+        if defaults.object(forKey: configuredKey) == nil {
+            _ = setEnabled(true, appBundlePath: bundlePath)
+        } else if defaults.bool(forKey: enabledKey) && !currentlyEnabled {
+            _ = setEnabled(true, appBundlePath: bundlePath)
+        } else {
+            refreshStatus()
+        }
+    }
+}
+
+/// Проверяет, откуда запущен `MyNotch.app`, и в 1 клик переносит его из `Загрузок`, `.dmg` или карантина `AppTranslocation` в `/Applications/MyNotch.app`.
+public final class AppInstallService: ObservableObject {
+    public static let shared = AppInstallService()
+
+    @Published public private(set) var locationKind: AppInstallLocationKind
+    @Published public var bannerDismissed: Bool = false
+    @Published public var statusMessage: String = ""
+
+    public init(bundlePath: String = Bundle.main.bundleURL.path) {
+        self.locationKind = Self.classifyBundlePath(bundlePath)
+    }
+
+    public var shouldShowMoveBanner: Bool {
+        locationKind.needsMoveToApplications && !bannerDismissed
+    }
+
+    public static func classifyBundlePath(
+        _ rawPath: String,
+        homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
+    ) -> AppInstallLocationKind {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(".app") else {
+            return .developmentOrCustom
+        }
+        let std = (trimmed as NSString).standardizingPath
+        let cleanHome = (homeDirectory as NSString).standardizingPath
+
+        if std.hasPrefix("/Applications/") || std.hasPrefix("\(cleanHome)/Applications/") {
+            return .applications
+        }
+        if std.contains("/AppTranslocation/") || std.hasPrefix("/private/var/folders/") || std.hasPrefix("/var/folders/") {
+            return .translocated
+        }
+        if std.hasPrefix("/Volumes/") {
+            return .diskImage
+        }
+        if std.hasPrefix("\(cleanHome)/Downloads/") ||
+            std.hasPrefix("\(cleanHome)/Desktop/") ||
+            std.hasPrefix("/tmp/") ||
+            std.hasPrefix("/private/tmp/") {
+            return .downloadsOrTemp
+        }
+        return .developmentOrCustom
+    }
+
+    public static func preferredApplicationsDestination(
+        isSystemApplicationsWritable: Bool = FileManager.default.isWritableFile(atPath: "/Applications"),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        if isSystemApplicationsWritable {
+            return URL(fileURLWithPath: "/Applications/MyNotch.app")
+        }
+        return homeDirectory.appendingPathComponent("Applications/MyNotch.app")
+    }
+
+    @discardableResult
+    public func installToApplicationsAndRelaunch(sourceBundleURL: URL = Bundle.main.bundleURL) -> Bool {
+        guard sourceBundleURL.pathExtension == "app" else { return false }
+        let fm = FileManager.default
+        let destURL = Self.preferredApplicationsDestination()
+        do {
+            try fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let stagingURL = fm.temporaryDirectory.appendingPathComponent("mynotch-install-\(UUID().uuidString).app")
+            try? fm.removeItem(at: stagingURL)
+            try fm.copyItem(at: sourceBundleURL, to: stagingURL)
+
+            let xattr = Process()
+            xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+            xattr.arguments = ["-dr", "com.apple.quarantine", stagingURL.path]
+            try? xattr.run()
+            xattr.waitUntilExit()
+
+            let execPath = stagingURL.appendingPathComponent("Contents/MacOS/MyNotch").path
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execPath)
+
+            if fm.fileExists(atPath: destURL.path) {
+                _ = try fm.replaceItemAt(destURL, withItemAt: stagingURL)
+            } else {
+                try fm.moveItem(at: stagingURL, to: destURL)
+            }
+
+            _ = LaunchAtLoginService.shared.setEnabled(true, appBundlePath: destURL.path)
+            statusMessage = "Установлено в \(destURL.path). Перезапуск…"
+
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            let escaped = destURL.path.replacingOccurrences(of: "'", with: "'\\''")
+            relaunch.arguments = ["-c", "sleep 0.45; open '\(escaped)'"]
+            try? relaunch.run()
+            NSApp.terminate(nil)
+            return true
+        } catch {
+            statusMessage = "Не удалось перенести в Программы: \(error.localizedDescription)"
+            return false
         }
     }
 }

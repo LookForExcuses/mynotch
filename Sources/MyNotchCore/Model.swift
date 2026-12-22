@@ -135,6 +135,7 @@ public final class Model: ObservableObject {
     }
     @Published public var updatesOn: Bool { didSet { ud.set(updatesOn, forKey: "updatesOn") } }
     @Published public var telemetryOn: Bool { didSet { ud.set(telemetryOn, forKey: "telemetryOn") } }
+    @Published public var showMenuBarIcon: Bool { didSet { ud.set(showMenuBarIcon, forKey: "showMenuBarIcon"); onMenuBarChange?() } }
 
     // Питомцы вокруг острова
     @Published public var petModeRaw: String { didSet { ud.set(petModeRaw, forKey: "petMode"); onPetsChange?() } }
@@ -179,6 +180,7 @@ public final class Model: ObservableObject {
     public var onScreenChange: (() -> Void)?
     public var onHotKeyChange: (() -> Void)?
     public var onPetsChange: (() -> Void)?
+    public var onMenuBarChange: (() -> Void)?
     public var startW = 0.0, startH = 0.0, startMouse = CGPoint.zero
 
     private var loading = false
@@ -253,6 +255,7 @@ public final class Model: ObservableObject {
         self.devicesOn = defaults.object(forKey: "devicesOn") as? Bool ?? true
         self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
         self.telemetryOn = defaults.object(forKey: "telemetryOn") as? Bool ?? true
+        self.showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
 
         self.petModeRaw = defaults.string(forKey: "petMode") ?? PetSelection.both.rawValue
         self.petFoodEnabled = defaults.object(forKey: "petFoodEnabled") as? Bool ?? true
@@ -362,6 +365,7 @@ public final class Model: ObservableObject {
         let userBase = CGFloat(height) * s
         let topPad = CGFloat(topInset) * s
         let headerH = max(notchH, 28 * s) + topPad
+        let installBannerH: CGFloat = AppInstallService.shared.shouldShowMoveBanner ? (34 * s) : 0
         let updateBannerH: CGFloat = Updater.shared.shouldShowBanner ? (34 * s) : 0
         let musicH: CGFloat = nowPlaying != nil ? (56 * s) : 0
         let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
@@ -380,8 +384,20 @@ public final class Model: ObservableObject {
             }
         }()
         let bottomBarH: CGFloat = 32 * s
-        let needed = headerH + updateBannerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
+        let needed = headerH + installBannerH + updateBannerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
         return min(780, max(userBase, needed))
+    }
+
+    /// Немедленно сворачивает раскрытый остров обратно к вырезу камеры (снимает закрепление и закрывает активную панель).
+    public func collapseIslandNow() {
+        hoverWorkItem?.cancel()
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+            activeInlineDrawer = ""
+            hotkeyOpenHold = false
+            pinned = false
+            hover = false
+            expanded = false
+        }
     }
 
     public func toggleDrawer(_ name: String) {
@@ -602,6 +618,7 @@ public final class Model: ObservableObject {
                 "devicesOn": devicesOn,
                 "updatesOn": updatesOn,
                 "telemetryOn": telemetryOn,
+                "showMenuBarIcon": showMenuBarIcon,
                 "monitor": monitor,
                 "hotKey": hotKeyRaw,
                 "petMode": petModeRaw,
@@ -664,6 +681,7 @@ public final class Model: ObservableObject {
             if let v = st["devicesOn"] as? Bool { devicesOn = v }
             if let v = st["updatesOn"] as? Bool { updatesOn = v }
             if let v = st["telemetryOn"] as? Bool { telemetryOn = v }
+            if let v = st["showMenuBarIcon"] as? Bool { showMenuBarIcon = v }
             if let v = st["monitor"] as? Int { monitor = v }
             if let v = st["hotKey"] as? String { hotKeyRaw = v }
             if let v = st["petMode"] as? String { petModeRaw = v }

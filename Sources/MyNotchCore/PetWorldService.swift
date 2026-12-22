@@ -257,6 +257,7 @@ public final class PetWorldService: ObservableObject {
     public func syncConfiguration(geometry: PetPerimeterGeometry, config: PetWorldConfig) {
         lock.lock()
         let prevSel = currentConfig.selection
+        let prevHeight = currentGeometry.islandHeight
         currentGeometry = geometry
         currentConfig = config
 
@@ -300,6 +301,13 @@ public final class PetWorldService: ObservableObject {
         if prevSel != config.selection || snapshot.ball.x < geometry.minWalkX || snapshot.ball.x > geometry.maxWalkX {
             let bx = geometry.islandLeft + geometry.islandWidth * 0.5
             snapshot.ball = PetBall(x: bx, y: geometry.groundY(at: bx) - 5.4)
+        } else if !snapshot.ball.isGrabbedByMouse {
+            let targetFloorY = geometry.groundY(at: snapshot.ball.x) - snapshot.ball.radius
+            if geometry.islandHeight > prevHeight + 1.0 && snapshot.ball.y < targetFloorY {
+                snapshot.ball.y = targetFloorY
+            } else if geometry.islandHeight < prevHeight - 1.0 && snapshot.ball.y > targetFloorY + 8 {
+                snapshot.ball.y = targetFloorY
+            }
         }
         let summaryCopy = snapshot.pets
         lock.unlock()
@@ -317,6 +325,13 @@ public final class PetWorldService: ObservableObject {
     }
 
     // MARK: - Interactive Mouse Hit-Testing, Petting & Ball Fling
+
+    /// Возвращает true, если пользователь сейчас удерживает мячик зажатой кнопкой мыши.
+    public var isBallGrabbed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return snapshot.ball.isGrabbedByMouse
+    }
 
     /// Проверяет, находится ли курсор (в координатах холста сверху вниз) прямо над питомцем или мячиком.
     public func isInteractiveTarget(at point: CGPoint) -> Bool {

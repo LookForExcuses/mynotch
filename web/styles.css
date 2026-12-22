@@ -1830,7 +1830,9 @@ button.isl-chip:active {
 }
 
 .modal-sheet {
-  width: min(560px, 100%);
+  width: min(600px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   padding: 22px;
   border-radius: 18px;
   background: var(--surface);
@@ -1869,9 +1871,37 @@ button.isl-chip:active {
 }
 
 .modal-copy-p {
-  margin: 12px 0;
+  margin: 12px 0 10px;
   color: var(--ink-default);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.modal-subhead {
+  margin-top: 16px;
+  margin-bottom: 6px;
+}
+
+.modal-steps-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  color: var(--ink-default);
+  font-size: 0.84rem;
+  line-height: 1.52;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-steps-list strong {
+  color: var(--ink);
+}
+
+.modal-secondary-copy {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .modal-cmd-line {
