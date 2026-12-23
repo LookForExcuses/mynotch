@@ -42,3 +42,18 @@ Dial: ENERGY 3 / RHYTHM 3 / MOTION 3
 - **Glow & Light Rays (R-13, max 2 focal elements):** Applied strictly to (1) `#hero-rays` diagonal refractive canvas feathered into `#07080a` to frame the primary download CTA, and (2) active illuminated 3D shortcut keys / album waveform inside the simulated hardware.
 - **Motion (R-19, R-39, MOTION 3):** Auto-cycling 5-scene macOS showcase with animated cursor, progress bar, explicit `Пауза демо` button, and full `@media (prefers-reduced-motion: reduce)` pause compliance.
 - **Typography (R-06):** Apple system UI / Inter grotesque (`-0.03em` tight display tracking on `h1`) paired with `"SF Mono", ui-monospace` strictly for `FIG_01..04` blueprint tags, shell commands, keycodes, and tabular timers.
+
+---
+
+## Native macOS Dynamic Island Interior (v0.9.3 Anti-Slop Architecture)
+
+Design Read: Reading this as a native macOS hardware-anchored Dynamic Island utility surface for MacBook Apple Silicon power users, in a calm anodized-obsidian and precision telemetry language, dial ENERGY 2 / RHYTHM 2 / MOTION 2.
+
+Dial (In-App Island HUD): ENERGY 2 / RHYTHM 2 / MOTION 2
+
+### Why Pre-v0.9.3 Island Interior Read as Slop and How v0.9.3 Fixes It
+- **Previous flaw:** 14 heterogeneous items (quick tools, running localhost TCP ports, passive Bluetooth keyboard/mouse/AirPods sensors, Calendar, and Pomodoro) were dumped into one `AdaptiveFlowLayout` of identical `Capsule()` pills with 13 neon accent icons, no hover feedback, localized port commas (`:4,310`), and a missing `macwindow.split.2x1` glyph.
+- **v0.9.3 3-Layer Visual Hierarchy (R-05, R-11, R-14, R-31):**
+  1. **Layer 1: Two-Row Quick Tools Dock (`10pt` outer dock, `7pt` cells):** Balanced 2-row grid (`4 + 3` equal-width cells for the 7 tools: `Поиск`, `Окна`, `Полка`, `Буфер`, `Зеркало`, `Система`, `Процессы`). Monochrome `#C4C7CE` icons at rest (`10.49:1` contrast) and `#E6E8EC` labels (`14.48:1` contrast), tactile hover surface (`white 0.13` + `#6E737D` rim `>= 3:1`), pointing-hand cursor, and **one deliberate focal accent** (`m.accentColor` `1.25pt` border + tinted icon) strictly on the currently open tool drawer.
+  2. **Layer 2: Technical Runtime & Localhost Ports Strip (`6.5pt` rectangular tiles):** Two-column technical strip separating live dev servers (`Node`, `syncthing`), active mic calls, AI agents, and active downloads from passive sensors. Ports render verbatim without thousands separators (`:4310`, `:8384`) in tabular monospace tags.
+  3. **Layer 3: Quiet Telemetry & Focus Bar (borderless at rest, `5.5pt` hover pill):** Hairline-separated passive status strip for Bluetooth peripherals (merging AirPods + Case into one concise readout), API quotas, Calendar, and Pomodoro. Icons stay `#A3A8B3` (`>= 7.39:1` across Classic, Graphite, Midnight, and Emerald themes), lighting up with `#FFB340` amber (`10.01:1`) + warning glyph only on real low-battery/permission warnings, or `m.accentColor` when Pomodoro is actively counting down.

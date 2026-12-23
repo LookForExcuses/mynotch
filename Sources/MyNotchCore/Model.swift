@@ -16,6 +16,8 @@ public final class Model: ObservableObject {
         didSet {
             if !expanded {
                 if !activeInlineDrawer.isEmpty { activeInlineDrawer = "" }
+                if !hoveredControlID.isEmpty { hoveredControlID = "" }
+                NSCursor.arrow.set()
                 if summonedByButton { summonedByButton = false }
                 CameraMirrorService.shared.stopMirror()
             }
@@ -25,6 +27,7 @@ public final class Model: ObservableObject {
             }
         }
     }
+    @Published public var hoveredControlID: String = ""
     @Published public var hover = false { didSet { refresh() } }
     @Published public var dragHover = false {
         didSet {
@@ -515,6 +518,107 @@ public final class Model: ObservableObject {
                 activeInlineDrawer = name
             }
         }
+    }
+
+    public func setControlHovered(_ id: String, _ hovering: Bool) {
+        if hovering {
+            if hoveredControlID != id { hoveredControlID = id }
+            NSCursor.pointingHand.set()
+        } else {
+            if hoveredControlID == id {
+                hoveredControlID = ""
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
+    /// Формирует дескрипторы быстрых инструментов для двухрядной панели (с проверенными системными SF Symbols и единым правилом одного акцента).
+    public func buildToolDescriptors(
+        accessibilityTrusted: Bool,
+        trayCount: Int,
+        clipboardFileCount: Int,
+        caffeinateActive: Bool,
+        caffeinateBadge: String
+    ) -> [IslandToolDescriptor] {
+        var items: [IslandToolDescriptor] = []
+        if launcherOn {
+            items.append(IslandToolDescriptor(
+                id: "launcher",
+                shortTitle: "Поиск",
+                symbolName: "magnifyingglass",
+                isSelected: activeInlineDrawer == "launcher",
+                helpText: "Лаунчер программ, умный калькулятор, курс валют и крипты (⌥Space)"
+            ))
+        }
+        if windowManagerOn {
+            items.append(IslandToolDescriptor(
+                id: "windows",
+                shortTitle: "Окна",
+                symbolName: "rectangle.split.2x1",
+                isSelected: activeInlineDrawer == "windows",
+                hasWarning: !accessibilityTrusted,
+                helpText: accessibilityTrusted
+                    ? "Менеджер окон (замена Rectangle): половины, четверти, циклы 1/2 → 2/3 → 1/3 и перенос на 4K-экран (⌃⌥⇥)"
+                    : "Менеджер окон: требуется выдать Универсальный доступ (кликните для настройки)"
+            ))
+        }
+        if fileTrayOn {
+            items.append(IslandToolDescriptor(
+                id: "tray",
+                shortTitle: "Полка",
+                symbolName: "tray.and.arrow.down.fill",
+                badgeText: trayCount > 0 ? String(trayCount) : "",
+                isSelected: activeInlineDrawer == "tray",
+                helpText: "Полка файлов: перетащите сюда файлы для AirDrop или сжатия картинок"
+            ))
+        }
+        if clipboardOn {
+            items.append(IslandToolDescriptor(
+                id: "clipboard",
+                shortTitle: "Буфер",
+                symbolName: clipboardFileCount > 0 ? "doc.on.doc.fill" : "doc.on.clipboard",
+                badgeText: clipboardFileCount > 0 ? String(clipboardFileCount) : "",
+                isSelected: activeInlineDrawer == "clipboard",
+                hasLivePositiveState: clipboardFileCount > 0,
+                helpText: clipboardFileCount > 0
+                    ? "В буфере обмена файлов: \(String(clipboardFileCount)). Клик: открыть панель · Потяните прямо в Dock, чтобы передать файлы"
+                    : "Буфер обмена (файлы, постоянная история и сниппеты) и быстрая заметка (⌥⌘V)"
+            ))
+        }
+        if mirrorOn {
+            items.append(IslandToolDescriptor(
+                id: "mirror",
+                shortTitle: "Зеркало",
+                symbolName: "web.camera.fill",
+                isSelected: activeInlineDrawer == "mirror",
+                helpText: "Быстрое зеркало с фронтальной камеры перед созвоном"
+            ))
+        }
+        if systemCommandsOn {
+            let cleanCaf = caffeinateBadge
+                .replacingOccurrences(of: "Кофеин · ", with: "")
+                .replacingOccurrences(of: "Кофеин ", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            items.append(IslandToolDescriptor(
+                id: "system",
+                shortTitle: "Система",
+                symbolName: caffeinateActive ? "cup.and.saucer.fill" : "slider.horizontal.2.square",
+                badgeText: caffeinateActive ? (cleanCaf.isEmpty ? "ON" : cleanCaf) : "",
+                isSelected: activeInlineDrawer == "system",
+                hasLivePositiveState: caffeinateActive,
+                helpText: "Системные команды в 1 клик: Кофеин (не засыпать), Корзина, иконки стола, тема macOS, диски и IP"
+            ))
+        }
+        if processManagerOn {
+            items.append(IslandToolDescriptor(
+                id: "processes",
+                shortTitle: "Процессы",
+                symbolName: "cpu",
+                isSelected: activeInlineDrawer == "processes",
+                helpText: "Диспетчер процессов по памяти и CPU с мгновенным завершением зависших программ"
+            ))
+        }
+        return items
     }
 
     public func toggleDrawerViaHotKey(_ name: String) {

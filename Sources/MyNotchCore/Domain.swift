@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.9.2"
+    public static let current = "0.9.3"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -345,6 +345,15 @@ public struct BluetoothDeviceItem: Equatable, Identifiable {
             return "\(shortName) \(bolt)\(b)%"
         }
         return shortName
+    }
+
+    /// Компактная подпись для тихой статусной строки: объединяет заряд AirPods и их кейса в один элемент без дублирования пилюль.
+    public var telemetryLabel: String {
+        if kind == .airpods, let b = battery, let c = caseBattery {
+            let bolt = charging ? "⚡︎" : ""
+            return "\(bolt)\(b)% · Кейс \(c)%"
+        }
+        return chipLabel
     }
 
     public var detailText: String {
@@ -738,5 +747,87 @@ public struct IslandLayoutMetrics: Equatable {
         let chipRowH = chipFontSize + 2 * chipVerticalPad + 4 * scale
         let bottomRowH = max(eqMaxHeight, 16 * scale) + bottomPadding
         return notchH + rowSpacing + artworkSize + rowSpacing + chipRowH + rowSpacing + bottomRowH
+    }
+}
+
+// MARK: - Anti-Slop Native Island Design System & 2-Row Workspace Planner (v0.9.3)
+
+/// Выверенная по WCAG AA/AAA палитра нативного острова (проверена через contrast-check.py во всех 4 темах).
+public enum IslandPalette {
+    /// Основной текст (#F4F4F6: 19.12:1 на чёрном, 14.79:1 на приподнятой ячейке).
+    public static let inkPrimary = Color(red: 0.957, green: 0.957, blue: 0.965)
+    /// Спокойные подписи кнопок в покое (#E6E8EC: 14.48:1 на поверхности дока).
+    public static let inkSecondary = Color(red: 0.902, green: 0.910, blue: 0.925)
+    /// Монохромные иконки инструментов в покое (#C4C7CE: 10.49:1, заменяют 13 неоновых акцентов).
+    public static let iconNeutral = Color(red: 0.769, green: 0.780, blue: 0.808)
+    /// Тихая телеметрия и пассивные датчики (#A3A8B3: >= 7.39:1 во всех 4 темах острова).
+    public static let inkMuted = Color(red: 0.639, green: 0.659, blue: 0.702)
+    /// Тактильная грань интерактивных элементов (#6E737D: 3.83:1 >= 3:1 WCAG 1.4.11).
+    public static let rimNeutral = Color(red: 0.431, green: 0.451, blue: 0.490)
+    /// Семантический янтарный сигнал предупреждения (#FFB340: 10.01:1, всегда в паре со значком/текстом).
+    public static let warningAmber = Color(red: 1.000, green: 0.702, blue: 0.251)
+    /// Реальный индикатор физического питания / активного Кофеина (#30D64A).
+    public static let appleGreen = Color(red: 0.190, green: 0.840, blue: 0.290)
+}
+
+public struct IslandToolDescriptor: Identifiable, Equatable {
+    public let id: String
+    public let shortTitle: String
+    public let symbolName: String
+    public let badgeText: String
+    public let isSelected: Bool
+    public let hasWarning: Bool
+    public let hasLivePositiveState: Bool
+    public let helpText: String
+
+    public init(
+        id: String,
+        shortTitle: String,
+        symbolName: String,
+        badgeText: String = "",
+        isSelected: Bool = false,
+        hasWarning: Bool = false,
+        hasLivePositiveState: Bool = false,
+        helpText: String = ""
+    ) {
+        self.id = id
+        self.shortTitle = shortTitle
+        self.symbolName = symbolName
+        self.badgeText = badgeText
+        self.isSelected = isSelected
+        self.hasWarning = hasWarning
+        self.hasLivePositiveState = hasLivePositiveState
+        self.helpText = helpText
+    }
+}
+
+public enum IslandWorkspacePlanner {
+    /// Раскладывает включённые быстрые инструменты в сбалансированную двухрядную сетку (например, 4 + 3 для 7 инструментов, 3 + 3 для 6, либо 1 ряд для <= 3).
+    public static func twoRowToolGrid(from tools: [IslandToolDescriptor]) -> [[IslandToolDescriptor]] {
+        guard !tools.isEmpty else { return [] }
+        if tools.count <= 3 {
+            return [tools]
+        }
+        let firstRowCount = (tools.count + 1) / 2
+        let row1 = Array(tools.prefix(firstRowCount))
+        let row2 = Array(tools.dropFirst(firstRowCount))
+        return row2.isEmpty ? [row1] : [row1, row2]
+    }
+
+    /// Группирует локальные серверы по 2 колонки на обычной/широкой панели (>= 445 pt) и по 1 колонке на узкой.
+    public static func serverRows<T>(from items: [T], logicalWidth: CGFloat) -> [[T]] {
+        guard !items.isEmpty else { return [] }
+        let cols = (logicalWidth >= 445 && items.count >= 2) ? 2 : 1
+        if cols == 1 {
+            return items.map { [$0] }
+        }
+        var rows: [[T]] = []
+        var idx = 0
+        while idx < items.count {
+            let end = min(idx + cols, items.count)
+            rows.append(Array(items[idx..<end]))
+            idx = end
+        }
+        return rows
     }
 }

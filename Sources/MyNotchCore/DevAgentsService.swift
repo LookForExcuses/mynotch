@@ -213,7 +213,11 @@ public struct LocalServerPort: Identifiable, Equatable {
         self.workingDirectory = workingDirectory
     }
 
-    public var url: URL { URL(string: "http://localhost:\(port)")! }
+    public var portString: String { String(port) }
+    public var portBadgeText: String { ":" + String(port) }
+    public var localhostURLString: String { "http://localhost:" + String(port) }
+
+    public var url: URL { URL(string: localhostURLString)! }
 
     public var displayName: String {
         let trimmed = appName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -225,7 +229,7 @@ public struct LocalServerPort: Identifiable, Equatable {
         return name.count > 16 ? (String(name.prefix(15)) + "…") : name
     }
 
-    public var chipText: String { "\(displayName) · :\(port)" }
+    public var chipText: String { "\(displayName) · \(portBadgeText)" }
 }
 
 public final class LocalServersService: ObservableObject {

@@ -133,7 +133,50 @@ public struct DockFileDragOverlay: NSViewRepresentable {
     }
 }
 
-/// Тактильная круглая кнопка управления на острове.
+private final class HoverFlagBox: ObservableObject {
+    @Published var hovered: Bool = false
+}
+
+/// Нативный AppKit-слой указателя мыши (`pointingHand` / `resizeLeftRight`), работающий без утечек стека курсоров.
+public final class PointerCursorNSView: NSView {
+    public var cursor: NSCursor = .pointingHand
+
+    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    public override func resetCursorRects() {
+        super.resetCursorRects()
+        discardCursorRects()
+        addCursorRect(bounds, cursor: cursor)
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+}
+
+public struct PointerCursorArea: NSViewRepresentable {
+    public var cursor: NSCursor
+
+    public init(_ cursor: NSCursor = .pointingHand) {
+        self.cursor = cursor
+    }
+
+    public func makeNSView(context: Context) -> PointerCursorNSView {
+        let v = PointerCursorNSView()
+        v.cursor = cursor
+        return v
+    }
+
+    public func updateNSView(_ nsView: PointerCursorNSView, context: Context) {
+        if nsView.cursor != cursor {
+            nsView.cursor = cursor
+            nsView.window?.invalidateCursorRects(for: nsView)
+        }
+    }
+}
+
+/// Тактильная круглая кнопка управления на острове с явным hover-откликом и курсором-указателем.
 public struct TactileIconButton: View {
     let systemName: String
     var size: CGFloat = 13
@@ -141,6 +184,7 @@ public struct TactileIconButton: View {
     var tint: Color = .white
     var helpText: String = ""
     let action: () -> Void
+    @StateObject private var hoverBox = HoverFlagBox()
 
     public init(_ systemName: String, size: CGFloat = 13, pad: CGFloat = 6, tint: Color = .white, helpText: String = "", action: @escaping () -> Void) {
         self.systemName = systemName
@@ -155,12 +199,26 @@ public struct TactileIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundColor(tint)
+                .foregroundColor(hoverBox.hovered ? IslandPalette.inkPrimary : tint)
                 .padding(pad)
-                .background(Circle().fill(Color.white.opacity(0.08)))
+                .background(
+                    Circle()
+                        .fill(Color.white.opacity(hoverBox.hovered ? 0.16 : 0.075))
+                        .overlay(
+                            Circle().stroke(
+                                IslandPalette.rimNeutral.opacity(hoverBox.hovered ? 0.72 : 0.28),
+                                lineWidth: 0.7
+                            )
+                        )
+                )
+                .background(PointerCursorArea(.pointingHand))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoverBox.hovered = hovering
+            if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        }
         .help(helpText)
     }
 }
@@ -555,475 +613,553 @@ public struct ChipsRow: View {
 
     private var s: CGFloat { CGFloat(m.uiScale) }
     private var isMediumCompact: Bool { m.width < 490 }
-    private var isIconCompact: Bool { m.width < 415 }
+    private var isIconCompact: Bool { m.width < 400 }
 
-    private func chip<C: View>(accent: Color? = nil, activeBorder: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
-        content()
-            .font(.system(size: fontSize, weight: .medium))
-            .foregroundColor(.white)
-            .padding(.horizontal, (isIconCompact ? 7.5 : 9) * s)
-            .padding(.vertical, verticalPad)
-            .background(
-                Capsule()
-                    .fill((accent ?? Color.white).opacity(accent == nil ? 0.10 : 0.22))
-                    .overlay(
-                        Capsule().stroke(
-                            activeBorder ? m.accentColor : (accent ?? Color.white).opacity(accent == nil ? 0.12 : 0.35),
-                            lineWidth: activeBorder ? 1.2 : 0.7
-                        )
-                    )
-            )
+    private var toolRows: [[IslandToolDescriptor]] {
+        let descriptors = m.buildToolDescriptors(
+            accessibilityTrusted: winMgr.isAccessibilityTrusted,
+            trayCount: tray.items.count,
+            clipboardFileCount: clip.files.count,
+            caffeinateActive: sysCmd.caffeinateActive,
+            caffeinateBadge: sysCmd.caffeinateChipText
+        )
+        return IslandWorkspacePlanner.twoRowToolGrid(from: descriptors)
     }
 
-    public var body: some View {
-        AdaptiveFlowLayout(hSpacing: 6 * s, vSpacing: 6 * s) {
-            if includeSubscriptionChip && !m.subs.isEmpty {
-                chip(accent: m.overBudget ? .orange : nil) {
-                    HStack(spacing: 4) {
-                        Image(systemName: m.overBudget ? "exclamationmark.triangle.fill" : "creditcard.fill")
-                            .foregroundColor(m.overBudget ? .orange : m.accentColor)
-                        Text(m.upcoming).lineLimit(1)
-                    }
-                }
-                .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
-            }
+    private var hasTransientRuntimeAlerts: Bool {
+        (includeSubscriptionChip && !m.subs.isEmpty)
+            || hud.micInUse
+            || (m.agentStatusOn && !agents.activeAgents.isEmpty)
+            || (m.showDownloads && downloads.active != nil)
+    }
 
-            // Активный звонок / микрофон
-            if hud.micInUse {
-                chip(accent: .orange) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "mic.fill")
-                            .foregroundColor(.orange)
-                        Text(isIconCompact ? hud.callDurationText : "Звонок \(hud.callDurationText)")
-                            .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
-                    }
-                }
-                .help("Микрофон сейчас активен")
-            }
+    private var hasActiveLocalServers: Bool {
+        m.localServersOn && !servers.servers.isEmpty
+    }
 
-            // Быстрые инструменты: автоматически сокращают подписи под текущую ширину острова!
-            if m.launcherOn {
-                Button {
-                    m.toggleDrawer("launcher")
-                } label: {
-                    chip(
-                        accent: m.activeInlineDrawer == "launcher" ? m.accentColor : nil,
-                        activeBorder: m.activeInlineDrawer == "launcher"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundColor(m.activeInlineDrawer == "launcher" ? .white : m.accentColor)
-                            if !isIconCompact {
-                                Text(isMediumCompact ? "Поиск" : "Поиск ⌥Space")
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Лаунчер программ, умный калькулятор, курс валют и крипты (⌥Space)")
-            }
+    private var telemetryDevices: [BluetoothDeviceItem] {
+        guard m.devicesOn else { return [] }
+        return m.batteryStyle == .rings
+            ? devices.info.connectedDevices.filter { $0.battery == nil && $0.connected }
+            : devices.info.connectedDevices
+    }
 
-            if m.windowManagerOn {
-                Button {
-                    m.toggleDrawer("windows")
-                } label: {
-                    chip(
-                        accent: !winMgr.isAccessibilityTrusted ? .orange : (m.activeInlineDrawer == "windows" ? m.accentColor : nil),
-                        activeBorder: m.activeInlineDrawer == "windows"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "macwindow.split.2x1")
-                                .foregroundColor(!winMgr.isAccessibilityTrusted ? .orange : (m.activeInlineDrawer == "windows" ? .white : m.accentColor))
-                            if !isIconCompact {
-                                Text("Окна")
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Менеджер окон (замена Rectangle): половины, четверти, циклы 1/2 → 2/3 → 1/3 и перенос на 4K-экран (⌃⌥⇥)")
-            }
+    private var hasTelemetryItems: Bool {
+        !telemetryDevices.isEmpty
+            || (m.showQuotas && !quotas.accounts.isEmpty)
+            || m.calendarOn
+            || m.showPomodoro
+    }
 
-            if m.fileTrayOn {
-                Button {
-                    m.toggleDrawer("tray")
-                } label: {
-                    chip(activeBorder: m.activeInlineDrawer == "tray") {
-                        HStack(spacing: 4) {
-                            Image(systemName: "tray.and.arrow.down.fill")
-                                .foregroundColor(m.accentColor)
-                            if !isIconCompact {
-                                Text(tray.items.isEmpty ? "Полка" : "Полка (\(tray.items.count))")
-                            } else if !tray.items.isEmpty {
-                                Text("\(tray.items.count)")
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Полка файлов: перетащите сюда файлы для AirDrop или сжатия картинок")
-            }
+    // MARK: Layer 1 - Two-Row Labeled Quick Tools Dock (R-11 squircle 10pt/7pt, 1 deliberate accent)
 
-            if m.clipboardOn {
-                let fCount = clip.files.count
-                chip(
-                    accent: fCount > 0 ? m.accentColor : nil,
-                    activeBorder: m.activeInlineDrawer == "clipboard"
-                ) {
-                    HStack(spacing: 4 * s) {
-                        Image(systemName: fCount > 0 ? "doc.on.doc.fill" : "doc.on.clipboard")
-                            .foregroundColor(fCount > 0 ? .white : m.accentColor)
-                        if isIconCompact {
-                            if fCount > 0 {
-                                Text("\(fCount)")
-                                    .font(.system(size: fontSize, weight: .bold, design: .rounded))
-                            }
-                        } else if fCount > 0 {
-                            Text(isMediumCompact ? "Буфер (\(fCount))" : "Буфер · \(ClipboardNotesService.filesCountLabel(fCount))")
-                                .lineLimit(1)
-                        } else {
-                            Text(isMediumCompact ? "Буфер" : "Буфер обмена")
-                                .lineLimit(1)
-                        }
-                    }
-                }
+    @ViewBuilder
+    private func toolCell(_ tool: IslandToolDescriptor) -> some View {
+        let hoverID = "tool-\(tool.id)"
+        let hovered = m.hoveredControlID == hoverID
+        let iconColor: Color = {
+            if tool.isSelected { return m.accentColor }
+            if tool.hasLivePositiveState { return IslandPalette.appleGreen }
+            return hovered ? IslandPalette.inkPrimary : IslandPalette.iconNeutral
+        }()
+        let labelColor: Color = (tool.isSelected || hovered) ? IslandPalette.inkPrimary : IslandPalette.inkSecondary
+        let cellFill: Color = {
+            if tool.isSelected { return m.accentColor.opacity(0.16) }
+            if hovered { return Color.white.opacity(0.13) }
+            return Color.white.opacity(0.055)
+        }()
+        let borderColor: Color = {
+            if tool.isSelected { return m.accentColor }
+            if hovered { return IslandPalette.rimNeutral.opacity(0.88) }
+            return IslandPalette.rimNeutral.opacity(0.40)
+        }()
+
+        let inner = HStack(spacing: 5 * s) {
+            Image(systemName: tool.symbolName)
+                .font(.system(size: max(9.5 * s, fontSize - 0.5 * s), weight: .semibold))
+                .foregroundColor(iconColor)
+
+            Text(tool.shortTitle)
+                .font(.system(size: fontSize, weight: tool.isSelected ? .semibold : .medium))
+                .foregroundColor(labelColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.86)
+
+            if tool.hasWarning {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9 * s, weight: .bold))
+                    .foregroundColor(IslandPalette.warningAmber)
+            } else if !tool.badgeText.isEmpty {
+                Text(verbatim: tool.badgeText)
+                    .font(.system(size: max(8.5 * s, fontSize - 2 * s), weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundColor(tool.hasLivePositiveState ? IslandPalette.appleGreen : IslandPalette.inkPrimary)
+                    .padding(.horizontal, 4.5 * s)
+                    .padding(.vertical, 1 * s)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                            .fill(Color.white.opacity(0.13))
+                    )
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 7.5 * s)
+        .padding(.vertical, max(4.8 * s, verticalPad + 0.8 * s))
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 7 * s, style: .continuous)
+                .fill(cellFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7 * s, style: .continuous)
+                        .stroke(borderColor, lineWidth: tool.isSelected ? 1.25 : 0.75)
+                )
+        )
+        .background(PointerCursorArea(.pointingHand))
+        .contentShape(RoundedRectangle(cornerRadius: 7 * s, style: .continuous))
+
+        if tool.id == "clipboard" {
+            inner
                 .overlay(
                     DockFileDragOverlay(urls: clip.fileURLs) {
                         m.toggleDrawer("clipboard")
                     }
                 )
-                .help(fCount > 0
-                    ? "В буфере обмена \(ClipboardNotesService.filesCountLabel(fCount)). Клик: открыть панель · Потяните прямо в Dock, чтобы передать файлы"
-                    : "Буфер обмена (файлы и текст) и быстрая заметка")
+                .onHover { h in m.setControlHovered(hoverID, h) }
+                .help(tool.helpText)
+        } else {
+            Button {
+                m.toggleDrawer(tool.id)
+            } label: {
+                inner
             }
+            .buttonStyle(.plain)
+            .onHover { h in m.setControlHovered(hoverID, h) }
+            .help(tool.helpText)
+        }
+    }
 
-            if m.mirrorOn {
-                Button {
-                    m.toggleDrawer("mirror")
-                } label: {
-                    chip(
-                        accent: m.activeInlineDrawer == "mirror" ? m.accentColor : nil,
-                        activeBorder: m.activeInlineDrawer == "mirror"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "web.camera.fill")
-                                .foregroundColor(m.activeInlineDrawer == "mirror" ? .white : m.accentColor)
-                            if !isIconCompact {
-                                Text("Зеркало")
-                            }
-                        }
+    // MARK: Layer 2 - Technical Runtime & Localhost Ports Strip (6.5pt rectangular tiles, verbatim ports)
+
+    @ViewBuilder
+    private func serverTile(_ srv: LocalServerPort) -> some View {
+        let openHoverID = "srv-open-\(srv.id)"
+        let stopHoverID = "srv-stop-\(srv.id)"
+        let openHovered = m.hoveredControlID == openHoverID
+        let stopHovered = m.hoveredControlID == stopHoverID
+
+        HStack(spacing: 5.5 * s) {
+            Button {
+                servers.openInBrowser(srv)
+            } label: {
+                HStack(spacing: 5.5 * s) {
+                    if let appIcon = servers.icon(for: srv) {
+                        Image(nsImage: appIcon)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 14.5 * s, height: 14.5 * s)
+                            .clipShape(RoundedRectangle(cornerRadius: 3.5 * s, style: .continuous))
+                    } else {
+                        Image(systemName: "network")
+                            .font(.system(size: max(9.5 * s, fontSize - 0.8 * s), weight: .medium))
+                            .foregroundColor(IslandPalette.iconNeutral)
                     }
+
+                    Text(isIconCompact ? srv.compactDisplayName : srv.displayName)
+                        .font(.system(size: fontSize, weight: .medium))
+                        .foregroundColor(IslandPalette.inkPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 3 * s)
+
+                    Text(verbatim: srv.portBadgeText)
+                        .font(.system(size: max(9.2 * s, fontSize - 0.8 * s), weight: .semibold, design: .monospaced))
+                        .foregroundColor(openHovered ? m.accentColor : IslandPalette.inkSecondary)
+                        .padding(.horizontal, 5 * s)
+                        .padding(.vertical, 1.5 * s)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                                .fill(Color.white.opacity(openHovered ? 0.14 : 0.08))
+                        )
+                        .fixedSize()
                 }
-                .buttonStyle(.plain)
-                .help("Быстрое зеркало с фронтальной камеры перед созвоном")
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .background(PointerCursorArea(.pointingHand))
+            .onHover { h in m.setControlHovered(openHoverID, h) }
+            .help("\(srv.displayName) работает на порту \(srv.portBadgeText) (PID \(String(srv.pid))). Клик: открыть \(srv.localhostURLString)")
 
-            if m.systemCommandsOn {
-                Button {
-                    m.toggleDrawer("system")
-                } label: {
-                    chip(
-                        accent: sysCmd.caffeinateActive ? .green : (m.activeInlineDrawer == "system" ? m.accentColor : nil),
-                        activeBorder: m.activeInlineDrawer == "system"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: sysCmd.caffeinateActive ? "cup.and.saucer.fill" : "bolt.horizontal.circle.fill")
-                                .foregroundColor(sysCmd.caffeinateActive ? .white : m.accentColor)
-                            if !isIconCompact {
-                                Text(sysCmd.caffeinateActive ? sysCmd.caffeinateChipText : "Система")
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Системные команды в 1 клик: Кофеин (не засыпать), Корзина, иконки стола, тема macOS, диски и IP")
-            }
-
-            if m.processManagerOn {
-                Button {
-                    m.toggleDrawer("processes")
-                } label: {
-                    chip(
-                        accent: m.activeInlineDrawer == "processes" ? m.accentColor : nil,
-                        activeBorder: m.activeInlineDrawer == "processes"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "cpu")
-                                .foregroundColor(m.activeInlineDrawer == "processes" ? .white : m.accentColor)
-                            if !isIconCompact {
-                                Text("Процессы")
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Диспетчер процессов по памяти и CPU с мгновенным завершением зависших программ")
-            }
-
-            // Статус фоновых ИИ-агентов
-            if m.agentStatusOn {
-                ForEach(agents.activeAgents) { ag in
-                    Button {
-                        agents.dismiss(id: ag.id)
-                    } label: {
-                        chip(accent: ag.state.isAttentionState ? .green : nil) {
-                            HStack(spacing: 4) {
-                                Image(systemName: ag.state == .done ? "checkmark.seal.fill" : "terminal.fill")
-                                    .foregroundColor(ag.state.isAttentionState ? .green : m.accentColor)
-                                Text(isIconCompact ? ag.agentName : ag.chipLabel).lineLimit(1)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .help("Статус ИИ-агента: \(ag.chipLabel) (клик: скрыть)")
-                }
-            }
-
-            // Локальные серверы и приложения на портах (иконка приложения + название + порт)
-            if m.localServersOn {
-                ForEach(servers.servers) { srv in
-                    HStack(spacing: 5 * s) {
-                        Button {
-                            servers.openInBrowser(srv)
-                        } label: {
-                            HStack(spacing: 5 * s) {
-                                if let appIcon = servers.icon(for: srv) {
-                                    Image(nsImage: appIcon)
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 15 * s, height: 15 * s)
-                                        .clipShape(RoundedRectangle(cornerRadius: 3.5 * s, style: .continuous))
-                                } else {
-                                    Image(systemName: "network")
-                                        .foregroundColor(m.accentColor)
-                                }
-
-                                Text(isIconCompact ? srv.compactDisplayName : srv.displayName)
-                                    .font(.system(size: fontSize, weight: .medium))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-
-                                Text(":\(srv.port)")
-                                    .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(m.accentColor)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .help("\(srv.displayName) работает на порту :\(srv.port) (PID \(srv.pid)). Клик: открыть http://localhost:\(srv.port)")
-
-                        Button {
-                            servers.stopServer(srv)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10 * s))
-                                .foregroundColor(.white.opacity(0.55))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Остановить \(srv.displayName) на порту :\(srv.port) (PID \(srv.pid))")
-                    }
-                    .foregroundColor(.white)
-                    .padding(.leading, 6.5 * s)
-                    .padding(.trailing, 7.5 * s)
-                    .padding(.vertical, verticalPad)
+            Button {
+                servers.stopServer(srv)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5 * s, weight: .bold))
+                    .foregroundColor(stopHovered ? IslandPalette.warningAmber : IslandPalette.inkMuted)
+                    .padding(3.5 * s)
                     .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.10))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.7))
+                        RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
+                            .fill(Color.white.opacity(stopHovered ? 0.14 : 0.0))
                     )
-                    .contextMenu {
-                        Button("Открыть http://localhost:\(srv.port) в браузере") {
-                            servers.openInBrowser(srv)
-                        }
-                        if srv.appBundlePath != nil {
-                            Button("Показать приложение \(srv.displayName)") {
-                                servers.activateApplication(srv)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(PointerCursorArea(.pointingHand))
+            .onHover { h in m.setControlHovered(stopHoverID, h) }
+            .help("Остановить \(srv.displayName) на порту \(srv.portBadgeText) (PID \(String(srv.pid)))")
+        }
+        .padding(.leading, 7.5 * s)
+        .padding(.trailing, 5.5 * s)
+        .padding(.vertical, max(3.6 * s, verticalPad - 0.4 * s))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                .fill(Color.white.opacity((openHovered || stopHovered) ? 0.105 : 0.055))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                        .stroke(
+                            IslandPalette.rimNeutral.opacity((openHovered || stopHovered) ? 0.80 : 0.36),
+                            lineWidth: 0.75
+                        )
+                )
+        )
+        .contextMenu {
+            Button(action: { servers.openInBrowser(srv) }) {
+                Text(verbatim: "Открыть \(srv.localhostURLString) в браузере")
+            }
+            if srv.appBundlePath != nil {
+                Button(action: { servers.activateApplication(srv) }) {
+                    Text(verbatim: "Показать приложение \(srv.displayName)")
+                }
+            }
+            Button(action: { servers.copyServerURL(srv) }) {
+                Text(verbatim: "Скопировать \(srv.localhostURLString)")
+            }
+            Divider()
+            Button(action: { servers.stopServer(srv) }) {
+                Text(verbatim: "Остановить процесс (PID \(String(srv.pid)))")
+            }
+        }
+    }
+
+    private func runtimeBadge<C: View>(warning: Bool = false, positive: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+        let tint: Color = warning ? IslandPalette.warningAmber : (positive ? IslandPalette.appleGreen : IslandPalette.rimNeutral)
+        return content()
+            .font(.system(size: max(9.5 * s, fontSize - 0.4 * s), weight: .medium))
+            .foregroundColor(IslandPalette.inkPrimary)
+            .padding(.horizontal, 7.5 * s)
+            .padding(.vertical, max(3.2 * s, verticalPad - 0.6 * s))
+            .background(
+                RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                    .fill((warning || positive) ? tint.opacity(0.14) : Color.white.opacity(0.055))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                            .stroke((warning || positive) ? tint.opacity(0.65) : IslandPalette.rimNeutral.opacity(0.36), lineWidth: 0.75)
+                    )
+            )
+    }
+
+    // MARK: Layer 3 - Quiet Telemetry & Focus Bar (borderless at rest, hover affordance, monochrome sensors)
+
+    private func quietStatusItem<C: View>(
+        id: String,
+        selected: Bool = false,
+        warning: Bool = false,
+        @ViewBuilder _ content: () -> C
+    ) -> some View {
+        let hovered = m.hoveredControlID == id
+        let fill: Color = {
+            if selected { return m.accentColor.opacity(0.14) }
+            if warning { return IslandPalette.warningAmber.opacity(hovered ? 0.18 : 0.11) }
+            return Color.white.opacity(hovered ? 0.095 : 0.0)
+        }()
+        let strokeColor: Color = {
+            if selected { return m.accentColor }
+            if warning { return IslandPalette.warningAmber.opacity(0.65) }
+            return IslandPalette.rimNeutral.opacity(hovered ? 0.68 : 0.0)
+        }()
+        return content()
+            .font(.system(size: max(9.5 * s, fontSize - 0.5 * s), weight: .medium).monospacedDigit())
+            .foregroundColor(warning ? IslandPalette.warningAmber : (hovered || selected ? IslandPalette.inkPrimary : IslandPalette.inkSecondary))
+            .padding(.horizontal, 5.5 * s)
+            .padding(.vertical, 2.8 * s)
+            .background(
+                RoundedRectangle(cornerRadius: 5.5 * s, style: .continuous)
+                    .fill(fill)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5.5 * s, style: .continuous)
+                            .stroke(strokeColor, lineWidth: selected ? 1.1 : 0.7)
+                    )
+            )
+            .background(PointerCursorArea(.pointingHand))
+            .contentShape(RoundedRectangle(cornerRadius: 5.5 * s, style: .continuous))
+    }
+
+    public var body: some View {
+        let rows = toolRows
+        let logicalW = m.effectiveExpandedWidth / max(0.85, s)
+        let srvGrid = IslandWorkspacePlanner.serverRows(from: servers.servers, logicalWidth: logicalW)
+
+        VStack(alignment: .leading, spacing: 7 * s) {
+            // Слой 1: Сбалансированная двухрядная панель инструментов с короткими подписями
+            if !rows.isEmpty {
+                VStack(spacing: 4 * s) {
+                    ForEach(0..<rows.count, id: \.self) { rIdx in
+                        HStack(spacing: 4 * s) {
+                            ForEach(rows[rIdx]) { tool in
+                                toolCell(tool)
                             }
                         }
-                        Button("Скопировать http://localhost:\(srv.port)") {
-                            servers.copyServerURL(srv)
+                    }
+                }
+                .padding(4 * s)
+                .background(
+                    RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
+                        .fill(Color.white.opacity(0.03))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
+                                .stroke(IslandPalette.rimNeutral.opacity(0.30), lineWidth: 0.75)
+                        )
+                )
+            }
+
+            // Слой 2: Живые задачи (звонок, ИИ-агенты, загрузки) и технические карточки локальных серверов
+            if hasTransientRuntimeAlerts {
+                AdaptiveFlowLayout(hSpacing: 5 * s, vSpacing: 5 * s) {
+                    if includeSubscriptionChip && !m.subs.isEmpty {
+                        runtimeBadge(warning: m.overBudget) {
+                            HStack(spacing: 4 * s) {
+                                Image(systemName: m.overBudget ? "exclamationmark.triangle.fill" : "creditcard")
+                                    .foregroundColor(m.overBudget ? IslandPalette.warningAmber : IslandPalette.iconNeutral)
+                                Text(m.upcoming).lineLimit(1)
+                            }
                         }
-                        Divider()
-                        Button("Остановить процесс (PID \(srv.pid))") {
-                            servers.stopServer(srv)
+                        .help(m.overBudget ? "Бюджет превышен: \(Int(m.spent)) из \(Int(m.budget)) \(m.budgetSymbol)/мес" : "Ближайшее списание")
+                    }
+
+                    if hud.micInUse {
+                        runtimeBadge(warning: true) {
+                            HStack(spacing: 4 * s) {
+                                Image(systemName: "mic.fill")
+                                    .foregroundColor(IslandPalette.warningAmber)
+                                Text(isIconCompact ? hud.callDurationText : "Звонок \(hud.callDurationText)")
+                                    .font(.system(size: max(9.5 * s, fontSize - 0.4 * s), weight: .semibold, design: .monospaced))
+                            }
+                        }
+                        .help("Микрофон сейчас активен")
+                    }
+
+                    if m.agentStatusOn {
+                        ForEach(agents.activeAgents) { ag in
+                            let agHoverID = "agent-\(ag.id)"
+                            Button {
+                                agents.dismiss(id: ag.id)
+                            } label: {
+                                runtimeBadge(positive: ag.state.isAttentionState) {
+                                    HStack(spacing: 4 * s) {
+                                        Image(systemName: ag.state == .done ? "checkmark.seal.fill" : "terminal.fill")
+                                            .foregroundColor(ag.state.isAttentionState ? IslandPalette.appleGreen : IslandPalette.iconNeutral)
+                                        Text(isIconCompact ? ag.agentName : ag.chipLabel).lineLimit(1)
+                                    }
+                                }
+                                .background(PointerCursorArea(.pointingHand))
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { h in m.setControlHovered(agHoverID, h) }
+                            .help("Статус ИИ-агента: \(ag.chipLabel) (клик: скрыть)")
+                        }
+                    }
+
+                    if m.showDownloads, let dl = downloads.active {
+                        runtimeBadge(positive: dl.finished) {
+                            HStack(spacing: 4 * s) {
+                                Image(systemName: dl.finished ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                                    .foregroundColor(dl.finished ? IslandPalette.appleGreen : IslandPalette.iconNeutral)
+                                Text(dl.name).lineLimit(1).frame(maxWidth: 104 * s)
+                                if let f = dl.fraction, !dl.finished {
+                                    Text(verbatim: "\(Int(f * 100))%").foregroundColor(IslandPalette.inkMuted)
+                                } else {
+                                    Text(dl.bytesText).foregroundColor(IslandPalette.inkMuted)
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Bluetooth-устройства: в режиме колец показываем чипами только устройства без датчика % (колонки),
-            // а в компактном режиме (Просто 100%) выводим все устройства компактными чипами с процентами и кейсом AirPods.
-            if m.devicesOn {
-                let chipDevices = m.batteryStyle == .rings
-                    ? devices.info.connectedDevices.filter { $0.battery == nil && $0.connected }
-                    : devices.info.connectedDevices
-
-                ForEach(chipDevices) { dev in
-                    Button {
-                        devices.refresh()
-                    } label: {
-                        chip(accent: dev.isLowBattery ? .orange : nil) {
-                            HStack(spacing: 4) {
-                                if dev.charging {
-                                    Circle()
-                                        .fill(Color(red: 0.19, green: 0.84, blue: 0.29))
-                                        .frame(width: 6, height: 6)
-                                }
-                                Image(systemName: dev.kind.symbolName)
-                                    .foregroundColor(dev.isLowBattery ? .orange : m.accentColor)
-                                Text(dev.chipLabel)
-                                    .lineLimit(1)
+            if hasActiveLocalServers {
+                VStack(spacing: 4.5 * s) {
+                    ForEach(0..<srvGrid.count, id: \.self) { rIdx in
+                        HStack(spacing: 5 * s) {
+                            ForEach(srvGrid[rIdx]) { srv in
+                                serverTile(srv)
                             }
                         }
                     }
-                    .buttonStyle(.plain)
-                    .help(dev.detailText)
+                }
+            }
 
-                    if m.batteryStyle == .percentOnly, dev.kind == .airpods, let casePct = dev.caseBattery {
+            // Слой 3: Спокойная строка устройств Bluetooth, API-квот, Календаря и таймера Помодоро
+            if hasTelemetryItems {
+                if !rows.isEmpty || hasTransientRuntimeAlerts || hasActiveLocalServers {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.07))
+                        .frame(height: 0.7)
+                }
+
+                AdaptiveFlowLayout(hSpacing: 6 * s, vSpacing: 3.5 * s) {
+                    ForEach(telemetryDevices) { dev in
+                        let devHoverID = "bt-\(dev.id)"
                         Button {
                             devices.refresh()
                         } label: {
-                            chip {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "airpodspro.chargingcase.wireless.fill")
-                                        .foregroundColor(m.accentColor)
-                                    Text("\(casePct)%")
+                            quietStatusItem(id: devHoverID, warning: dev.isLowBattery) {
+                                HStack(spacing: 4 * s) {
+                                    if dev.isLowBattery {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .font(.system(size: 8.5 * s))
+                                            .foregroundColor(IslandPalette.warningAmber)
+                                    } else if dev.charging {
+                                        Image(systemName: "bolt.fill")
+                                            .font(.system(size: 8 * s, weight: .bold))
+                                            .foregroundColor(IslandPalette.appleGreen)
+                                    }
+                                    Image(systemName: dev.kind.symbolName)
+                                        .foregroundColor(dev.isLowBattery ? IslandPalette.warningAmber : IslandPalette.inkMuted)
+                                    if m.batteryStyle == .percentOnly, dev.kind == .airpods, let b = dev.battery, let casePct = dev.caseBattery {
+                                        Text(verbatim: "\(b)%")
+                                        Text("·").foregroundColor(IslandPalette.inkMuted)
+                                        Image(systemName: "airpodspro.chargingcase.wireless.fill")
+                                            .font(.system(size: max(8.5 * s, fontSize - 1.6 * s)))
+                                            .foregroundColor(IslandPalette.inkMuted)
+                                        Text(verbatim: "\(casePct)%")
+                                    } else {
+                                        Text(verbatim: dev.chipLabel.replacingOccurrences(of: "⚡︎", with: ""))
+                                            .lineLimit(1)
+                                    }
                                 }
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("\(dev.name) (Кейс): \(casePct)%")
+                        .onHover { h in m.setControlHovered(devHoverID, h) }
+                        .help(dev.detailText)
                     }
-                }
-            }
 
-            // API-квоты и токены ИИ
-            if m.showQuotas {
-                ForEach(quotas.accounts) { q in
-                    Button {
-                        quotas.refreshAccount(id: q.id)
-                    } label: {
-                        chip(accent: q.isNearLimit ? .orange : nil) {
-                            HStack(spacing: 5) {
-                                if let ratio = q.usageRatio {
-                                    QuotaMiniGauge(ratio: ratio, tint: q.isNearLimit ? .orange : m.accentColor)
-                                } else {
-                                    Image(systemName: "sparkles")
-                                        .foregroundColor(m.accentColor)
+                    if m.showQuotas {
+                        ForEach(quotas.accounts) { q in
+                            let qHoverID = "quota-\(q.id)"
+                            Button {
+                                quotas.refreshAccount(id: q.id)
+                            } label: {
+                                quietStatusItem(id: qHoverID, warning: q.isNearLimit) {
+                                    HStack(spacing: 4.5 * s) {
+                                        if let ratio = q.usageRatio {
+                                            QuotaMiniGauge(ratio: ratio, tint: q.isNearLimit ? IslandPalette.warningAmber : IslandPalette.iconNeutral)
+                                        } else {
+                                            Image(systemName: "chart.bar.fill")
+                                                .font(.system(size: 9 * s))
+                                                .foregroundColor(q.isNearLimit ? IslandPalette.warningAmber : IslandPalette.inkMuted)
+                                        }
+                                        Text(q.chipText)
+                                            .lineLimit(1)
+                                    }
                                 }
-                                Text(q.chipText)
-                                    .lineLimit(1)
                             }
+                            .buttonStyle(.plain)
+                            .onHover { h in m.setControlHovered(qHoverID, h) }
+                            .help("\(q.provider.title) · \(q.status) (клик: обновить квоту)")
                         }
                     }
-                    .buttonStyle(.plain)
-                    .help("\(q.provider.title) · \(q.status) (клик: обновить квоту)")
-                }
-            }
 
-            // Календарь
-            if m.calendarOn {
-                Button {
-                    if calendar.authorized {
-                        m.toggleDrawer("calendar")
-                    } else if calendar.authState == .denied {
-                        calendar.openPrivacySettings()
-                    } else {
-                        calendar.syncNow()
-                    }
-                } label: {
-                    chip(
-                        accent: !calendar.authorized ? .orange : nil,
-                        activeBorder: m.activeInlineDrawer == "calendar"
-                    ) {
-                        HStack(spacing: 4) {
-                            Image(systemName: calendar.authorized ? "calendar" : "calendar.badge.exclamationmark")
-                                .foregroundColor(!calendar.authorized ? .orange : m.accentColor)
-                            if !calendar.authorized {
-                                Text(isMediumCompact ? "Календарь" : "Календарь: подключить")
-                                    .lineLimit(1)
-                            } else if let ev = calendar.nextMeeting {
-                                Text(ev.badgeText())
-                                    .lineLimit(1)
-                            } else if !isIconCompact {
-                                Text(isMediumCompact ? "Календарь" : "Календарь · свободно")
-                                    .foregroundColor(.white.opacity(0.78))
-                                    .lineLimit(1)
+                    if m.calendarOn {
+                        let calHoverID = "status-calendar"
+                        let calOpen = m.activeInlineDrawer == "calendar"
+                        Button {
+                            if calendar.authorized {
+                                m.toggleDrawer("calendar")
+                            } else if calendar.authState == .denied {
+                                calendar.openPrivacySettings()
+                            } else {
+                                calendar.syncNow()
                             }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(calendar.authorized ? "Клик: показать ближайшие встречи и синхронизировать Календарь" : "Клик: подключить синхронизацию с Календарём macOS")
-            }
-
-            // Загрузки ~/Downloads
-            if m.showDownloads, let dl = downloads.active {
-                chip(accent: dl.finished ? .green : m.accentColor) {
-                    HStack(spacing: 4) {
-                        Image(systemName: dl.finished ? "checkmark.circle.fill" : "arrow.down.circle.fill")
-                        Text(dl.name).lineLimit(1).frame(maxWidth: 96)
-                        if let f = dl.fraction, !dl.finished {
-                            Text("\(Int(f * 100))%").foregroundColor(.white.opacity(0.8))
-                        } else {
-                            Text(dl.bytesText).foregroundColor(.white.opacity(0.8))
-                        }
-                    }
-                }
-            }
-
-            // Гибкий таймер Помодоро
-            if m.showPomodoro {
-                HStack(spacing: 5) {
-                    Button { pomo.toggle() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: pomo.running ? "pause.circle.fill" : "timer")
-                                .foregroundColor(pomo.isBreak ? .orange : m.accentColor)
-                            Text(pomo.formatted)
-                                .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .help(pomo.isBreak ? "Перерыв (клик: старт/пауза)" : "Помодоро \(pomo.workMinutes) мин (клик: старт/пауза)")
-
-                    if pomo.running || pomo.remaining != pomo.workMinutes * 60 {
-                        Button { pomo.reset() } label: {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 9 * s))
-                                .foregroundColor(.white.opacity(0.65))
+                        } label: {
+                            quietStatusItem(id: calHoverID, selected: calOpen, warning: !calendar.authorized) {
+                                HStack(spacing: 4 * s) {
+                                    Image(systemName: calendar.authorized ? "calendar" : "calendar.badge.exclamationmark")
+                                        .foregroundColor(!calendar.authorized ? IslandPalette.warningAmber : (calOpen ? m.accentColor : IslandPalette.inkMuted))
+                                    if !calendar.authorized {
+                                        Text(isMediumCompact ? "Календарь · доступ" : "Календарь: подключить")
+                                            .lineLimit(1)
+                                    } else if let ev = calendar.nextMeeting {
+                                        Text(ev.badgeText())
+                                            .lineLimit(1)
+                                    } else {
+                                        Text("Календарь")
+                                            .foregroundColor(calOpen ? IslandPalette.inkPrimary : IslandPalette.inkMuted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
-                        .help("Сбросить таймер")
+                        .onHover { h in m.setControlHovered(calHoverID, h) }
+                        .help(calendar.authorized ? "Клик: показать ближайшие встречи и синхронизировать Календарь" : "Клик: подключить синхронизацию с Календарём macOS")
                     }
 
-                    Button {
-                        m.toggleDrawer("pomodoro")
-                    } label: {
-                        Image(systemName: m.activeInlineDrawer == "pomodoro" ? "chevron.up" : "slider.horizontal.3")
-                            .font(.system(size: 9.5 * s, weight: .semibold))
-                            .foregroundColor(m.activeInlineDrawer == "pomodoro" ? m.accentColor : .white.opacity(0.7))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Выбрать любое время таймера")
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, (isIconCompact ? 7.5 : 9) * s)
-                .padding(.vertical, verticalPad)
-                .background(
-                    Capsule()
-                        .fill(Color.white.opacity(0.10))
-                        .overlay(
-                            Capsule().stroke(
-                                m.activeInlineDrawer == "pomodoro" ? m.accentColor : Color.white.opacity(0.12),
-                                lineWidth: m.activeInlineDrawer == "pomodoro" ? 1.2 : 0.7
-                            )
+                    if m.showPomodoro {
+                        let pomoOpen = m.activeInlineDrawer == "pomodoro"
+                        let pomoHoverID = "status-pomodoro"
+                        let pomoActiveAccent = pomo.running || pomoOpen
+                        HStack(spacing: 4.5 * s) {
+                            Button { pomo.toggle() } label: {
+                                HStack(spacing: 3.5 * s) {
+                                    Image(systemName: pomo.running ? "pause.circle.fill" : "timer")
+                                        .foregroundColor(pomo.isBreak ? IslandPalette.warningAmber : (pomoActiveAccent ? m.accentColor : IslandPalette.inkMuted))
+                                    Text(verbatim: pomo.formatted)
+                                        .font(.system(size: max(9.5 * s, fontSize - 0.4 * s), weight: pomo.running ? .semibold : .medium, design: .monospaced))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help(pomo.isBreak ? "Перерыв (клик: старт/пауза)" : "Помодоро \(pomo.workMinutes) мин (клик: старт/пауза)")
+
+                            if pomo.running || pomo.remaining != pomo.workMinutes * 60 {
+                                Button { pomo.reset() } label: {
+                                    Image(systemName: "arrow.counterclockwise")
+                                        .font(.system(size: 8.8 * s, weight: .semibold))
+                                        .foregroundColor(IslandPalette.inkMuted)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Сбросить таймер")
+                            }
+
+                            Button {
+                                m.toggleDrawer("pomodoro")
+                            } label: {
+                                Image(systemName: pomoOpen ? "chevron.up" : "slider.horizontal.3")
+                                    .font(.system(size: 9.2 * s, weight: .semibold))
+                                    .foregroundColor(pomoOpen ? m.accentColor : IslandPalette.inkMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Выбрать любое время таймера")
+                        }
+                        .foregroundColor(pomoActiveAccent ? IslandPalette.inkPrimary : IslandPalette.inkSecondary)
+                        .padding(.horizontal, 6 * s)
+                        .padding(.vertical, 2.8 * s)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5.5 * s, style: .continuous)
+                                .fill(pomoOpen ? m.accentColor.opacity(0.14) : Color.white.opacity(m.hoveredControlID == pomoHoverID ? 0.095 : (pomo.running ? 0.06 : 0.0)))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5.5 * s, style: .continuous)
+                                        .stroke(
+                                            pomoOpen ? m.accentColor : (pomo.running ? m.accentColor.opacity(0.55) : IslandPalette.rimNeutral.opacity(m.hoveredControlID == pomoHoverID ? 0.68 : 0.0)),
+                                            lineWidth: pomoOpen ? 1.1 : 0.7
+                                        )
+                                )
                         )
-                )
+                        .background(PointerCursorArea(.pointingHand))
+                        .onHover { h in m.setControlHovered(pomoHoverID, h) }
+                    }
+                }
             }
         }
         .padding(.horizontal, 18 * s)
@@ -1803,7 +1939,7 @@ private struct IslandInlineDrawer: View {
         } else if m.activeInlineDrawer == "windows" {
             VStack(alignment: .leading, spacing: 6 * s) {
                 HStack(spacing: 6 * s) {
-                    Image(systemName: "macwindow.split.2x1")
+                    Image(systemName: "rectangle.split.2x1")
                         .font(.system(size: 11 * s, weight: .semibold))
                         .foregroundColor(m.accentColor)
                     Text(winMgr.lastTargetAppName.isEmpty ? "Раскладка окон (замена Rectangle)" : "Окно: \(winMgr.lastTargetAppName)")

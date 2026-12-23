@@ -1383,7 +1383,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "0.9.2", "AppVersion bumped to 0.9.2")
+    expect(AppVersion.current == "0.9.3", "AppVersion bumped to 0.9.3")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -1661,6 +1661,79 @@ run("Snowtop Window Geometry Compatibility, Game/Fullscreen Auto-Hide & Button-O
     m.hideHotKeyRaw = HideHotKeyPreset.ctrlOptH.rawValue
     m.apply(backup)
     expect(m.autoHideInGames == false && m.showOnlyOnHotKey == true && m.hideHotKeyPreset == .optCmdBackslash, "v0.9.2 visibility settings round-trip in JSON backup")
+}
+
+// 32. Anti-Slop редизайн нативного острова v0.9.3: двухрядный док инструментов, валидность всех SF Symbols, правило одного акцента, TCP-порты без запятых и слитная телеметрия AirPods
+run("Anti-Slop Native Island Design System v0.9.3: 2-Row Tool Dock, Valid SF Symbols, Single Accent & Verbatim Ports") {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-antislop-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let suite = "io.github.lookforexcuses.mynotch.antislop.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+
+    let m = Model(defaults: ud, subsURL: tmpDir.appendingPathComponent("s.json"), logURL: tmpDir.appendingPathComponent("l.jsonl"), startTimers: false)
+
+    // 1) Двухрядная панель с короткими подписями: 7 инструментов -> сбалансированные 4 + 3
+    let toolsIdle = m.buildToolDescriptors(
+        accessibilityTrusted: false,
+        trayCount: 2,
+        clipboardFileCount: 3,
+        caffeinateActive: true,
+        caffeinateBadge: "Кофеин · 45м"
+    )
+    expect(toolsIdle.count == 7, "all 7 default tools generated")
+    let twoRows = IslandWorkspacePlanner.twoRowToolGrid(from: toolsIdle)
+    expect(twoRows.count == 2 && twoRows[0].count == 4 && twoRows[1].count == 3, "7 tools split into balanced 4 + 3 two-row grid")
+    expect(twoRows[0].map(\.shortTitle) == ["Поиск", "Окна", "Полка", "Буфер"], "row 1 short Russian labels")
+    expect(twoRows[1].map(\.shortTitle) == ["Зеркало", "Система", "Процессы"], "row 2 short Russian labels")
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: Array(toolsIdle.prefix(6))).map(\.count) == [3, 3], "6 tools split into 3 + 3")
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: Array(toolsIdle.prefix(3))).map(\.count) == [3], "3 tools stay in 1 clean row")
+
+    // 2) Гейт валидности системных SF Symbols (защита от пустых дыр вроде отсутствующего macwindow.split.2x1)
+    let toolsAlt = m.buildToolDescriptors(
+        accessibilityTrusted: true,
+        trayCount: 0,
+        clipboardFileCount: 0,
+        caffeinateActive: false,
+        caffeinateBadge: ""
+    )
+    for t in (toolsIdle + toolsAlt) {
+        expect(NSImage(systemSymbolName: t.symbolName, accessibilityDescription: nil) != nil, "valid macOS SF Symbol for tool \(t.id): \(t.symbolName)")
+    }
+    let windowsTool = toolsIdle.first { $0.id == "windows" }
+    expect(windowsTool?.symbolName == "rectangle.split.2x1" && windowsTool?.hasWarning == true, "Windows tool uses valid rectangle.split.2x1 and explicit warning flag when Accessibility missing")
+
+    // 3) Правило одного акцента (One deliberate accent): в покое 0 активных акцентов, при открытой вкладке ровно 1
+    expect(toolsIdle.filter(\.isSelected).isEmpty, "zero accent-selected tools when no inline drawer is open")
+    m.activeInlineDrawer = "clipboard"
+    let toolsSelected = m.buildToolDescriptors(
+        accessibilityTrusted: true,
+        trayCount: 0,
+        clipboardFileCount: 1,
+        caffeinateActive: false,
+        caffeinateBadge: ""
+    )
+    expect(toolsSelected.filter(\.isSelected).map(\.id) == ["clipboard"], "strictly one tool accented when clipboard drawer is active")
+
+    // 4) TCP-порты без разделителей тысяч (:4310 и :8384 вместо :4,310 и :8,384) + 2-колоночная сетка серверов
+    let srv1 = LocalServerPort(port: 4310, pid: 101, processName: "node", appName: "Node · synapse-workshop-demos")
+    let srv2 = LocalServerPort(port: 8384, pid: 202, processName: "syncthing", appName: "syncthing")
+    expect(srv1.portBadgeText == ":4310" && !srv1.portBadgeText.contains(","), "port 4310 formatted verbatim without thousands comma")
+    expect(srv2.portBadgeText == ":8384" && srv1.localhostURLString == "http://localhost:4310", "localhost URL and port 8384 formatted without comma")
+    expect(IslandWorkspacePlanner.serverRows(from: [srv1, srv2], logicalWidth: 500).map(\.count) == [2], "2 servers placed side-by-side in 1 technical row at 500pt width")
+    expect(IslandWorkspacePlanner.serverRows(from: [srv1, srv2], logicalWidth: 380).map(\.count) == [1, 1], "2 servers stack cleanly into 1 column at narrow 380pt width")
+
+    // 5) Объединённая тихая телеметрия AirPods + Кейс и автосброс hover-состояния при сворачивании острова
+    let pods = BluetoothDeviceItem(id: "pods", name: "AirPods Pro", kind: .airpods, connected: true, battery: 100, caseBattery: 82, charging: true)
+    expect(pods.telemetryLabel == "⚡︎100% · Кейс 82%", "AirPods and case merged into single concise telemetry readout")
+
+    m.pinned = true
+    expect(m.expanded == true, "island expanded when pinned")
+    m.setControlHovered("tool-launcher", true)
+    expect(m.hoveredControlID == "tool-launcher", "hover tracking records active control")
+    m.collapseIslandNow()
+    expect(m.hoveredControlID.isEmpty, "collapsing island resets hoveredControlID cleanly")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")
