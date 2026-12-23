@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 import MyNotchCore
 
 var passed = 0
@@ -1383,7 +1384,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "0.9.3", "AppVersion bumped to 0.9.3")
+    expect(AppVersion.current == "0.9.4", "AppVersion bumped to 0.9.4")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -1734,6 +1735,117 @@ run("Anti-Slop Native Island Design System v0.9.3: 2-Row Tool Dock, Valid SF Sym
     expect(m.hoveredControlID == "tool-launcher", "hover tracking records active control")
     m.collapseIslandNow()
     expect(m.hoveredControlID.isEmpty, "collapsing island resets hoveredControlID cleanly")
+}
+
+// 33. Color Settings v0.9.4 (Calibrated Themes, 7 WCAG Accents, Auto-Tint Override, Live Settings Preview & Zero Log Churn)
+run("Color Settings v0.9.4: Themes, 7 WCAG Accents, Auto-Tint Override & Live Settings Preview") {
+    func relLum(_ r: Double, _ g: Double, _ b: Double) -> Double {
+        func lin(_ c: Double) -> Double { c <= 0.03928 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    func wcagRatio(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        let l1 = relLum(a.0, a.1, a.2)
+        let l2 = relLum(b.0, b.1, b.2)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-colors-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let suiteName = "io.github.lookforexcuses.mynotch.colors.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    // 1) Миграция существующего пользователя с выбранным акцентом (например, Фиолетовый) и старым autoTintWaveform=true
+    ud.set("purple", forKey: "accent")
+    ud.set(true, forKey: "autoTintWaveform")
+    let m = Model(
+        defaults: ud,
+        subsURL: tmpDir.appendingPathComponent("subs.json"),
+        logURL: tmpDir.appendingPathComponent("log.jsonl"),
+        startTimers: false
+    )
+    expect(m.accentPreset == .purple, "loaded existing purple accent preset")
+    expect(m.autoTintWaveform == false, "v0.9.4 migration disables autoTintWaveform hijack when user had non-default accent")
+
+    // Если пользователь после миграции сам явно включил autoTintWaveform, при следующем старте его выбор сохраняется
+    m.autoTintWaveform = true
+    let mReloaded = Model(
+        defaults: ud,
+        subsURL: tmpDir.appendingPathComponent("subs.json"),
+        logURL: tmpDir.appendingPathComponent("log.jsonl"),
+        startTimers: false
+    )
+    expect(mReloaded.autoTintWaveform == true, "explicit user autoTintWaveform toggle persists after one-time v0.9.4 migration")
+
+    // 2) Явный выбор акцентного цвета через selectAccent сбрасывает перехват обложкой трека и меняет waveformColor
+    m.nowPlaying = NowPlayingTrack(
+        playerID: "com.spotify.client",
+        playerName: "Spotify",
+        track: "Test",
+        artist: "Artist",
+        playing: true,
+        tint: RGBColor(r: 0.12, g: 0.80, b: 0.25)
+    )
+    m.autoTintWaveform = true
+    m.selectAccent("blue")
+    expect(m.accent == "blue" && m.accentPreset == .blue, "selectAccent updates accent to blue")
+    expect(m.autoTintWaveform == false, "selectAccent turns off album-art override so chosen accent applies immediately")
+
+    // 3) Все 4 темы поверхности уникальны и корректно переключаются через selectTheme
+    let uniqueHexBodies = Set(IslandTheme.allCases.map(\.hexBody))
+    expect(uniqueHexBodies.count == 4, "all 4 IslandTheme presets have distinct surface hex bodies")
+    var changeCount = 0
+    m.onChange = { changeCount += 1 }
+    m.selectTheme(.midnight)
+    expect(m.theme == .midnight && ud.string(forKey: "theme") == "midnight" && changeCount >= 1, "selectTheme persists midnight and notifies IslandPanel")
+    m.selectTheme(.emerald)
+    expect(m.theme == .emerald && ud.string(forKey: "theme") == "emerald", "selectTheme switches to emerald")
+
+    // 4) Математическая проверка WCAG AA (>= 4.5:1) для всех 7 акцентов на всех 4 темах и в светлой теме Настроек
+    let darkCells: [(String, (Double, Double, Double))] = [
+        ("classic", (0.094, 0.102, 0.125)),
+        ("graphite", (0.157, 0.176, 0.231)),
+        ("midnight", (0.102, 0.184, 0.349)),
+        ("emerald", (0.090, 0.235, 0.188)),
+    ]
+    let lightSettingsCard = (0.902, 0.906, 0.925) // #E6E7EC
+    for acc in IslandAccent.allCases {
+        for (tName, cellRGB) in darkCells {
+            let ratio = wcagRatio(acc.rgbOnDark, cellRGB)
+            expect(ratio >= 4.5, "WCAG AA (>=4.5:1) passed for accent \(acc.rawValue) on \(tName) cell (\(String(format: "%.2f", ratio)):1)")
+        }
+        let blackOnPill = wcagRatio((0, 0, 0), acc.rgbOnDark)
+        expect(blackOnPill >= 7.0, "WCAG AAA (>=7.0:1) black ink on filled \(acc.rawValue) accent pill")
+        let lightRatio = wcagRatio(acc.rgbOnLightSettings, lightSettingsCard)
+        expect(lightRatio >= 4.5, "WCAG AA (>=4.5:1) passed for Light-Mode Settings accent \(acc.rawValue) (\(String(format: "%.2f", lightRatio)):1)")
+    }
+
+    // 5) Живое превью острова при открытом окне Настроек (settingsPreviewActive) + Snowtop-safe возврат при закрытии
+    m.pinned = false
+    m.hover = false
+    m.showOnlyOnHotKey = true
+    expect(m.expanded == false, "island collapsed before opening Settings")
+    m.settingsPreviewActive = true
+    expect(m.expanded == true && m.shouldDisplayIslandSurface(fullscreenOrGameActive: false), "opening Settings expands real island for live color preview even in button-only mode")
+    m.islandHidden = true
+    expect(m.expanded == false && !m.shouldDisplayIslandSurface(fullscreenOrGameActive: false), "manual islandHidden still respected during Settings")
+    m.islandHidden = false
+    expect(m.expanded == true, "unhiding island restores live Settings preview")
+    m.settingsPreviewActive = false
+    expect(m.expanded == false, "closing Settings collapses island back to Snowtop-safe notch")
+
+    // 6) Отсутствие лишних @Published-событий при неизменном журнале действий (защита от сброса фокуса в SettingsView)
+    let logFile = tmpDir.appendingPathComponent("log.jsonl")
+    try? "{\"at\":\"2026-12-23T16:00:00Z\",\"by\":\"Agent\",\"action\":\"add\",\"name\":\"Claude\"}\n".write(to: logFile, atomically: true, encoding: .utf8)
+    m.loadLog()
+    expect(m.log.count == 1, "initial changelog entry loaded")
+    var pubSignals = 0
+    let cancellable = m.objectWillChange.sink { _ in pubSignals += 1 }
+    m.loadLog()
+    m.loadLog()
+    _ = cancellable
+    expect(pubSignals == 0, "repeated loadLog() with unchanged file emits 0 @Published churn signals")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.9.3"
+    public static let current = "0.9.4"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -667,7 +667,7 @@ public enum QuietHours {
     }
 }
 
-public enum IslandTheme: String, CaseIterable, Identifiable {
+public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     case classic = "classic"
     case graphite = "graphite"
     case midnight = "midnight"
@@ -684,22 +684,195 @@ public enum IslandTheme: String, CaseIterable, Identifiable {
         }
     }
 
-    public var fillColor: Color {
+    public var shortTitle: String {
         switch self {
-        case .classic: return .black
-        case .graphite: return Color(red: 0.09, green: 0.09, blue: 0.11)
-        case .midnight: return Color(red: 0.05, green: 0.07, blue: 0.14)
-        case .emerald: return Color(red: 0.04, green: 0.11, blue: 0.09)
+        case .classic: return "Чёрный"
+        case .graphite: return "Графит"
+        case .midnight: return "Полночь"
+        case .emerald: return "Изумруд"
         }
     }
 
+    /// Верхняя кромка у физического выреза камеры: плавно стыкуется с чёрной рамкой экрана MacBook.
+    public var topFillColor: Color {
+        switch self {
+        case .classic: return .black
+        case .graphite: return Color(red: 0.051, green: 0.059, blue: 0.078) // #0D0F14
+        case .midnight: return Color(red: 0.031, green: 0.063, blue: 0.125) // #081020
+        case .emerald: return Color(red: 0.027, green: 0.086, blue: 0.067)  // #071611
+        }
+    }
+
+    /// Основной тон раскрытой поверхности острова (проверен через contrast-check.py со всеми текстовыми токенами >= 5.84:1).
+    public var fillColor: Color {
+        switch self {
+        case .classic: return .black                                        // #000000
+        case .graphite: return Color(red: 0.118, green: 0.133, blue: 0.176) // #1E222D
+        case .midnight: return Color(red: 0.071, green: 0.137, blue: 0.267) // #122344
+        case .emerald: return Color(red: 0.059, green: 0.180, blue: 0.141)  // #0F2E24
+        }
+    }
+
+    /// Мягкий нижний отлив боковых крыльев в свёрнутом виде при воспроизведении музыки или HUD.
+    public var wingBottomColor: Color {
+        switch self {
+        case .classic: return .black
+        case .graphite: return Color(red: 0.094, green: 0.106, blue: 0.141)
+        case .midnight: return Color(red: 0.055, green: 0.110, blue: 0.216)
+        case .emerald: return Color(red: 0.047, green: 0.145, blue: 0.114)
+        }
+    }
+
+    /// Подложка двухрядного дока быстрых инструментов.
+    public var dockFillColor: Color {
+        switch self {
+        case .classic: return Color(red: 0.067, green: 0.071, blue: 0.086)  // #111216
+        case .graphite: return Color(red: 0.137, green: 0.157, blue: 0.208) // #232835
+        case .midnight: return Color(red: 0.086, green: 0.161, blue: 0.306) // #16294E
+        case .emerald: return Color(red: 0.075, green: 0.212, blue: 0.169)  // #13362B
+        }
+    }
+
+    /// Поверхность интерактивной ячейки инструмента / карточки сервера в покое.
+    public var cellFillColor: Color {
+        switch self {
+        case .classic: return Color(red: 0.094, green: 0.102, blue: 0.125)  // #181A20
+        case .graphite: return Color(red: 0.157, green: 0.176, blue: 0.231) // #282D3B
+        case .midnight: return Color(red: 0.102, green: 0.184, blue: 0.349) // #1A2F59
+        case .emerald: return Color(red: 0.090, green: 0.235, blue: 0.188)  // #173C30
+        }
+    }
+
+    /// Поверхность интерактивной ячейки при наведении курсора.
+    public var cellHoverFillColor: Color {
+        switch self {
+        case .classic: return Color(red: 0.153, green: 0.165, blue: 0.200)
+        case .graphite: return Color(red: 0.216, green: 0.243, blue: 0.314)
+        case .midnight: return Color(red: 0.145, green: 0.251, blue: 0.455)
+        case .emerald: return Color(red: 0.125, green: 0.310, blue: 0.251)
+        }
+    }
+
+    /// Подложка раскрытой встроенной панели (Поиск, Окна, Буфер, Зеркало, Система, Процессы).
+    public var drawerFillColor: Color {
+        switch self {
+        case .classic: return Color(red: 0.082, green: 0.086, blue: 0.106)
+        case .graphite: return Color(red: 0.145, green: 0.165, blue: 0.220)
+        case .midnight: return Color(red: 0.094, green: 0.173, blue: 0.329)
+        case .emerald: return Color(red: 0.082, green: 0.224, blue: 0.176)
+        }
+    }
+
+    /// Тактильная грань ячеек внутри темы (WCAG 1.4.11 >= 4.41:1..5.89:1 на фоне соответствующей темы).
+    public var rimColor: Color {
+        switch self {
+        case .classic: return Color(red: 0.431, green: 0.451, blue: 0.490)  // #6E737D (4.41:1)
+        case .graphite: return Color(red: 0.514, green: 0.541, blue: 0.600) // #838A99 (4.58:1)
+        case .midnight: return Color(red: 0.455, green: 0.596, blue: 0.839) // #7498D6 (5.34:1)
+        case .emerald: return Color(red: 0.404, green: 0.702, blue: 0.588)  // #67B396 (5.89:1)
+        }
+    }
+
+    /// Внешний контур капсулы острова.
     public var borderColor: Color {
         switch self {
-        case .classic: return .clear
-        case .graphite: return Color.white.opacity(0.14)
-        case .midnight: return Color.blue.opacity(0.28)
-        case .emerald: return Color.green.opacity(0.28)
+        case .classic: return Color.white.opacity(0.18)
+        case .graphite: return Color(red: 0.74, green: 0.78, blue: 0.86).opacity(0.42)
+        case .midnight: return Color(red: 0.42, green: 0.68, blue: 1.00).opacity(0.52)
+        case .emerald: return Color(red: 0.30, green: 0.88, blue: 0.66).opacity(0.48)
         }
+    }
+
+    public var hexBody: String {
+        switch self {
+        case .classic: return "#000000"
+        case .graphite: return "#1E222D"
+        case .midnight: return "#122344"
+        case .emerald: return "#0F2E24"
+        }
+    }
+}
+
+/// Калиброванные акцентные цвета острова: проходят WCAG AA (>= 4.67:1) на всех 4 тёмных темах и AAA (>= 8.05:1) с чёрным текстом,
+/// а также имеют адаптивный высококонтрастный вариант (>= 4.95:1) для светлой темы окна Настроек macOS.
+public enum IslandAccent: String, CaseIterable, Identifiable, Codable {
+    case green = "green"
+    case blue = "blue"
+    case orange = "orange"
+    case pink = "pink"
+    case purple = "purple"
+    case red = "red"
+    case white = "white"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .green: return "Зелёный"
+        case .blue: return "Синий"
+        case .orange: return "Оранжевый"
+        case .pink: return "Розовый"
+        case .purple: return "Фиолетовый"
+        case .red: return "Красный"
+        case .white: return "Белый"
+        }
+    }
+
+    public var hexOnDark: String {
+        switch self {
+        case .green: return "#3AE36B"
+        case .blue: return "#66B5FF"
+        case .orange: return "#FFA63E"
+        case .pink: return "#FF78BA"
+        case .purple: return "#C88EFF"
+        case .red: return "#FF7575"
+        case .white: return "#F4F4F6"
+        }
+    }
+
+    public var rgbOnDark: (Double, Double, Double) {
+        switch self {
+        case .green: return (0.227, 0.890, 0.420)  // #3AE36B (>= 7.17:1)
+        case .blue: return (0.400, 0.710, 1.000)   // #66B5FF (>= 5.57:1)
+        case .orange: return (1.000, 0.651, 0.243) // #FFA63E (>= 6.25:1)
+        case .pink: return (1.000, 0.471, 0.729)   // #FF78BA (>= 5.01:1)
+        case .purple: return (0.784, 0.557, 1.000) // #C88EFF (>= 5.08:1)
+        case .red: return (1.000, 0.459, 0.459)    // #FF7575 (>= 4.67:1)
+        case .white: return (0.957, 0.957, 0.965)  // #F4F4F6 (>= 11.08:1)
+        }
+    }
+
+    public var rgbOnLightSettings: (Double, Double, Double) {
+        switch self {
+        case .green: return (0.067, 0.439, 0.200)  // #117033 (>= 5.02:1 on #E6E7EC)
+        case .blue: return (0.043, 0.388, 0.808)   // #0B63CE (>= 4.86:1 on #E6E7EC)
+        case .orange: return (0.620, 0.290, 0.000) // #9E4A00 (>= 4.95:1 on #E6E7EC)
+        case .pink: return (0.741, 0.118, 0.400)   // #BD1E66 (>= 5.14:1 on #E6E7EC)
+        case .purple: return (0.478, 0.180, 0.902) // #7A2EE6 (>= 5.36:1 on #E6E7EC)
+        case .red: return (0.776, 0.157, 0.157)    // #C62828 (>= 4.98:1 on #E6E7EC)
+        case .white: return (0.114, 0.122, 0.141)  // #1D1F24 (>= 13.1:1 on #E6E7EC)
+        }
+    }
+
+    /// Яркий цвет акцента для тёмной поверхности самого динамического острова.
+    public var color: Color {
+        let (r, g, b) = rgbOnDark
+        return Color(red: r, green: g, blue: b)
+    }
+
+    /// Адаптивный цвет акцента для окна Настроек macOS (читаем и в светлой, и в тёмной системной теме, включая режим «Белый»).
+    public var settingsColor: Color {
+        let dark = rgbOnDark
+        let light = rgbOnLightSettings
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight]) == .darkAqua
+                || appearance.bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight]) == .vibrantDark
+            if isDark {
+                return NSColor(srgbRed: dark.0, green: dark.1, blue: dark.2, alpha: 1.0)
+            } else {
+                return NSColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: 1.0)
+            }
+        })
     }
 }
 
@@ -760,8 +933,8 @@ public enum IslandPalette {
     public static let inkSecondary = Color(red: 0.902, green: 0.910, blue: 0.925)
     /// Монохромные иконки инструментов в покое (#C4C7CE: 10.49:1, заменяют 13 неоновых акцентов).
     public static let iconNeutral = Color(red: 0.769, green: 0.780, blue: 0.808)
-    /// Тихая телеметрия и пассивные датчики (#A3A8B3: >= 7.39:1 во всех 4 темах острова).
-    public static let inkMuted = Color(red: 0.639, green: 0.659, blue: 0.702)
+    /// Тихая телеметрия и пассивные датчики (#B0B6C2: >= 5.84:1 во всех 4 насыщенных темах острова).
+    public static let inkMuted = Color(red: 0.690, green: 0.714, blue: 0.761)
     /// Тактильная грань интерактивных элементов (#6E737D: 3.83:1 >= 3:1 WCAG 1.4.11).
     public static let rimNeutral = Color(red: 0.431, green: 0.451, blue: 0.490)
     /// Семантический янтарный сигнал предупреждения (#FFB340: 10.01:1, всегда в паре со значком/текстом).

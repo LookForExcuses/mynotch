@@ -658,20 +658,20 @@ public struct ChipsRow: View {
         let hoverID = "tool-\(tool.id)"
         let hovered = m.hoveredControlID == hoverID
         let iconColor: Color = {
-            if tool.isSelected { return m.accentColor }
+            if tool.isSelected || hovered { return m.accentColor }
             if tool.hasLivePositiveState { return IslandPalette.appleGreen }
-            return hovered ? IslandPalette.inkPrimary : IslandPalette.iconNeutral
+            return IslandPalette.iconNeutral
         }()
         let labelColor: Color = (tool.isSelected || hovered) ? IslandPalette.inkPrimary : IslandPalette.inkSecondary
         let cellFill: Color = {
-            if tool.isSelected { return m.accentColor.opacity(0.16) }
-            if hovered { return Color.white.opacity(0.13) }
-            return Color.white.opacity(0.055)
+            if tool.isSelected { return m.accentColor.opacity(0.20) }
+            if hovered { return m.theme.cellHoverFillColor }
+            return m.theme.cellFillColor
         }()
         let borderColor: Color = {
             if tool.isSelected { return m.accentColor }
-            if hovered { return IslandPalette.rimNeutral.opacity(0.88) }
-            return IslandPalette.rimNeutral.opacity(0.40)
+            if hovered { return m.accentColor.opacity(0.78) }
+            return m.theme.rimColor.opacity(0.46)
         }()
 
         let inner = HStack(spacing: 5 * s) {
@@ -774,12 +774,12 @@ public struct ChipsRow: View {
 
                     Text(verbatim: srv.portBadgeText)
                         .font(.system(size: max(9.2 * s, fontSize - 0.8 * s), weight: .semibold, design: .monospaced))
-                        .foregroundColor(openHovered ? m.accentColor : IslandPalette.inkSecondary)
+                        .foregroundColor(m.accentColor)
                         .padding(.horizontal, 5 * s)
                         .padding(.vertical, 1.5 * s)
                         .background(
                             RoundedRectangle(cornerRadius: 4 * s, style: .continuous)
-                                .fill(Color.white.opacity(openHovered ? 0.14 : 0.08))
+                                .fill(m.accentColor.opacity(openHovered ? 0.24 : 0.14))
                         )
                         .fixedSize()
                 }
@@ -814,11 +814,11 @@ public struct ChipsRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
-                .fill(Color.white.opacity((openHovered || stopHovered) ? 0.105 : 0.055))
+                .fill((openHovered || stopHovered) ? m.theme.cellHoverFillColor : m.theme.cellFillColor)
                 .overlay(
                     RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
                         .stroke(
-                            IslandPalette.rimNeutral.opacity((openHovered || stopHovered) ? 0.80 : 0.36),
+                            openHovered ? m.accentColor.opacity(0.75) : m.theme.rimColor.opacity(0.42),
                             lineWidth: 0.75
                         )
                 )
@@ -843,7 +843,7 @@ public struct ChipsRow: View {
     }
 
     private func runtimeBadge<C: View>(warning: Bool = false, positive: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
-        let tint: Color = warning ? IslandPalette.warningAmber : (positive ? IslandPalette.appleGreen : IslandPalette.rimNeutral)
+        let tint: Color = warning ? IslandPalette.warningAmber : (positive ? IslandPalette.appleGreen : m.theme.rimColor)
         return content()
             .font(.system(size: max(9.5 * s, fontSize - 0.4 * s), weight: .medium))
             .foregroundColor(IslandPalette.inkPrimary)
@@ -851,10 +851,10 @@ public struct ChipsRow: View {
             .padding(.vertical, max(3.2 * s, verticalPad - 0.6 * s))
             .background(
                 RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
-                    .fill((warning || positive) ? tint.opacity(0.14) : Color.white.opacity(0.055))
+                    .fill((warning || positive) ? tint.opacity(0.16) : m.theme.cellFillColor)
                     .overlay(
                         RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
-                            .stroke((warning || positive) ? tint.opacity(0.65) : IslandPalette.rimNeutral.opacity(0.36), lineWidth: 0.75)
+                            .stroke((warning || positive) ? tint.opacity(0.68) : m.theme.rimColor.opacity(0.42), lineWidth: 0.75)
                     )
             )
     }
@@ -869,14 +869,14 @@ public struct ChipsRow: View {
     ) -> some View {
         let hovered = m.hoveredControlID == id
         let fill: Color = {
-            if selected { return m.accentColor.opacity(0.14) }
-            if warning { return IslandPalette.warningAmber.opacity(hovered ? 0.18 : 0.11) }
-            return Color.white.opacity(hovered ? 0.095 : 0.0)
+            if selected { return m.accentColor.opacity(0.18) }
+            if warning { return IslandPalette.warningAmber.opacity(hovered ? 0.20 : 0.12) }
+            return hovered ? m.theme.cellHoverFillColor : Color.clear
         }()
         let strokeColor: Color = {
             if selected { return m.accentColor }
-            if warning { return IslandPalette.warningAmber.opacity(0.65) }
-            return IslandPalette.rimNeutral.opacity(hovered ? 0.68 : 0.0)
+            if warning { return IslandPalette.warningAmber.opacity(0.68) }
+            return hovered ? m.accentColor.opacity(0.68) : Color.clear
         }()
         return content()
             .font(.system(size: max(9.5 * s, fontSize - 0.5 * s), weight: .medium).monospacedDigit())
@@ -915,11 +915,23 @@ public struct ChipsRow: View {
                 .padding(4 * s)
                 .background(
                     RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
-                        .fill(Color.white.opacity(0.03))
+                        .fill(m.theme.dockFillColor)
                         .overlay(
                             RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
-                                .stroke(IslandPalette.rimNeutral.opacity(0.30), lineWidth: 0.75)
+                                .stroke(m.theme.rimColor.opacity(0.38), lineWidth: 0.8)
                         )
+                        .overlay(alignment: .top) {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [m.accentColor.opacity(0.0), m.accentColor.opacity(0.55), m.accentColor.opacity(0.0)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(height: 1.1)
+                                .padding(.horizontal, 16 * s)
+                        }
                 )
             }
 
@@ -2313,36 +2325,72 @@ public struct IslandView: View {
         let botR: CGFloat = m.expanded ? min(32, 22 * s) : (wings ? min(14, notchH * 0.44) : 10)
         let shape = NotchShape(topRadius: topR, bottomRadius: botR)
 
-        let bottomStrokeColor: Color = (m.expanded && m.theme != .classic)
-            ? m.theme.borderColor
-            : Color.white.opacity(m.expanded ? 0.14 : (wings ? 0.10 : 0.0))
+        let bottomStrokeColor: Color = m.expanded
+            ? (m.theme == .classic ? m.accentColor.opacity(0.42) : m.theme.borderColor)
+            : (wings ? (m.theme == .classic ? Color.white.opacity(0.12) : m.theme.borderColor) : Color.clear)
         let rimGradient = LinearGradient(
             colors: [Color.white.opacity(0.0), bottomStrokeColor],
             startPoint: .top,
             endPoint: .bottom
         )
+        let ambientTint: Color = (m.nowPlaying != nil) ? m.waveformColor : m.accentColor
 
         ZStack(alignment: .top) {
             ZStack(alignment: .topLeading) {
-                shape.fill(m.expanded ? m.theme.fillColor : .black)
+                if m.expanded {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [m.theme.topFillColor, m.theme.fillColor],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                } else if wings {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [.black, m.theme.wingBottomColor],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                } else {
+                    shape.fill(Color.black)
+                }
 
-                if m.expanded, m.nowPlaying != nil {
+                if m.expanded {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [m.waveformColor.opacity(0.24), m.waveformColor.opacity(0.0)],
+                                colors: [
+                                    ambientTint.opacity(m.nowPlaying != nil ? 0.24 : 0.17),
+                                    ambientTint.opacity(0.0)
+                                ],
                                 center: .center,
                                 startRadius: 4,
-                                endRadius: 90 * s
+                                endRadius: 96 * s
                             )
                         )
-                        .frame(width: 180 * s, height: 180 * s)
-                        .offset(x: -10 * s, y: notchH - 28 * s)
+                        .frame(width: 192 * s, height: 192 * s)
+                        .offset(x: (m.nowPlaying != nil) ? (-10 * s) : (expW * 0.5 - 96 * s), y: notchH - 34 * s)
                         .allowsHitTesting(false)
                 }
             }
             .frame(width: W, height: H)
-            .overlay(shape.stroke(rimGradient, lineWidth: 0.9))
+            .overlay(shape.stroke(rimGradient, lineWidth: 1.05))
+            .overlay(alignment: .bottom) {
+                if m.expanded {
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [m.accentColor.opacity(0.0), m.accentColor.opacity(0.50), m.accentColor.opacity(0.0)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: min(expW * 0.52, 240 * s), height: 1.15)
+                        .allowsHitTesting(false)
+                }
+            }
 
             // Свёрнутый режим: системный HUD (громкость, яркость, разряд <=15%, статус агента) ИЛИ музыка по бокам выреза
             if wings {
@@ -2702,7 +2750,7 @@ public struct IslandView: View {
                                 .fixedSize()
                             }
                             Spacer(minLength: 4 * s)
-                            if m.showEQ && m.nowPlaying != nil {
+                            if m.showEQ {
                                 Button {
                                     let all = EqualizerStyle.allCases
                                     if let idx = all.firstIndex(of: m.eqStyle) {
@@ -2717,7 +2765,8 @@ public struct IslandView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
-                                .help("Эквалайзер: \(m.eqStyle.title) (клик: сменить стиль)")
+                                .background(PointerCursorArea(.pointingHand))
+                                .help("Эквалайзер: \(m.eqStyle.title) · цвет \(m.accentPreset.title) (клик: сменить стиль)")
                                 .fixedSize()
                             }
                             Spacer(minLength: 4 * s)
@@ -2823,6 +2872,20 @@ public struct IslandView: View {
                 SystemCommandsService.shared.toggleCaffeinateQuick()
             }
             Divider()
+            Menu("Тема поверхности (\(m.theme.shortTitle))") {
+                ForEach(IslandTheme.allCases) { t in
+                    Button((m.theme == t ? "✓ " : "") + t.title) {
+                        m.selectTheme(t)
+                    }
+                }
+            }
+            Menu("Акцентный цвет (\(m.accentPreset.title))") {
+                ForEach(IslandAccent.allCases) { acc in
+                    Button((m.accentPreset == acc ? "✓ " : "") + acc.title) {
+                        m.selectAccent(acc.rawValue)
+                    }
+                }
+            }
             Menu("Масштаб интерфейса (\(Int((m.uiScale * 100).rounded()))%)") {
                 ForEach([0.9, 1.0, 1.15, 1.30, 1.45, 1.60, 1.75], id: \.self) { sc in
                     let pct = Int((sc * 100).rounded())
@@ -2974,11 +3037,17 @@ public struct SettingsView: View {
                 HStack(spacing: 12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.black)
+                            .fill(
+                                LinearGradient(
+                                    colors: [m.theme.topFillColor, m.theme.fillColor],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                             .frame(width: 42, height: 42)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                                    .stroke(m.theme == .classic ? Color.white.opacity(0.20) : m.theme.borderColor, lineWidth: 1.0)
                             )
                         IOSWaveformView(active: m.nowPlaying?.playing == true, color: m.accentColor, maxHeight: 16, style: m.eqStyle)
                     }
@@ -3036,6 +3105,12 @@ public struct SettingsView: View {
             }
         }
         .frame(width: 690, height: 640)
+        .onAppear {
+            m.settingsPreviewActive = (d.tab == .appearance)
+        }
+        .onChange(of: d.tab) { nextTab in
+            m.settingsPreviewActive = (nextTab == .appearance)
+        }
     }
 
     // MARK: Tab 2 - Pets Around Dynamic Island (Dog, Cat, Doghouse, Scratching Post, Bowls & Ball)
@@ -3078,10 +3153,10 @@ public struct SettingsView: View {
                                     .frame(maxWidth: .infinity)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(active ? m.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+                                            .fill(active ? m.settingsAccentColor.opacity(0.16) : Color.primary.opacity(0.05))
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .stroke(active ? m.accentColor : Color.primary.opacity(0.10), lineWidth: active ? 1.4 : 0.7)
+                                                    .stroke(active ? m.settingsAccentColor : Color.primary.opacity(0.10), lineWidth: active ? 1.4 : 0.7)
                                             )
                                     )
                                 }
@@ -3100,7 +3175,7 @@ public struct SettingsView: View {
                     ForEach(petWorld.uiStatusSummary) { pet in
                         HStack(spacing: 10) {
                             Image(systemName: pet.species.symbolName)
-                                .foregroundColor(m.accentColor)
+                                .foregroundColor(m.settingsAccentColor)
                             Text(pet.species.displayName)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .frame(width: 68, alignment: .leading)
@@ -3153,10 +3228,10 @@ public struct SettingsView: View {
                                 .frame(maxWidth: .infinity)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(chosen ? m.accentColor.opacity(0.16) : Color.primary.opacity(0.04))
+                                        .fill(chosen ? m.settingsAccentColor.opacity(0.15) : Color.primary.opacity(0.04))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .stroke(chosen ? m.accentColor : Color.primary.opacity(0.10), lineWidth: chosen ? 1.3 : 0.7)
+                                                .stroke(chosen ? m.settingsAccentColor : Color.primary.opacity(0.10), lineWidth: chosen ? 1.3 : 0.7)
                                         )
                                 )
                             }
@@ -3223,9 +3298,207 @@ public struct SettingsView: View {
 
     private var appearanceTab: some View {
         Group {
+            Card("Цветовая тема поверхности и акцентный цвет") {
+                // Живой мини-макет раскрытого острова прямо внутри карточки настроек
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.split.2x1")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(m.accentColor)
+                        Text("Окна")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(IslandPalette.inkPrimary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(m.accentColor.opacity(0.20))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .stroke(m.accentColor, lineWidth: 1.2)
+                            )
+                    )
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "network")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(IslandPalette.iconNeutral)
+                        Text("localhost")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(IslandPalette.inkSecondary)
+                        Text(verbatim: ":3000")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundColor(m.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(m.accentColor.opacity(0.15))
+                            )
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                            .fill(m.theme.cellFillColor)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                    .stroke(m.theme.rimColor.opacity(0.45), lineWidth: 0.75)
+                            )
+                    )
+
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(m.theme.title) · \(m.accentPreset.title)")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(IslandPalette.inkPrimary)
+                        Text(m.islandHidden ? "Остров скрыт (⌃⌥H)" : "Живое превью активно сверху")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(IslandPalette.inkMuted)
+                    }
+
+                    EqualizerView(active: true, accent: m.waveformColor, maxHeight: 17, style: m.eqStyle)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [m.theme.topFillColor, m.theme.fillColor],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(m.theme == .classic ? m.accentColor.opacity(0.45) : m.theme.borderColor, lineWidth: 1.1)
+                        )
+                        .overlay(alignment: .bottom) {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [m.accentColor.opacity(0.0), m.accentColor.opacity(0.55), m.accentColor.opacity(0.0)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: 190, height: 1.2)
+                        }
+                )
+
+                Text("Тема поверхности")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(.secondary)
+
+                HStack(spacing: 8) {
+                    ForEach(IslandTheme.allCases) { t in
+                        let selected = m.theme == t
+                        Button {
+                            m.selectTheme(t)
+                        } label: {
+                            HStack(spacing: 7) {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [t.topFillColor, t.fillColor],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(width: 24, height: 16)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .stroke(t == .classic ? Color.white.opacity(0.32) : t.rimColor, lineWidth: 1.0)
+                                    )
+                                Text(t.title)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(m.settingsAccentColor)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 7)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selected ? m.settingsAccentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(selected ? m.settingsAccentColor : Color.primary.opacity(0.12), lineWidth: selected ? 1.4 : 0.75)
+                                    )
+                            )
+                            .background(PointerCursorArea(.pointingHand))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("Акцентный цвет")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(.secondary)
+
+                let allAccents = IslandAccent.allCases
+                let accentRows = [Array(allAccents.prefix(4)), Array(allAccents.dropFirst(4))]
+                VStack(spacing: 6) {
+                    ForEach(0..<accentRows.count, id: \.self) { rIdx in
+                        HStack(spacing: 8) {
+                            ForEach(accentRows[rIdx]) { acc in
+                                let selected = m.accentPreset == acc
+                                Button {
+                                    m.selectAccent(acc.rawValue)
+                                } label: {
+                                    HStack(spacing: 7) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(Color.black.opacity(0.82))
+                                                .frame(width: 16, height: 16)
+                                            Circle()
+                                                .fill(acc.color)
+                                                .frame(width: 12, height: 12)
+                                        }
+                                        Text(acc.title)
+                                            .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundColor(m.settingsAccentColor)
+                                        }
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 6.5)
+                                    .frame(maxWidth: .infinity)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(selected ? m.settingsAccentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .stroke(selected ? m.settingsAccentColor : Color.primary.opacity(0.12), lineWidth: selected ? 1.4 : 0.75)
+                                            )
+                                    )
+                                    .background(PointerCursorArea(.pointingHand))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                Toggle("Окрашивать эквалайзер и бейдж плеера в тон обложки трека (вместо акцентного цвета)", isOn: $m.autoTintWaveform)
+                    .font(.system(size: 12))
+            }
+
             Card("Живой эквалайзер в такт музыке (выбор стиля)") {
                 HStack {
-                    Toggle("Показывать эквалайзер при воспроизведении", isOn: $m.showEQ)
+                    Toggle("Показывать эквалайзер на острове", isOn: $m.showEQ)
                     Spacer()
                     Text(audioBeat.liveAudioActive ? "Системный звук CoreAudio активен" : "Режим: ожидание музыки / адаптивный бит")
                         .font(.caption)
@@ -3241,8 +3514,18 @@ public struct SettingsView: View {
                             VStack(spacing: 8) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.black)
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [m.theme.topFillColor, m.theme.fillColor],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        )
                                         .frame(height: 36)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(m.theme == .classic ? Color.white.opacity(0.16) : m.theme.borderColor, lineWidth: 0.8)
+                                        )
                                     EqualizerView(active: true, accent: m.waveformColor, maxHeight: 19, style: st)
                                 }
                                 HStack(spacing: 4) {
@@ -3255,17 +3538,17 @@ public struct SettingsView: View {
                             .frame(maxWidth: .infinity)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(selected ? m.accentColor.opacity(0.16) : Color.primary.opacity(0.04))
+                                    .fill(selected ? m.settingsAccentColor.opacity(0.15) : Color.primary.opacity(0.04))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(selected ? m.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 1.4 : 0.7)
+                                            .stroke(selected ? m.settingsAccentColor : Color.primary.opacity(0.10), lineWidth: selected ? 1.4 : 0.7)
                                     )
                             )
+                            .background(PointerCursorArea(.pointingHand))
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                Toggle("Окрашивать эквалайзер в доминирующий тон обложки трека", isOn: $m.autoTintWaveform)
                 Toggle("Показывать обложку и эквалайзер по бокам выреза в свёрнутом виде", isOn: $m.showWings)
             }
 
@@ -3291,7 +3574,7 @@ public struct SettingsView: View {
                 if m.autoHideInGames && gameDetector.isFullscreenOrGameActive && !gameDetector.activeReason.isEmpty {
                     Text("Сейчас активно автоскрытие (\(gameDetector.activeReason)). Нажмите \(m.hotKeyPreset.title), чтобы временно вызвать остров поверх.")
                         .font(.caption)
-                        .foregroundColor(m.accentColor)
+                        .foregroundColor(m.settingsAccentColor)
                 }
                 Divider()
                 Toggle("Запускать MyNotch автоматически при входе в систему (после перезагрузки Mac)", isOn: Binding(
@@ -3302,24 +3585,6 @@ public struct SettingsView: View {
                     }))
                 Toggle("Показывать иконку MyNotch в строке меню macOS (для быстрого доступа и выхода)", isOn: $m.showMenuBarIcon)
                 Divider()
-                HStack {
-                    Text("Тема поверхности").frame(width: 140, alignment: .leading)
-                    Picker("", selection: $m.themeRaw) {
-                        ForEach(IslandTheme.allCases) { t in Text(t.title).tag(t.rawValue) }
-                    }
-                }
-                HStack {
-                    Text("Акцентный цвет").frame(width: 140, alignment: .leading)
-                    Picker("", selection: $m.accent) {
-                        Text("Зелёный").tag("green")
-                        Text("Синий").tag("blue")
-                        Text("Оранжевый").tag("orange")
-                        Text("Розовый").tag("pink")
-                        Text("Фиолетовый").tag("purple")
-                        Text("Красный").tag("red")
-                        Text("Белый").tag("white")
-                    }
-                }
                 HStack {
                     Text("Монитор").frame(width: 140, alignment: .leading)
                     Picker("", selection: $m.monitor) {
@@ -3363,7 +3628,7 @@ public struct SettingsView: View {
                     Slider(value: $m.uiScale, in: 0.85...1.75, step: 0.05)
                     Text("\(Int((m.uiScale * 100).rounded()))%")
                         .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(m.accentColor)
+                        .foregroundColor(m.settingsAccentColor)
                         .frame(width: 55, alignment: .trailing)
                 }
                 HStack(spacing: 6) {
@@ -3423,7 +3688,7 @@ public struct SettingsView: View {
                         ForEach(devices.info.connectedDevices) { dev in
                             HStack(spacing: 8) {
                                 Image(systemName: dev.kind.symbolName)
-                                    .foregroundColor(dev.isLowBattery ? .orange : m.accentColor)
+                                    .foregroundColor(dev.isLowBattery ? .orange : m.settingsAccentColor)
                                     .frame(width: 18)
                                 Text(dev.name).font(.system(size: 12.5, weight: .medium))
                                 Text(dev.connected ? "подключено" : "рядом")
@@ -3501,7 +3766,7 @@ public struct SettingsView: View {
                                         } label: {
                                             HStack(spacing: 4) {
                                                 Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundColor(enabled ? m.accentColor : .secondary)
+                                                    .foregroundColor(enabled ? m.settingsAccentColor : .secondary)
                                                 Text(cal.title).font(.system(size: 11.5))
                                             }
                                             .padding(.horizontal, 8)
@@ -3519,7 +3784,7 @@ public struct SettingsView: View {
                         } else {
                             ForEach(Array(calendar.upcomingMeetings.prefix(4))) { ev in
                                 HStack {
-                                    Image(systemName: "calendar").foregroundColor(m.accentColor)
+                                    Image(systemName: "calendar").foregroundColor(m.settingsAccentColor)
                                     Text(ev.badgeText()).font(.system(size: 12, weight: .medium))
                                     Spacer()
                                     if !ev.calendarTitle.isEmpty {
@@ -3708,7 +3973,7 @@ public struct SettingsView: View {
                 if !quotas.statusMessage.isEmpty {
                     Text(quotas.statusMessage)
                         .font(.caption)
-                        .foregroundColor(m.accentColor)
+                        .foregroundColor(m.settingsAccentColor)
                 }
 
                 if !quotas.accounts.isEmpty {
@@ -3750,7 +4015,7 @@ public struct SettingsView: View {
                             }
                             if let ratio = q.usageRatio {
                                 ProgressView(value: ratio)
-                                    .tint(q.isNearLimit ? .orange : m.accentColor)
+                                    .tint(q.isNearLimit ? .orange : m.settingsAccentColor)
                             }
                             Text("\(q.status) · ключ: \(q.keyHint)")
                                 .font(.caption2)
@@ -3776,7 +4041,7 @@ public struct SettingsView: View {
                 if m.budget > 0 {
                     let ratio = min(1.0, m.spent / max(1, m.budget))
                     ProgressView(value: ratio)
-                        .tint(m.overBudget ? .red : m.accentColor)
+                        .tint(m.overBudget ? .red : m.settingsAccentColor)
                     Text("Расход: \(Int(m.spent.rounded())) из \(Int(m.budget.rounded())) \(m.budgetSymbol)/мес" + (m.overBudget ? " (превышен на \(Int((m.spent - m.budget).rounded())) \(m.budgetSymbol))" : ""))
                         .font(.footnote)
                         .foregroundColor(m.overBudget ? .orange : .secondary)

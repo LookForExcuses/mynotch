@@ -84,8 +84,16 @@ public final class Model: ObservableObject {
     @Published public var showClock: Bool { didSet { ud.set(showClock, forKey: "showClock") } }
     @Published public var showPomodoro: Bool { didSet { ud.set(showPomodoro, forKey: "showPomodoro") } }
     @Published public var showDownloads: Bool { didSet { ud.set(showDownloads, forKey: "showDownloads") } }
-    @Published public var themeRaw: String { didSet { ud.set(themeRaw, forKey: "theme") } }
-    @Published public var accent: String { didSet { ud.set(accent, forKey: "accent") } }
+    @Published public var themeRaw: String { didSet { ud.set(themeRaw, forKey: "theme"); onChange?() } }
+    @Published public var accent: String { didSet { ud.set(accent, forKey: "accent"); onChange?() } }
+    @Published public var settingsPreviewActive: Bool = false {
+        didSet {
+            if oldValue != settingsPreviewActive {
+                refresh()
+                onVisibilityChange?()
+            }
+        }
+    }
     @Published public var monitor: Int { didSet { ud.set(monitor, forKey: "monitor"); onScreenChange?() } }
     @Published public var hotKeyRaw: String { didSet { ud.set(hotKeyRaw, forKey: "hotKey"); onHotKeyChange?() } }
 
@@ -167,6 +175,8 @@ public final class Model: ObservableObject {
                 pinned = false
                 hover = false
                 expanded = false
+            } else {
+                refresh()
             }
             onVisibilityChange?()
         }
@@ -249,7 +259,20 @@ public final class Model: ObservableObject {
         self.width = min(1150, max(360, defaults.object(forKey: "width") as? Double ?? 500))
         self.height = min(650, max(160, defaults.object(forKey: "height") as? Double ?? 222))
         self.showWings = defaults.object(forKey: "showWings") as? Bool ?? true
-        self.autoTintWaveform = defaults.object(forKey: "autoTintWaveform") as? Bool ?? true
+        let savedAccent = defaults.string(forKey: "accent") ?? IslandAccent.green.rawValue
+        let migratedV094 = defaults.bool(forKey: "colorSettingsMigratedV094")
+        let initialAutoTint: Bool = {
+            if !migratedV094 {
+                defaults.set(true, forKey: "colorSettingsMigratedV094")
+                // Если пользователь уже выбирал свой акцентный цвет или настройка не трогалась вручную, не перекрываем акцент цветом обложки
+                if savedAccent != IslandAccent.green.rawValue || defaults.object(forKey: "autoTintWaveform") == nil {
+                    defaults.set(false, forKey: "autoTintWaveform")
+                    return false
+                }
+            }
+            return defaults.object(forKey: "autoTintWaveform") as? Bool ?? false
+        }()
+        self.autoTintWaveform = initialAutoTint
         self.showEQ = defaults.object(forKey: "showEQ") as? Bool ?? true
         self.eqStyleRaw = defaults.string(forKey: "eqStyle") ?? EqualizerStyle.bars.rawValue
         self.batteryStyleRaw = defaults.string(forKey: "batteryStyle") ?? BatteryDisplayStyle.rings.rawValue
@@ -318,6 +341,7 @@ public final class Model: ObservableObject {
     }
 
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
+    public var accentPreset: IslandAccent { IslandAccent(rawValue: accent) ?? .green }
     public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
     public var batteryStyle: BatteryDisplayStyle { BatteryDisplayStyle(rawValue: batteryStyleRaw) ?? .rings }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
@@ -445,6 +469,9 @@ public final class Model: ObservableObject {
     public func shouldDisplayIslandSurface(fullscreenOrGameActive: Bool) -> Bool {
         if islandHidden {
             return false
+        }
+        if settingsPreviewActive {
+            return true
         }
         if showOnlyOnHotKey {
             return pinned || hotkeyOpenHold || summonedByButton || expanded
@@ -647,14 +674,30 @@ public final class Model: ObservableObject {
     }
 
     public var accentColor: Color {
-        switch accent {
-        case "blue": return .blue
-        case "pink": return .pink
-        case "orange": return .orange
-        case "purple": return .purple
-        case "red": return .red
-        case "white": return .white
-        default: return .green
+        accentPreset.color
+    }
+
+    /// Адаптивный акцентный цвет для светлого/тёмного системного окна Настроек macOS.
+    public var settingsAccentColor: Color {
+        accentPreset.settingsColor
+    }
+
+    /// Явный выбор темы поверхности пользователем (в Настройках или контекстном меню).
+    public func selectTheme(_ newTheme: IslandTheme) {
+        if themeRaw != newTheme.rawValue {
+            themeRaw = newTheme.rawValue
+        }
+    }
+
+    /// Явный выбор акцентного цвета пользователем: сохраняет пресет и отключает перехват цвета обложкой трека,
+    /// чтобы эквалайзер, бейдж плеера и контур острова сразу окрасились в выбранный цвет.
+    public func selectAccent(_ rawValue: String) {
+        let valid = (IslandAccent(rawValue: rawValue) ?? .green).rawValue
+        if accent != valid {
+            accent = valid
+        }
+        if autoTintWaveform {
+            autoTintWaveform = false
         }
     }
 
@@ -707,7 +750,7 @@ public final class Model: ObservableObject {
     }
 
     public func refresh() {
-        let next = hover || pinned || resizing || dragHover || hotkeyOpenHold
+        let next = hover || pinned || resizing || dragHover || hotkeyOpenHold || (settingsPreviewActive && !islandHidden)
         if expanded != next {
             if resizing || !timersActive {
                 expanded = next
@@ -755,11 +798,17 @@ public final class Model: ObservableObject {
     }
 
     public func loadLog() {
-        guard let t = try? String(contentsOf: logURL, encoding: .utf8) else { log = []; return }
-        log = t.split(separator: "\n").suffix(30).reversed().compactMap { line in
+        guard let t = try? String(contentsOf: logURL, encoding: .utf8) else {
+            if !log.isEmpty { log = [] }
+            return
+        }
+        let nextLog: [String] = t.split(separator: "\n").suffix(30).reversed().compactMap { line in
             guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
             let at = (o["at"] as? String ?? "").prefix(16).replacingOccurrences(of: "T", with: " ")
             return "\(at)  \(o["by"] as? String ?? "?"): \(o["action"] as? String ?? "") \(o["name"] as? String ?? "")"
+        }
+        if log != nextLog {
+            log = nextLog
         }
     }
 
@@ -986,8 +1035,13 @@ public final class Model: ObservableObject {
 
     public func updateMusic() {
         let running = MusicService.runningPlayers()
-        playerRunning = !running.isEmpty
-        guard playerRunning else { nowPlaying = nil; return }
+        if playerRunning != !running.isEmpty {
+            playerRunning = !running.isEmpty
+        }
+        guard playerRunning else {
+            if nowPlaying != nil { nowPlaying = nil }
+            return
+        }
         guard expanded || nowPlaying == nil || (nowPlaying?.playing == true) || (tick % 2 == 0) else { return }
         let prefID = nowPlaying?.playerID
         let prevKey = lastArtTrackKey
@@ -1002,7 +1056,9 @@ public final class Model: ObservableObject {
             )
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.nowPlaying = res
+                if self.nowPlaying != res {
+                    self.nowPlaying = res
+                }
                 if let r = res {
                     self.lastArtTrackKey = "\(r.playerID):\(r.track):\(r.artist):\(r.artURL?.absoluteString ?? "")"
                     self.lastArtImage = r.artImage

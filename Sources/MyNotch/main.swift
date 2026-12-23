@@ -65,7 +65,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     var panel: IslandPanel!
     var petPanel: NSPanel!
     var statusItem: NSStatusItem?
@@ -333,16 +333,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer: false
             )
             w.title = "Настройки MyNotch"
+            w.delegate = self
             model.loadLog()
             w.contentView = NSHostingView(rootView: SettingsView(m: model))
             w.isReleasedWhenClosed = false
-            w.center()
             settingsWindow = w
         } else {
             model.loadLog()
         }
+
+        if let w = settingsWindow, let scr = screen {
+            let vis = scr.visibleFrame
+            let winSize = w.frame.size
+            let topReserved = max(248, model.effectiveExpandedHeight) + 14
+            let targetX = round(scr.frame.midX - winSize.width * 0.5)
+            let targetY = max(round(vis.minY + 12), round(scr.frame.maxY - topReserved - winSize.height))
+            w.setFrameOrigin(NSPoint(x: targetX, y: targetY))
+        }
+
+        model.settingsPreviewActive = true
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closed = notification.object as? NSWindow, closed === settingsWindow {
+            model.settingsPreviewActive = false
+        }
     }
 
     func pickScreen() {
