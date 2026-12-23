@@ -371,7 +371,7 @@ public final class Model: ObservableObject {
     }
 
     public var wingsVisible: Bool {
-        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowBanner
+        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowWingBadge
     }
 
     public var activeWingWidth: CGFloat {

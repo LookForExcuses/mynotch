@@ -1314,6 +1314,9 @@ public final class Updater: ObservableObject {
     @Published public var releaseSummary: String = ""
     @Published public var downloadURL: URL?
     @Published public var updateAvailable = false
+    @Published public var checking = false
+    @Published public var lastCheckedAt: Date?
+    @Published public var manualFeedbackVisible = false
     @Published public var statusText = ""
     @Published public var installing = false
     @Published public var dismissedVersion: String {
@@ -1321,10 +1324,14 @@ public final class Updater: ObservableObject {
     }
 
     public static let repo = "LookForExcuses/mynotch"
+    public static let cdnManifestURLString = "https://mynotch.vercel.app/version.json"
+    public static let cdnZipURLString = "https://mynotch.vercel.app/downloads/MyNotch.zip"
 
     private let defaults: UserDefaults
     private let lastNotifiedKey = "lastNotifiedUpdateVersion"
     private let dismissedKey = "dismissedUpdateVersion"
+    private var feedbackDismissWorkItem: DispatchWorkItem?
+    public var onBannerVisibilityChange: (() -> Void)?
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -1335,56 +1342,176 @@ public final class Updater: ObservableObject {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? AppVersion.current
     }
 
-    public var shouldShowBanner: Bool {
+    /// Должна ли гореть зелёная метка обновления на свёрнутых ушках выреза (только при реальном выходе новой версии или установке).
+    public var shouldShowWingBadge: Bool {
         if installing { return true }
         guard updateAvailable, let latest = latestVersion else { return false }
         return latest != dismissedVersion
     }
 
-    public func dismissBannerForCurrentLatest() {
-        if let latest = latestVersion {
-            dismissedVersion = latest
-        }
+    /// Должна ли показываться информационная плашка внутри раскрытого острова (проверка, актуальность, новая сборка или установка).
+    public var shouldShowBanner: Bool {
+        if installing || checking || manualFeedbackVisible { return true }
+        return shouldShowWingBadge
     }
 
-    /// Проверяет выход свежего релиза на GitHub и при обнаружении показывает HUD у выреза + системный пуш.
-    public func check(userInitiated: Bool = false, isQuietNow: Bool = false) {
-        if userInitiated { statusText = "Проверяю GitHub…" }
-        guard let url = URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest") else { return }
-        var req = URLRequest(url: url)
+    public func dismissBannerForCurrentLatest() {
+        feedbackDismissWorkItem?.cancel()
+        if manualFeedbackVisible {
+            manualFeedbackVisible = false
+        }
+        if updateAvailable, let latest = latestVersion {
+            dismissedVersion = latest
+        }
+        onBannerVisibilityChange?()
+    }
+
+    private func scheduleManualFeedbackAutoHide(after seconds: TimeInterval = 7.0) {
+        feedbackDismissWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            if !self.installing && !self.checking && !self.updateAvailable && self.manualFeedbackVisible {
+                self.manualFeedbackVisible = false
+                self.onBannerVisibilityChange?()
+            }
+        }
+        feedbackDismissWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    /// Проверяет актуальность сборки в 1 клик: если вышла новая версия, сразу запускает автоматическое скачивание,
+    /// локальную переподпись (`codesign`), замену `/Applications/MyNotch.app` и перезапуск.
+    public func checkAndAutoInstallIfNewer() {
+        check(userInitiated: true, isQuietNow: false, autoInstallIfNewer: true)
+    }
+
+    /// Проверяет выход свежего релиза на GitHub (с автоматическим резервом через Vercel CDN `version.json` без лимитов API).
+    public func check(
+        userInitiated: Bool = false,
+        isQuietNow: Bool = false,
+        autoInstallIfNewer: Bool = false
+    ) {
+        guard !installing && !checking else { return }
+        if userInitiated {
+            feedbackDismissWorkItem?.cancel()
+            checking = true
+            manualFeedbackVisible = true
+            statusText = "Проверяю актуальность сборки…"
+            onBannerVisibilityChange?()
+        }
+        guard let ghURL = URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest") else {
+            checking = false
+            return
+        }
+        var req = URLRequest(url: ghURL)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.timeoutInterval = 12
-        URLSession.shared.dataTask(with: req) { data, _, err in
-            DispatchQueue.main.async {
-                if let err = err {
-                    if userInitiated { self.statusText = "Ошибка сети: \(err.localizedDescription)" }
-                    return
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        req.timeoutInterval = 9
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            guard let self = self else { return }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if err == nil, (200..<300).contains(code), let data = data, let parsed = Self.parseReleaseDetailedJSON(data) {
+                DispatchQueue.main.async {
+                    self.finishCheck(
+                        parsed: parsed,
+                        userInitiated: userInitiated,
+                        isQuietNow: isQuietNow,
+                        autoInstallIfNewer: autoInstallIfNewer
+                    )
                 }
-                guard let data = data,
-                      let parsed = Self.parseReleaseDetailedJSON(data) else {
-                    if userInitiated { self.statusText = "Не удалось прочитать ответ GitHub" }
-                    return
-                }
-                _ = self.applyDiscoveredRelease(
-                    tag: parsed.tag,
-                    assetURL: parsed.assetURL,
-                    summary: parsed.summary,
-                    localVersion: self.currentVersion,
+            } else {
+                // Резервный канал через CDN version.json (защита от лимита 60 запросов/час у публичного GitHub API)
+                self.fetchCDNVersionManifestFallback(
+                    primaryError: err,
                     userInitiated: userInitiated,
                     isQuietNow: isQuietNow,
-                    showHUD: { ver in
-                        SystemHUDService.shared.presentHUD(
-                            SystemHUDOverlay(kind: .updateAvailable, level: 1.0, title: "Доступен \(ver)"),
-                            duration: 5.5
-                        )
-                    },
-                    sendPush: { ver, sum in
-                        Notifier.sendUpdateAvailable(version: ver, summary: sum)
-                    }
+                    autoInstallIfNewer: autoInstallIfNewer
                 )
             }
         }.resume()
+    }
+
+    private func fetchCDNVersionManifestFallback(
+        primaryError: Error?,
+        userInitiated: Bool,
+        isQuietNow: Bool,
+        autoInstallIfNewer: Bool
+    ) {
+        let ts = Int(Date().timeIntervalSince1970)
+        guard let cdnURL = URL(string: "\(Self.cdnManifestURLString)?t=\(ts)") else {
+            DispatchQueue.main.async {
+                self.checking = false
+                if userInitiated {
+                    self.statusText = "Ошибка проверки: \(primaryError?.localizedDescription ?? "недоступен сервер")"
+                    self.scheduleManualFeedbackAutoHide(after: 6.0)
+                }
+                self.onBannerVisibilityChange?()
+            }
+            return
+        }
+        var req = URLRequest(url: cdnURL)
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        req.timeoutInterval = 9
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if err == nil, (200..<300).contains(code), let data = data, let parsed = Self.parseReleaseDetailedJSON(data) {
+                    self.finishCheck(
+                        parsed: parsed,
+                        userInitiated: userInitiated,
+                        isQuietNow: isQuietNow,
+                        autoInstallIfNewer: autoInstallIfNewer
+                    )
+                } else {
+                    self.checking = false
+                    if userInitiated {
+                        let msg = (err ?? primaryError)?.localizedDescription ?? "сервер обновлений недоступен"
+                        self.statusText = "Ошибка сети: \(msg)"
+                        self.scheduleManualFeedbackAutoHide(after: 6.0)
+                    }
+                    self.onBannerVisibilityChange?()
+                }
+            }
+        }.resume()
+    }
+
+    private func finishCheck(
+        parsed: (tag: String, assetURL: URL?, summary: String),
+        userInitiated: Bool,
+        isQuietNow: Bool,
+        autoInstallIfNewer: Bool
+    ) {
+        self.checking = false
+        self.lastCheckedAt = Date()
+        let foundNewer = self.applyDiscoveredRelease(
+            tag: parsed.tag,
+            assetURL: parsed.assetURL,
+            summary: parsed.summary,
+            localVersion: self.currentVersion,
+            userInitiated: userInitiated,
+            isQuietNow: isQuietNow,
+            showHUD: { ver in
+                SystemHUDService.shared.presentHUD(
+                    SystemHUDOverlay(kind: .updateAvailable, level: 1.0, title: "Доступен \(ver)"),
+                    duration: 5.5
+                )
+            },
+            sendPush: { ver, sum in
+                Notifier.sendUpdateAvailable(version: ver, summary: sum)
+            }
+        )
+        if foundNewer && autoInstallIfNewer {
+            self.installUpdate(force: false)
+        } else if !foundNewer && userInitiated {
+            self.manualFeedbackVisible = true
+            SystemHUDService.shared.presentHUD(
+                SystemHUDOverlay(kind: .updateAvailable, level: 1.0, title: "Актуально v\(self.currentVersion)"),
+                duration: 2.8
+            )
+            self.scheduleManualFeedbackAutoHide(after: 7.0)
+        }
+        self.onBannerVisibilityChange?()
     }
 
     @discardableResult
@@ -1411,7 +1538,7 @@ public final class Updater: ObservableObject {
                 }
             }
             self.statusText = summary.isEmpty
-                ? "Доступна версия \(tag) (сейчас \(localVersion))"
+                ? "Доступна версия \(tag) (сейчас v\(localVersion))"
                 : "Доступна версия \(tag): \(summary)"
 
             let prevNotified = self.defaults.string(forKey: self.lastNotifiedKey)
@@ -1423,7 +1550,7 @@ public final class Updater: ObservableObject {
                 }
             }
         } else if userInitiated {
-            self.statusText = "Установлена актуальная версия (\(localVersion))"
+            self.statusText = "Установлена актуальная сборка v\(localVersion)"
         }
         return self.updateAvailable
     }
@@ -1459,10 +1586,13 @@ public final class Updater: ObservableObject {
     }
 
     public static func parseReleaseDetailedJSON(_ data: Data) -> (tag: String, assetURL: URL?, summary: String)? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = obj["tag_name"] as? String else { return nil }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let rawTag = (obj["tag_name"] as? String) ?? (obj["version"] as? String)
+        guard let tag = rawTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty else { return nil }
         var zipURL: URL?
-        if let assets = obj["assets"] as? [[String: Any]] {
+        if let directZip = obj["zip_url"] as? String, let u = URL(string: directZip) {
+            zipURL = u
+        } else if let assets = obj["assets"] as? [[String: Any]] {
             for a in assets {
                 if let name = a["name"] as? String, name.hasSuffix(".zip"),
                    let s = a["browser_download_url"] as? String, let u = URL(string: s) {
@@ -1474,7 +1604,10 @@ public final class Updater: ObservableObject {
         if zipURL == nil {
             zipURL = URL(string: "https://github.com/\(repo)/releases/latest/download/MyNotch.zip")
         }
-        let summary = extractReleaseSummary(name: obj["name"] as? String, body: obj["body"] as? String)
+        let explicitSummary = (obj["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let summary = !explicitSummary.isEmpty
+            ? explicitSummary
+            : extractReleaseSummary(name: obj["name"] as? String, body: obj["body"] as? String)
         return (tag, zipURL, summary)
     }
 
@@ -1483,21 +1616,42 @@ public final class Updater: ObservableObject {
         return (detailed.tag, detailed.assetURL)
     }
 
-    public func installUpdate() {
-        guard let fallbackURL = downloadURL ?? URL(string: "https://github.com/\(Self.repo)/releases/latest/download/MyNotch.zip"),
-              !installing else { return }
+    /// Скачивает свежий пакет приложения, снимает карантин, локально переподписывает бандл (`codesign --force --deep --sign -`),
+    /// помещает его в `/Applications/MyNotch.app` и автоматически перезапускает приложение.
+    public func installUpdate(force: Bool = false) {
+        guard !installing else { return }
+        feedbackDismissWorkItem?.cancel()
+        checking = false
         installing = true
-        statusText = "Скачиваю свежую сборку…"
+        manualFeedbackVisible = true
+        statusText = force ? "Скачиваю и пересобираю актуальный пакет…" : "Скачиваю свежую сборку…"
+        onBannerVisibilityChange?()
 
-        let verQuery = (latestVersion ?? "").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let trackedURL = URL(string: "https://mynotch.vercel.app/api/download?src=updater&v=\(verQuery)") ?? fallbackURL
+        let ts = Int(Date().timeIntervalSince1970)
+        let ghReleaseZip = URL(string: "https://github.com/\(Self.repo)/releases/latest/download/MyNotch.zip")!
+        let cdnDirectZip = URL(string: "\(Self.cdnZipURLString)?t=\(ts)") ?? ghReleaseZip
+        let verQuery = (latestVersion ?? currentVersion).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let srcTag = force ? "updater_rebuild" : "updater"
+        let trackedURL = URL(string: "https://mynotch.vercel.app/api/download?src=\(srcTag)&v=\(verQuery)&t=\(ts)") ?? cdnDirectZip
+        let candidates: [URL] = {
+            var urls: [URL] = [trackedURL, cdnDirectZip]
+            if let custom = downloadURL, !urls.contains(custom) {
+                urls.append(custom)
+            }
+            if !urls.contains(ghReleaseZip) {
+                urls.append(ghReleaseZip)
+            }
+            return urls
+        }()
 
-        downloadArchiveWithFallback(primary: trackedURL, fallback: fallbackURL) { [weak self] tmpFile, err in
+        downloadArchiveChain(candidates: candidates, index: 0, lastError: nil) { [weak self] tmpFile, err in
             guard let self = self else { return }
             if let err = err {
                 DispatchQueue.main.async {
                     self.installing = false
                     self.statusText = "Ошибка скачивания: \(err.localizedDescription)"
+                    self.scheduleManualFeedbackAutoHide(after: 7.0)
+                    self.onBannerVisibilityChange?()
                 }
                 return
             }
@@ -1505,6 +1659,8 @@ public final class Updater: ObservableObject {
                 DispatchQueue.main.async {
                     self.installing = false
                     self.statusText = "Не удалось получить архив обновления"
+                    self.scheduleManualFeedbackAutoHide(after: 7.0)
+                    self.onBannerVisibilityChange?()
                 }
                 return
             }
@@ -1512,41 +1668,40 @@ public final class Updater: ObservableObject {
         }
     }
 
-    private func downloadArchiveWithFallback(
-        primary: URL,
-        fallback: URL,
+    private func downloadArchiveChain(
+        candidates: [URL],
+        index: Int,
+        lastError: Error?,
         completion: @escaping (URL?, Error?) -> Void
     ) {
-        URLSession.shared.downloadTask(with: primary) { tmpFile, resp, err in
+        guard index < candidates.count else {
+            completion(nil, lastError)
+            return
+        }
+        var req = URLRequest(url: candidates[index])
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        req.timeoutInterval = 25
+        URLSession.shared.downloadTask(with: req) { [weak self] tmpFile, resp, err in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 200
             if let tmpFile = tmpFile, err == nil, (200..<400).contains(code) {
-                // Важно: перемещаем временный файл до выхода из callback URLSession!
                 let safeTmp = FileManager.default.temporaryDirectory
                     .appendingPathComponent("mynotch-dl-\(UUID().uuidString).zip")
                 do {
                     try FileManager.default.moveItem(at: tmpFile, to: safeTmp)
-                    completion(safeTmp, nil)
-                    return
+                    let size = (try? FileManager.default.attributesOfItem(atPath: safeTmp.path)[.size] as? Int) ?? 0
+                    if size > 50_000 {
+                        completion(safeTmp, nil)
+                        return
+                    }
+                    try? FileManager.default.removeItem(at: safeTmp)
                 } catch {}
             }
-            guard primary != fallback else {
-                completion(nil, err)
-                return
-            }
-            URLSession.shared.downloadTask(with: fallback) { fbFile, _, fbErr in
-                guard let fbFile = fbFile, fbErr == nil else {
-                    completion(nil, fbErr ?? err)
-                    return
-                }
-                let safeTmp = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("mynotch-dl-\(UUID().uuidString).zip")
-                do {
-                    try FileManager.default.moveItem(at: fbFile, to: safeTmp)
-                    completion(safeTmp, nil)
-                } catch {
-                    completion(nil, error)
-                }
-            }.resume()
+            self?.downloadArchiveChain(
+                candidates: candidates,
+                index: index + 1,
+                lastError: err ?? lastError,
+                completion: completion
+            )
         }.resume()
     }
 
@@ -1571,9 +1726,13 @@ public final class Updater: ObservableObject {
             }
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: newExec.path)
 
+            // Если старая версия была открыта из Загрузок / .dmg / карантина AppTranslocation, сразу переносим в /Applications
             let currentBundle = Bundle.main.bundleURL
+            let currentLoc = AppInstallService.classifyBundlePath(currentBundle.path)
             let destApp: URL
-            if currentBundle.pathExtension == "app" && fm.isWritableFile(atPath: currentBundle.deletingLastPathComponent().path) {
+            if currentBundle.pathExtension == "app",
+               !currentLoc.needsMoveToApplications,
+               fm.isWritableFile(atPath: currentBundle.deletingLastPathComponent().path) {
                 destApp = currentBundle
             } else if fm.isWritableFile(atPath: "/Applications") {
                 destApp = URL(fileURLWithPath: "/Applications/MyNotch.app")
@@ -1588,6 +1747,16 @@ public final class Updater: ObservableObject {
             xattr.arguments = ["-dr", "com.apple.quarantine", newApp.path]
             try? xattr.run()
             xattr.waitUntilExit()
+
+            // Локальная ad-hoc переподпись бандла на Mac пользователя для чистого запуска без блокировок Gatekeeper
+            DispatchQueue.main.async {
+                self.statusText = "Переподписываю и устанавливаю сборку…"
+            }
+            let codesign = Process()
+            codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            codesign.arguments = ["--force", "--deep", "--sign", "-", newApp.path]
+            try? codesign.run()
+            codesign.waitUntilExit()
 
             if fm.fileExists(atPath: destApp.path) {
                 _ = try fm.replaceItemAt(destApp, withItemAt: newApp)
@@ -1611,6 +1780,8 @@ public final class Updater: ObservableObject {
             DispatchQueue.main.async {
                 self.installing = false
                 self.statusText = "Ошибка установки: \(error.localizedDescription)"
+                self.scheduleManualFeedbackAutoHide(after: 7.0)
+                self.onBannerVisibilityChange?()
             }
         }
     }

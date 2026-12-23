@@ -22,7 +22,7 @@
       <a class="brand" href="#hero" aria-label="MyNotch: к началу страницы">
         <img class="brand-icon" src="/assets/app-icon.png" width="30" height="30" fetchpriority="high" alt="Иконка MyNotch">
         <span class="brand-name">MyNotch</span>
-        <span class="brand-ver">v0.9.4</span>
+        <span class="brand-ver">v0.9.5</span>
       </a>
 
       <button id="menu-toggle" class="ghost-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
@@ -78,7 +78,7 @@
         </div>
 
         <div class="hero-meta-row">
-          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.4 · MIT</span>
+          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.5 · MIT</span>
           <span class="meta-dot" aria-hidden="true">·</span>
           <button id="open-verify-modal" class="text-link-btn" type="button">Если macOS блокирует запуск · SHA-256</button>
           <span class="meta-dot" aria-hidden="true">·</span>
@@ -166,7 +166,7 @@
               <div id="island-collapsed-layer" class="island-collapsed-layer">
                 <div class="wing-left">
                   <div id="wing-album-art" class="album-swatch swatch-sm" aria-hidden="true"></div>
-                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.4" hidden>⬇</span>
+                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.5" hidden>⬇</span>
                 </div>
                 <div class="hardware-camera-cutout" aria-hidden="true">
                   <span class="camera-optic"></span>
@@ -436,7 +436,7 @@
             </div>
             <div>
               <dt>Автотесты ядра</dt>
-              <dd>382 проверки</dd>
+              <dd>398 проверок</dd>
             </div>
             <div>
               <dt>Обновление сборки</dt>
@@ -569,7 +569,7 @@
   <div id="verify-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
     <div class="modal-sheet">
       <div class="modal-sheet-head">
-        <h2 id="verify-modal-title">Установка MyNotch v0.9.4 без блокировки macOS</h2>
+        <h2 id="verify-modal-title">Установка и обновление MyNotch v0.9.5</h2>
         <button id="close-verify-modal" class="ghost-btn modal-close-btn" type="button" aria-label="Закрыть окно">✕</button>
       </div>
       <p class="modal-copy-p">
@@ -593,9 +593,13 @@
         <button id="modal-xattr-copy-btn" class="ghost-btn modal-secondary-copy" type="button">Скопировать</button>
       </div>
 
+      <p class="modal-copy-p modal-subhead">
+        <strong>Уже скачивали MyNotch ранее? Как обновиться:</strong> в сборках <code>v0.8.8+</code> нажмите кнопку <code>↻</code> в шапке острова (или зелёную плашку обновления внутри острова, пункт в строке меню macOS либо «Проверить обновления» в Настройках). Для обновления любых ранних версий без потери буфера обмена, сниппетов и подписок в <code>~/.mynotch</code> достаточно выполнить команду <code>install.sh</code> из Способа 1 выше.
+      </p>
+
       <p class="modal-sha-box">
-        SHA-256 архива <code>MyNotch.zip</code> (v0.9.4):<br>
-        <code>72cefcaa4dbe1c2b6e168891c842e6610e4c5bdb73e70cba6e7b2e0890f0cc33</code>
+        SHA-256 архива <code>MyNotch.zip</code> (v0.9.5):<br>
+        <code>3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e</code>
       </p>
       <span id="modal-copy-status" class="modal-status-msg" role="status" aria-live="polite"></span>
     </div>
@@ -604,8 +608,8 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div class="footer-meta">
-        <strong>MyNotch v0.9.4 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
-        <span class="footer-sha">SHA-256: <code>72cefcaa4dbe1c2b6e168891c842e6610e4c5bdb73e70cba6e7b2e0890f0cc33</code></span>
+        <strong>MyNotch v0.9.5 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
+        <span class="footer-sha">SHA-256: <code>3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e</code></span>
       </div>
       <div class="footer-nav">
         <a href="#hero">Наверх</a>

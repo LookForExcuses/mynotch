@@ -2437,7 +2437,7 @@ public struct IslandView: View {
                     HStack(spacing: 0) {
                         HStack(spacing: 4) {
                             ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
-                            if updater.shouldShowBanner {
+                            if updater.shouldShowWingBadge {
                                 Image(systemName: "arrow.down.circle.fill")
                                     .font(.system(size: 10.5, weight: .bold))
                                     .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
@@ -2464,7 +2464,7 @@ public struct IslandView: View {
                     .padding(.horizontal, Model.topFillet)
                     .frame(width: m.collapsedWidth, height: notchH)
                     .transition(.opacity)
-                } else if updater.shouldShowBanner {
+                } else if updater.shouldShowWingBadge {
                     HStack(spacing: 0) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.down.circle.fill")
@@ -2522,31 +2522,47 @@ public struct IslandView: View {
 
                             Color.clear.frame(width: notchW, height: headerContentH)
 
-                            HStack(spacing: (lay.isCompactWidth ? 4 : 5.5) * s) {
+                            HStack(spacing: (lay.isCompactWidth ? 3.5 : 4.5) * s) {
                                 Spacer(minLength: 0)
-                                if updater.updateAvailable {
+                                let showUpdateBtn = updater.updateAvailable || updater.checking || updater.installing || lay.sideSlotWidth >= 92 * s
+                                if showUpdateBtn {
+                                    let updIcon: String = updater.updateAvailable
+                                        ? "arrow.down.circle.fill"
+                                        : ((updater.checking || updater.installing) ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
+                                    let updTint: Color = updater.updateAvailable
+                                        ? IslandPalette.appleGreen
+                                        : ((updater.checking || updater.installing) ? m.accentColor : Color.white.opacity(0.72))
+                                    let updHelp: String = updater.updateAvailable
+                                        ? "Доступна сборка \(updater.latestVersion ?? "") · Клик: скачать, пересобрать и перезапустить"
+                                        : ((updater.checking || updater.installing)
+                                            ? updater.statusText
+                                            : "Проверить актуальность сборки и обновиться (сейчас v\(updater.currentVersion))")
                                     TactileIconButton(
-                                        "arrow.down.circle.fill",
-                                        size: 10.5 * s,
-                                        pad: (lay.isCompactWidth ? 3.8 : 4.5) * s,
-                                        tint: Color(red: 0.19, green: 0.84, blue: 0.29),
-                                        helpText: "Установить \(updater.latestVersion ?? "обновление") и перезапустить в 1 клик"
+                                        updIcon,
+                                        size: 10.2 * s,
+                                        pad: (lay.isCompactWidth ? 3.5 : 4.2) * s,
+                                        tint: updTint,
+                                        helpText: updHelp
                                     ) {
-                                        updater.installUpdate()
+                                        if updater.updateAvailable {
+                                            updater.installUpdate()
+                                        } else {
+                                            updater.checkAndAutoInstallIfNewer()
+                                        }
                                     }
                                 }
-                                TactileIconButton("gearshape.fill", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: Color.white.opacity(0.72), helpText: "Настройки MyNotch") {
+                                TactileIconButton("gearshape.fill", size: 10.2 * s, pad: (lay.isCompactWidth ? 3.5 : 4.2) * s, tint: Color.white.opacity(0.72), helpText: "Настройки MyNotch") {
                                     onOpenSettings()
                                 }
-                                if !lay.isCompactWidth {
-                                    TactileIconButton("eye.slash", size: 10 * s, pad: 4.3 * s, tint: Color.white.opacity(0.72), helpText: "Скрыть остров с экрана (\(m.hideHotKeyPreset.title))") {
+                                if lay.sideSlotWidth >= 122 * s {
+                                    TactileIconButton("eye.slash", size: 9.8 * s, pad: 4.0 * s, tint: Color.white.opacity(0.72), helpText: "Скрыть остров с экрана (\(m.hideHotKeyPreset.title))") {
                                         m.toggleManualIslandHidden()
                                     }
                                 }
-                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.72), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
+                                TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.2 * s, pad: (lay.isCompactWidth ? 3.5 : 4.2) * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.72), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
                                     m.pinned.toggle()
                                 }
-                                TactileIconButton("power", size: 10 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: Color.white.opacity(0.72), helpText: "Свернуть остров, автозапуск или выйти из MyNotch") {
+                                TactileIconButton("power", size: 9.8 * s, pad: (lay.isCompactWidth ? 3.5 : 4.2) * s, tint: Color.white.opacity(0.72), helpText: "Меню MyNotch: обновления, автозапуск, скрытие и выход") {
                                     if let onOpenPowerMenu = onOpenPowerMenu {
                                         onOpenPowerMenu()
                                     } else {
@@ -2605,30 +2621,72 @@ public struct IslandView: View {
                             .padding(.horizontal, 16 * s)
                         }
 
-                        // Заметная плашка обновления сборки в 1 клик прямо внутри острова
+                        // Плашка проверки актуальности, автообновления и пересборки прямо внутри острова
                         if updater.shouldShowBanner {
+                            let isError = updater.statusText.hasPrefix("Ошибка") || updater.statusText.hasPrefix("Не удалось")
+                            let bannerTint: Color = isError
+                                ? IslandPalette.warningAmber
+                                : ((updater.updateAvailable || !updater.checking) ? IslandPalette.appleGreen : m.accentColor)
+                            let bannerIcon: String = {
+                                if updater.installing || updater.checking { return "arrow.triangle.2.circlepath.circle.fill" }
+                                if isError { return "exclamationmark.triangle.fill" }
+                                if updater.updateAvailable { return "arrow.down.circle.fill" }
+                                return "checkmark.circle.fill"
+                            }()
+                            let bannerText: String = {
+                                if updater.installing || updater.checking {
+                                    return updater.statusText.isEmpty ? "Проверяю и обновляю сборку…" : updater.statusText
+                                }
+                                if updater.updateAvailable {
+                                    return "Вышло обновление \(updater.latestVersion ?? "") · Обновить в 1 клик"
+                                }
+                                return updater.statusText.isEmpty
+                                    ? "Установлена актуальная сборка v\(updater.currentVersion)"
+                                    : updater.statusText
+                            }()
+
                             HStack(spacing: 8 * s) {
                                 Button {
-                                    updater.installUpdate()
+                                    if updater.updateAvailable {
+                                        updater.installUpdate()
+                                    } else if !updater.installing && !updater.checking {
+                                        updater.checkAndAutoInstallIfNewer()
+                                    }
                                 } label: {
                                     HStack(spacing: 6 * s) {
-                                        Image(systemName: updater.installing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.down.circle.fill")
-                                            .font(.system(size: 12.5 * s, weight: .bold))
-                                            .foregroundColor(Color(red: 0.19, green: 0.84, blue: 0.29))
-                                        Text(
-                                            updater.installing
-                                                ? (updater.statusText.isEmpty ? "Скачиваю и обновляю сборку…" : updater.statusText)
-                                                : "Вышло обновление \(updater.latestVersion ?? "") · Обновить в 1 клик"
-                                        )
-                                        .font(.system(size: 11 * s, weight: .semibold))
-                                        .foregroundColor(.white)
-                                        .lineLimit(1)
+                                        Image(systemName: bannerIcon)
+                                            .font(.system(size: 12 * s, weight: .bold))
+                                            .foregroundColor(bannerTint)
+                                        Text(bannerText)
+                                            .font(.system(size: 10.5 * s, weight: .semibold))
+                                            .foregroundColor(IslandPalette.inkPrimary)
+                                            .lineLimit(1)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(updater.installing)
-                                .help(updater.releaseSummary.isEmpty ? "Скачать свежую сборку, заменить MyNotch.app и перезапустить с сохранением всех настроек" : updater.releaseSummary)
+                                .background(PointerCursorArea(.pointingHand))
+                                .disabled(updater.installing || updater.checking)
+                                .help(updater.releaseSummary.isEmpty ? "Проверить или скачать свежую сборку, переподписать и перезапустить MyNotch" : updater.releaseSummary)
+
+                                if !updater.installing && !updater.checking && !updater.updateAvailable {
+                                    Button {
+                                        updater.installUpdate(force: true)
+                                    } label: {
+                                        Text("Пересобрать")
+                                            .font(.system(size: 9.5 * s, weight: .semibold))
+                                            .foregroundColor(IslandPalette.inkPrimary)
+                                            .padding(.horizontal, 7 * s)
+                                            .padding(.vertical, 2.5 * s)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 5 * s, style: .continuous)
+                                                    .fill(Color.white.opacity(0.14))
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .background(PointerCursorArea(.pointingHand))
+                                    .help("Скачать актуальный пакет заново, снять карантин, переподписать через codesign и перезапустить")
+                                }
 
                                 if !updater.installing {
                                     Button {
@@ -2640,16 +2698,18 @@ public struct IslandView: View {
                                             .padding(3 * s)
                                     }
                                     .buttonStyle(.plain)
-                                    .help("Скрыть уведомление для этой версии")
+                                    .background(PointerCursorArea(.pointingHand))
+                                    .help("Скрыть плашку")
                                 }
                             }
                             .padding(.horizontal, 11 * s)
-                            .padding(.vertical, 5.5 * s)
+                            .padding(.vertical, 5 * s)
                             .background(
-                                Capsule()
-                                    .fill(Color(red: 0.19, green: 0.84, blue: 0.29).opacity(0.20))
+                                RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+                                    .fill(bannerTint.opacity(0.16))
                                     .overlay(
-                                        Capsule().stroke(Color(red: 0.19, green: 0.84, blue: 0.29).opacity(0.62), lineWidth: 1.0)
+                                        RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+                                            .stroke(bannerTint.opacity(0.58), lineWidth: 0.95)
                                     )
                             )
                             .padding(.horizontal, 16 * s)
@@ -2943,6 +3003,20 @@ public struct IslandView: View {
                 QuotaService.shared.refreshAll()
             }
             Divider()
+            Button(
+                updater.updateAvailable
+                    ? "Установить обновление \(updater.latestVersion ?? "") и перезапустить"
+                    : "Проверить обновления и актуальность (v\(updater.currentVersion))"
+            ) {
+                if updater.updateAvailable {
+                    updater.installUpdate()
+                } else {
+                    updater.checkAndAutoInstallIfNewer()
+                }
+            }
+            Button("Пересобрать и переустановить актуальную сборку") {
+                updater.installUpdate(force: true)
+            }
             Button("Настройки…") { onOpenSettings() }
             Button("Выйти") { NSApp.terminate(nil) }
         }
@@ -3057,12 +3131,38 @@ public struct SettingsView: View {
                             Text("v\(updater.currentVersion)")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundColor(.secondary)
+                            if updater.updateAvailable, let latest = updater.latestVersion {
+                                Text("доступна \(latest)")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundColor(.green)
+                            }
                         }
-                        Text("Питомцы: \(m.petSelection.title) · BT: \(devices.info.connectedDevices.count) устр. · API-квот: \(quotas.accounts.count) · хоткей \(m.hotKeyPreset.title)")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
+                        Text(
+                            !updater.statusText.isEmpty
+                                ? updater.statusText
+                                : "Питомцы: \(m.petSelection.title) · BT: \(devices.info.connectedDevices.count) устр. · API-квот: \(quotas.accounts.count) · хоткей \(m.hotKeyPreset.title)"
+                        )
+                        .font(.system(size: 11.5))
+                        .foregroundColor(updater.updateAvailable ? .green : .secondary)
+                        .lineLimit(1)
                     }
                     Spacer()
+                    Button(
+                        updater.installing
+                            ? "Обновляю…"
+                            : (updater.checking
+                                ? "Проверяю…"
+                                : (updater.updateAvailable ? "Обновить до \(updater.latestVersion ?? "")" : "Проверить обновления"))
+                    ) {
+                        if updater.updateAvailable {
+                            updater.installUpdate()
+                        } else {
+                            updater.checkAndAutoInstallIfNewer()
+                        }
+                    }
+                    .disabled(updater.installing || updater.checking)
+                    .help("Проверить выход новой сборки на GitHub и CDN и автоматически обновить MyNotch.app в 1 клик")
+
                     Button(m.islandHidden ? "Вернуть остров" : (m.pinned ? "Открепить остров" : "Показать остров")) {
                         m.handlePrimaryIslandButton(fullscreenOrGameActive: gameDetector.isFullscreenOrGameActive)
                     }
@@ -4116,17 +4216,26 @@ public struct SettingsView: View {
                     }
                 }
                 Divider()
-                Toggle("Проверять выход новых релизов на GitHub при запуске", isOn: $m.updatesOn)
+                Toggle("Проверять выход новых релизов автоматически при запуске и пробуждении Mac", isOn: $m.updatesOn)
                 Toggle("Анонимная статистика установок (только версия и модель чипа)", isOn: $m.telemetryOn)
-                HStack {
-                    Button("Проверить обновления") { updater.check(userInitiated: true) }
-                        .disabled(updater.installing)
+                HStack(spacing: 8) {
+                    Button(updater.checking ? "Проверяю…" : "Проверить и обновить автоматически") {
+                        updater.checkAndAutoInstallIfNewer()
+                    }
+                    .disabled(updater.installing || updater.checking)
+
                     if updater.updateAvailable {
-                        Button("Установить \(updater.latestVersion ?? "") и перезапустить") {
+                        Button("Установить \(updater.latestVersion ?? "") сейчас") {
                             updater.installUpdate()
                         }
                         .disabled(updater.installing)
                     }
+
+                    Button("Пересобрать и переустановить сборку") {
+                        updater.installUpdate(force: true)
+                    }
+                    .disabled(updater.installing || updater.checking)
+                    .help("Принудительно скачать актуальный релиз без кеша, снять карантин, переподписать бандл локально и заменить /Applications/MyNotch.app с сохранением всех настроек")
                 }
                 if !updater.statusText.isEmpty {
                     Text(updater.statusText).font(.footnote).foregroundColor(updater.updateAvailable ? .green : .secondary)

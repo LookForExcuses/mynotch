@@ -1384,7 +1384,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "0.9.4", "AppVersion bumped to 0.9.4")
+    expect(AppVersion.current == "0.9.5", "AppVersion bumped to 0.9.5")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -1846,6 +1846,71 @@ run("Color Settings v0.9.4: Themes, 7 WCAG Accents, Auto-Tint Override & Live Se
     m.loadLog()
     _ = cancellable
     expect(pubSignals == 0, "repeated loadLog() with unchanged file emits 0 @Published churn signals")
+}
+
+// 34. Видимая кнопка проверки обновлений, резервный CDN-манифест version.json и разделение индикации ушек/плашки v0.9.5
+run("One-Click Update Check, CDN version.json Manifest Fallback & Wing/Banner State Separation v0.9.5") {
+    let suiteName = "io.github.lookforexcuses.mynotch.updater95.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    // 1) Парсинг резервного CDN-манифеста version.json (на случай лимита 60 req/hr у публичного GitHub API)
+    let cdnJSON = """
+    {
+      "version": "v0.9.5",
+      "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
+      "summary": "Видимая кнопка проверки актуальности и автообновления в 1 клик"
+    }
+    """.data(using: .utf8)!
+    let parsedCDN = Updater.parseReleaseDetailedJSON(cdnJSON)
+    expect(parsedCDN?.tag == "v0.9.5", "parseReleaseDetailedJSON reads version field from CDN version.json")
+    expect(parsedCDN?.assetURL?.absoluteString == "https://mynotch.vercel.app/downloads/MyNotch.zip", "parseReleaseDetailedJSON reads direct zip_url from CDN version.json")
+    expect(parsedCDN?.summary == "Видимая кнопка проверки актуальности и автообновления в 1 клик", "parseReleaseDetailedJSON reads explicit summary from CDN version.json")
+
+    // 2) Разделение shouldShowBanner (внутри раскрытого острова) и shouldShowWingBadge (ушки свёрнутого выреза)
+    let upd = Updater(defaults: ud)
+    expect(upd.shouldShowBanner == false && upd.shouldShowWingBadge == false, "idle updater hides both banner and wing badge")
+
+    upd.manualFeedbackVisible = true
+    upd.applyDiscoveredRelease(
+        tag: "v0.9.5",
+        assetURL: parsedCDN?.assetURL,
+        summary: parsedCDN?.summary ?? "",
+        localVersion: "0.9.5",
+        userInitiated: true
+    )
+    expect(upd.updateAvailable == false, "0.9.5 vs 0.9.5 recognized as up-to-date")
+    expect(upd.statusText == "Установлена актуальная сборка v0.9.5", "user-initiated check reports clear up-to-date message")
+    expect(upd.shouldShowBanner == true, "expanded island shows manual up-to-date confirmation banner with Rebuild option")
+    expect(upd.shouldShowWingBadge == false, "collapsed wings stay clean when build is already up-to-date")
+
+    upd.dismissBannerForCurrentLatest()
+    expect(upd.manualFeedbackVisible == false && upd.shouldShowBanner == false, "closing manual feedback hides banner cleanly")
+
+    // 3) При обнаружении новой сборки загораются и ушки, и баннер; повторный ручной клик снимает прежний snooze
+    upd.applyDiscoveredRelease(
+        tag: "v0.9.6",
+        assetURL: parsedCDN?.assetURL,
+        summary: "Новое обновление",
+        localVersion: "0.9.5",
+        userInitiated: false
+    )
+    expect(upd.updateAvailable == true && upd.shouldShowWingBadge == true && upd.shouldShowBanner == true, "new release enables both wing badge and island banner")
+    upd.dismissBannerForCurrentLatest()
+    expect(upd.shouldShowWingBadge == false && upd.shouldShowBanner == false, "dismissing hides update badge for snoozed tag")
+    upd.applyDiscoveredRelease(
+        tag: "v0.9.6",
+        assetURL: parsedCDN?.assetURL,
+        summary: "Новое обновление",
+        localVersion: "0.9.5",
+        userInitiated: true
+    )
+    expect(upd.shouldShowWingBadge == true && upd.shouldShowBanner == true, "manual check un-dismisses snoozed update banner")
+
+    // 4) Валидность всех SF Symbols, используемых кнопкой и плашкой обновлений
+    for sym in ["arrow.triangle.2.circlepath", "arrow.triangle.2.circlepath.circle.fill", "arrow.down.circle.fill", "checkmark.circle.fill"] {
+        expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "valid macOS SF Symbol for updater UI: \(sym)")
+    }
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

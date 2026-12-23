@@ -435,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: "MyNotch")
+        appMenu.addItem(withTitle: "Проверить обновления…", action: #selector(checkUpdatesFromMenu), keyEquivalent: "u")
         appMenu.addItem(withTitle: "Настройки MyNotch…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         appMenu.addItem(withTitle: "Свернуть остров", action: #selector(collapseIslandFromMenu), keyEquivalent: "w")
         appMenu.addItem(.separator())
@@ -485,6 +486,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let header = NSMenuItem(title: "MyNotch v\(ver)", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
+
+        let updTitle: String = {
+            if Updater.shared.installing {
+                return "Обновление устанавливается…"
+            }
+            if Updater.shared.checking {
+                return "Проверяю актуальность сборки…"
+            }
+            if Updater.shared.updateAvailable, let latest = Updater.shared.latestVersion {
+                return "Установить обновление \(latest) и перезапустить"
+            }
+            return "Проверить обновления и обновиться…"
+        }()
+        let updItem = NSMenuItem(title: updTitle, action: #selector(checkUpdatesFromMenu), keyEquivalent: "u")
+        updItem.target = self
+        updItem.isEnabled = !Updater.shared.installing && !Updater.shared.checking
+        menu.addItem(updItem)
+
+        let rebuildItem = NSMenuItem(title: "Пересобрать и переустановить актуальную сборку", action: #selector(forceRebuildFromMenu), keyEquivalent: "")
+        rebuildItem.target = self
+        rebuildItem.isEnabled = !Updater.shared.installing && !Updater.shared.checking
+        menu.addItem(rebuildItem)
+
         menu.addItem(.separator())
 
         let pinTitle = (!isIslandSurfaceVisibleNow || (!model.pinned && !model.expanded))
@@ -608,6 +632,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         _ = AppInstallService.shared.installToApplicationsAndRelaunch()
     }
 
+    @objc private func checkUpdatesFromMenu() {
+        if Updater.shared.updateAvailable {
+            Updater.shared.installUpdate()
+        } else {
+            Updater.shared.checkAndAutoInstallIfNewer()
+        }
+    }
+
+    @objc private func forceRebuildFromMenu() {
+        Updater.shared.installUpdate(force: true)
+    }
+
     @objc private func openSettingsFromMenu() {
         showSettings()
     }
@@ -725,6 +761,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         startHoverMonitors()
 
         SystemHUDService.shared.onHUDVisibilityChange = { [weak self] in
+            self?.applyFrame()
+        }
+        Updater.shared.onBannerVisibilityChange = { [weak self] in
             self?.applyFrame()
         }
         SystemHUDService.shared.start()

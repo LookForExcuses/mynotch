@@ -2,7 +2,7 @@
 # Собирает MyNotch.app и MyNotch.zip в папке dist/. Нужны только Command Line Tools (xcode-select --install).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.9.4}"
+VERSION="${1:-0.9.5}"
 swift build -c release --product MyNotch
 APP="dist/MyNotch.app"
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

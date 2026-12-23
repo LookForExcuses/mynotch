@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -8,9 +9,21 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 
 class WebSiteQualityTests(unittest.TestCase):
     def test_no_em_dashes_in_web_assets(self):
-        for name in ("index.html", "styles.css", "app.js"):
+        for name in ("index.html", "styles.css", "app.js", "version.json"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("\u2014", text, f"Found forbidden em dash in {name}")
+
+    def test_version_json_manifest_matches_zip_and_html(self):
+        manifest_path = WEB / "version.json"
+        self.assertTrue(manifest_path.exists(), "web/version.json missing")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        zip_path = WEB / "downloads" / "MyNotch.zip"
+        digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+        self.assertEqual(manifest.get("sha256"), digest, "version.json sha256 must match MyNotch.zip")
+        tag = manifest.get("tag_name", "")
+        self.assertTrue(tag.startswith("v0."), f"Unexpected tag_name in version.json: {tag}")
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn(tag, html, "version.json tag_name must match web/index.html")
 
     def test_anchor_links_resolve_to_existing_ids(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")

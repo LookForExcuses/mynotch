@@ -1,0 +1,7 @@
+{
+  "tag_name": "v0.9.5",
+  "version": "0.9.5",
+  "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
+  "sha256": "3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e",
+  "summary": "Видимая кнопка проверки актуальности и автообновления в шапке острова, Настройках и строке меню"
+}
