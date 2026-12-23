@@ -1383,7 +1383,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "0.9.1", "AppVersion bumped to 0.9.1")
+    expect(AppVersion.current == "0.9.2", "AppVersion bumped to 0.9.2")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -1463,6 +1463,204 @@ run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Pers
     m.showMenuBarIcon = true
     m.apply(exported)
     expect(m.showMenuBarIcon == false, "showMenuBarIcon round-trips through backup export/import")
+}
+
+// 31. Совместимость со снегом (Snowtop height <= 60 в свёрнутом виде), автоскрытие в играх и показ острова по кнопке (v0.9.2)
+run("Snowtop Window Geometry Compatibility, Game/Fullscreen Auto-Hide & Button-Only Island Mode") {
+    // 1) Свёрнутая панель и верхний холст питомцев обязаны иметь высоту строго <= 60 pt (порог Snowtop `r.height > 60`)
+    for notchH: CGFloat in [30, 32, 37, 38, 44] {
+        let collapsedPanel = Model.collapsedPanelSize(collapsedWidth: 316, notchHeight: notchH)
+        expect(collapsedPanel.height <= 60, "collapsed panel height (\(collapsedPanel.height)) <= 60 for notchH=\(notchH)")
+        expect(collapsedPanel.width == 324, "collapsed panel width tightly wraps capsule: \(collapsedPanel.width)")
+
+        let petSafeH = PetPerimeterGeometry.snowSafeShoulderCanvasHeight(notchHeight: notchH)
+        expect(petSafeH <= 59, "snow-safe pet canvas height (\(petSafeH)) < 60 for notchH=\(notchH)")
+
+        let petGeom = PetPerimeterGeometry(
+            islandWidth: 316,
+            islandHeight: notchH,
+            notchHeight: notchH,
+            canvasWidthOverride: 804,
+            canvasHeightOverride: petSafeH
+        )
+        expect(petGeom.canvasHeight == petSafeH && petGeom.canvasHeight < 60, "PetPerimeterGeometry respects snow-safe override (\(petGeom.canvasHeight)) without inflating past 60pt")
+        let underCenter = petGeom.groundY(at: petGeom.islandLeft + 100)
+        expect(underCenter <= petGeom.canvasHeight - 3.0, "pets and ball stay inside snow-safe canvas height: ground=\(underCenter), canvas=\(petGeom.canvasHeight)")
+    }
+
+    let expandedPanel = Model.expandedPanelSize(expandedWidth: 500, expandedHeight: 222)
+    expect(expandedPanel.width == 500 && expandedPanel.height == 222, "expanded panel matches exact island bounds without extra padding")
+
+    // 2) Детектор игр (App Store категории, Game Mode, Steam игры vs магазин Steam, Wine / CrossOver / Whisky)
+    expect(
+        FullscreenGameDetector.isRecognizedGameApp(
+            bundleID: "com.larian.bg3",
+            appName: "Baldur's Gate 3",
+            categoryType: "public.app-category.role-playing-games",
+            supportsGameMode: true,
+            executableOrBundlePath: "/Applications/Baldur's Gate 3.app"
+        ) == true,
+        "detects App Store / RPG game category and Game Mode"
+    )
+    expect(
+        FullscreenGameDetector.isRecognizedGameApp(
+            bundleID: nil,
+            appName: "cs2",
+            categoryType: nil,
+            supportsGameMode: false,
+            executableOrBundlePath: "/Users/test/Library/Application Support/Steam/steamapps/common/Counter-Strike Global Offensive/game/bin/osx64/cs2"
+        ) == true,
+        "detects Steam game binary inside steamapps/common"
+    )
+    expect(
+        FullscreenGameDetector.isRecognizedGameApp(
+            bundleID: "com.valvesoftware.steam",
+            appName: "Steam",
+            categoryType: "public.app-category.games",
+            supportsGameMode: false,
+            executableOrBundlePath: "/Applications/Steam.app/Contents/MacOS/steam_osx"
+        ) == false,
+        "does NOT hide island when browsing windowed Steam Store client on desktop"
+    )
+    expect(
+        FullscreenGameDetector.isRecognizedGameApp(
+            bundleID: nil,
+            appName: "wine64-preloader",
+            categoryType: nil,
+            supportsGameMode: false,
+            executableOrBundlePath: "/Applications/Whisky.app/Contents/Resources/Libraries/Wine/bin/wine64-preloader"
+        ) == true,
+        "detects Wine / Whisky / CrossOver Windows game runtime"
+    )
+    expect(
+        FullscreenGameDetector.isRecognizedGameApp(
+            bundleID: "com.spotify.client",
+            appName: "Spotify",
+            categoryType: "public.app-category.music",
+            supportsGameMode: false,
+            executableOrBundlePath: "/Applications/Spotify.app"
+        ) == false,
+        "does not classify Spotify as a game"
+    )
+
+    // 3) Детектор полноэкранного окна на целевом мониторе (отличает Fullscreen от развёрнутого окна рабочего стола)
+    let screenCG = FullscreenGameDetector.cgRectForScreen(
+        screenFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+        primaryScreenHeight: 1080
+    )
+    expect(screenCG == CGRect(x: 0, y: 0, width: 1920, height: 1080), "cgRectForScreen primary screen conversion")
+
+    let maximizedDesktopWindow: [[String: Any]] = [[
+        kCGWindowOwnerPID as String: Int32(4242),
+        kCGWindowOwnerName as String: "Google Chrome",
+        kCGWindowLayer as String: 0,
+        kCGWindowAlpha as String: 1.0,
+        kCGWindowBounds as String: ["X": CGFloat(0), "Y": CGFloat(37), "Width": CGFloat(1920), "Height": CGFloat(1043)],
+    ]]
+    expect(
+        FullscreenGameDetector.hasFullscreenWindowOnScreen(
+            windowList: maximizedDesktopWindow,
+            frontmostPID: 4242,
+            cgScreenRect: screenCG
+        ) == false,
+        "maximized desktop window below menu bar (Y=37) is NOT fullscreen"
+    )
+
+    let borderlessFullscreenWindow: [[String: Any]] = [[
+        kCGWindowOwnerPID as String: Int32(4242),
+        kCGWindowOwnerName as String: "CyberGame",
+        kCGWindowLayer as String: 0,
+        kCGWindowAlpha as String: 1.0,
+        kCGWindowBounds as String: ["X": CGFloat(0), "Y": CGFloat(0), "Width": CGFloat(1920), "Height": CGFloat(1080)],
+    ]]
+    expect(
+        FullscreenGameDetector.hasFullscreenWindowOnScreen(
+            windowList: borderlessFullscreenWindow,
+            frontmostPID: 4242,
+            cgScreenRect: screenCG
+        ) == true,
+        "borderless fullscreen window covering Y=0..1080 IS detected as fullscreen"
+    )
+    expect(
+        FullscreenGameDetector.hasFullscreenWindowOnScreen(
+            windowList: borderlessFullscreenWindow,
+            frontmostPID: 9999,
+            cgScreenRect: screenCG
+        ) == false,
+        "background non-frontmost app window does not trigger fullscreen auto-hide"
+    )
+
+    // Snowtop полноэкранный прозрачный оверлей (layer=25, owner=Snowtop) никогда не должен вызывать скрытие острова
+    let snowtopOverlayWindow: [[String: Any]] = [[
+        kCGWindowOwnerPID as String: Int32(8888),
+        kCGWindowOwnerName as String: "Snowtop",
+        kCGWindowLayer as String: 25,
+        kCGWindowAlpha as String: 1.0,
+        kCGWindowBounds as String: ["X": CGFloat(0), "Y": CGFloat(0), "Width": CGFloat(1920), "Height": CGFloat(1080)],
+    ]]
+    expect(
+        FullscreenGameDetector.hasFullscreenWindowOnScreen(
+            windowList: snowtopOverlayWindow,
+            frontmostPID: 8888,
+            cgScreenRect: screenCG
+        ) == false,
+        "Snowtop weather overlay never triggers fullscreen auto-hide"
+    )
+
+    // 4) Режимы видимости острова: игра, ручное скрытие по кнопке ⌃⌥H и режим «Показывать только по кнопке»
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-vis-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let suite = "io.github.lookforexcuses.mynotch.vis.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+
+    let m = Model(defaults: ud, subsURL: tmpDir.appendingPathComponent("s.json"), logURL: tmpDir.appendingPathComponent("l.jsonl"), startTimers: false)
+    expect(m.autoHideInGames == true && m.showOnlyOnHotKey == false && m.islandHidden == false, "default visibility flags")
+    expect(m.hideHotKeyPreset == .ctrlOptH && m.hideHotKeyPreset.keyCodeAndModifiers != nil, "default hide hotkey is ⌃⌥H")
+
+    // На рабочем столе виден, в игре автоматически скрыт
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == true, "visible on desktop")
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: true) == false, "auto-hidden in game/fullscreen")
+    expect(m.shouldAllowHoverExpansion(fullscreenOrGameActive: true) == false, "hover disabled while hidden in game")
+
+    // Временный вызов острова по кнопке (⌥⌘N) прямо поверх игры и автоматическое скрытие обратно после сворачивания
+    m.handlePrimaryIslandButton(fullscreenOrGameActive: true)
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: true) == true && m.expanded == true, "hotkey summons island temporarily over active game")
+    m.handlePrimaryIslandButton(fullscreenOrGameActive: true)
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: true) == false && m.expanded == false, "second hotkey press collapses and re-hides island in game")
+
+    // Ручное скрытие и возврат самого острова по кнопке ⌃⌥H
+    m.toggleManualIslandHidden()
+    expect(m.islandHidden == true && m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == false, "⌃⌥H manually hides island on desktop")
+    m.toggleManualIslandHidden()
+    expect(m.islandHidden == false && m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == true, "second ⌃⌥H restores island on desktop")
+
+    // Режим «Показывать сам остров только по кнопке» (showOnlyOnHotKey)
+    m.showOnlyOnHotKey = true
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == false, "hidden on desktop in button-only mode until button pressed")
+    expect(m.shouldAllowHoverExpansion(fullscreenOrGameActive: false) == false, "mouse hover does not pop open island in button-only mode")
+    m.handlePrimaryIslandButton(fullscreenOrGameActive: false)
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == true && m.expanded == true, "button press reveals and opens island in button-only mode")
+    m.collapseIslandNow()
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == false, "collapsing island in button-only mode hides it completely off-screen again")
+
+    // Вызов лаунчера ⌥Space в режиме «Только по кнопке» также показывает остров и прячет после закрытия
+    m.toggleDrawerViaHotKey("launcher")
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == true && m.activeInlineDrawer == "launcher", "⌥Space reveals launcher even in button-only mode")
+    m.toggleDrawerViaHotKey("launcher")
+    expect(m.shouldDisplayIslandSurface(fullscreenOrGameActive: false) == false, "closing ⌥Space hides island again in button-only mode")
+
+    // Экспорт/импорт новых настроек
+    m.autoHideInGames = false
+    m.showOnlyOnHotKey = true
+    m.hideHotKeyRaw = HideHotKeyPreset.optCmdBackslash.rawValue
+    let backup = m.exportDict()
+    m.autoHideInGames = true
+    m.showOnlyOnHotKey = false
+    m.hideHotKeyRaw = HideHotKeyPreset.ctrlOptH.rawValue
+    m.apply(backup)
+    expect(m.autoHideInGames == false && m.showOnlyOnHotKey == true && m.hideHotKeyPreset == .optCmdBackslash, "v0.9.2 visibility settings round-trip in JSON backup")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

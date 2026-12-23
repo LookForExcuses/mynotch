@@ -2354,6 +2354,11 @@ public struct IslandView: View {
                                 TactileIconButton("gearshape.fill", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: Color.white.opacity(0.72), helpText: "Настройки MyNotch") {
                                     onOpenSettings()
                                 }
+                                if !lay.isCompactWidth {
+                                    TactileIconButton("eye.slash", size: 10 * s, pad: 4.3 * s, tint: Color.white.opacity(0.72), helpText: "Скрыть остров с экрана (\(m.hideHotKeyPreset.title))") {
+                                        m.toggleManualIslandHidden()
+                                    }
+                                }
                                 TactileIconButton(m.pinned ? "pin.fill" : "pin", size: 10.5 * s, pad: (lay.isCompactWidth ? 3.8 : 4.5) * s, tint: m.pinned ? m.accentColor : Color.white.opacity(0.72), helpText: m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") {
                                     m.pinned.toggle()
                                 }
@@ -2671,6 +2676,10 @@ public struct IslandView: View {
         }
         .contextMenu {
             Button(m.pinned ? "Открепить (\(m.hotKeyPreset.title))" : "Закрепить (\(m.hotKeyPreset.title))") { m.pinned.toggle() }
+            Button("Скрыть остров с экрана (\(m.hideHotKeyPreset.title))") { m.toggleManualIslandHidden() }
+            Toggle("Показывать остров только по кнопке (\(m.hotKeyPreset.title))", isOn: $m.showOnlyOnHotKey)
+            Toggle("Автоскрытие в играх и полном экране", isOn: $m.autoHideInGames)
+            Divider()
             Button("Лаунчер и калькулятор (⌥Space)") { m.toggleDrawerViaHotKey("launcher") }
             Button("Буфер обмена и сниппеты (⌥⌘V)") { m.toggleDrawerViaHotKey("clipboard") }
             Button("Раскладка окон (замена Rectangle)") { m.toggleDrawerViaHotKey("windows") }
@@ -2817,6 +2826,7 @@ public struct SettingsView: View {
     @ObservedObject var installer = AppInstallService.shared
     @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var winMgr = WindowManagerService.shared
+    @ObservedObject var gameDetector = FullscreenGameDetector.shared
 
     public init(m: Model) { self.m = m }
 
@@ -2848,8 +2858,8 @@ public struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     Spacer()
-                    Button(m.pinned ? "Открепить остров" : "Показать остров") {
-                        m.pinned.toggle()
+                    Button(m.islandHidden ? "Вернуть остров" : (m.pinned ? "Открепить остров" : "Показать остров")) {
+                        m.handlePrimaryIslandButton(fullscreenOrGameActive: gameDetector.isFullscreenOrGameActive)
                     }
                     Button("Выйти") {
                         NSApp.terminate(nil)
@@ -3139,6 +3149,15 @@ public struct SettingsView: View {
                     Divider()
                 }
                 Toggle("Закрепить остров в раскрытом состоянии", isOn: $m.pinned)
+                Toggle("Автоматически скрывать остров в играх и полноэкранных приложениях", isOn: $m.autoHideInGames)
+                Toggle("Показывать сам остров только по кнопке (\(m.hotKeyPreset.title)) без открытия от мыши", isOn: $m.showOnlyOnHotKey)
+                Toggle("Скрыть остров с экрана прямо сейчас (возврат по \(m.hideHotKeyPreset.title) или из строки меню)", isOn: $m.islandHidden)
+                if m.autoHideInGames && gameDetector.isFullscreenOrGameActive && !gameDetector.activeReason.isEmpty {
+                    Text("Сейчас активно автоскрытие (\(gameDetector.activeReason)). Нажмите \(m.hotKeyPreset.title), чтобы временно вызвать остров поверх.")
+                        .font(.caption)
+                        .foregroundColor(m.accentColor)
+                }
+                Divider()
                 Toggle("Запускать MyNotch автоматически при входе в систему (после перезагрузки Mac)", isOn: Binding(
                     get: { loginService.enabled },
                     set: { on in
@@ -3175,9 +3194,15 @@ public struct SettingsView: View {
                     }
                 }
                 HStack {
-                    Text("Горячая клавиша").frame(width: 140, alignment: .leading)
+                    Text("Показ и закрепление").frame(width: 140, alignment: .leading)
                     Picker("", selection: $m.hotKeyRaw) {
                         ForEach(HotKeyPreset.allCases) { hk in Text(hk.title).tag(hk.rawValue) }
+                    }
+                }
+                HStack {
+                    Text("Скрыть / показать остров").frame(width: 140, alignment: .leading)
+                    Picker("", selection: $m.hideHotKeyRaw) {
+                        ForEach(HideHotKeyPreset.allCases) { hk in Text(hk.title).tag(hk.rawValue) }
                     }
                 }
             }

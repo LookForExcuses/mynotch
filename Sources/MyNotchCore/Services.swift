@@ -126,6 +126,34 @@ public enum HotKeyPreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// Отдельная горячая клавиша полного скрытия и показа самого динамического острова с экрана (не конфликтует с системным ⌥⌘H «Скрыть остальные»).
+public enum HideHotKeyPreset: String, CaseIterable, Identifiable {
+    case ctrlOptH = "ctrl_opt_h"
+    case optCmdBackslash = "opt_cmd_backslash"
+    case ctrlOptZero = "ctrl_opt_0"
+    case disabled = "disabled"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .ctrlOptH: return "⌃⌥H"
+        case .optCmdBackslash: return "⌥⌘\\"
+        case .ctrlOptZero: return "⌃⌥0"
+        case .disabled: return "Выключена"
+        }
+    }
+
+    public var keyCodeAndModifiers: (UInt32, UInt32)? {
+        switch self {
+        case .ctrlOptH: return (UInt32(kVK_ANSI_H), UInt32(controlKey | optionKey))
+        case .optCmdBackslash: return (UInt32(kVK_ANSI_Backslash), UInt32(cmdKey | optionKey))
+        case .ctrlOptZero: return (UInt32(kVK_ANSI_0), UInt32(controlKey | optionKey))
+        case .disabled: return nil
+        }
+    }
+}
+
 public final class HotKeyService {
     public static let shared = HotKeyService()
 
@@ -176,10 +204,12 @@ public final class HotKeyService {
         bind(id: 1, keyCode: keyCode, modifiers: modifiers, action: action)
     }
 
-    /// Регистрирует полный набор глобальных хоткеев MyNotch v0.9.0: закрепление острова, лаунчер `⌥Space`, буфер `⌥⌘V` и окна в стиле Rectangle (`⌃⌥`).
+    /// Регистрирует полный набор глобальных хоткеев MyNotch: закрепление/показ острова, полное скрытие острова, лаунчер `⌥Space`, буфер `⌥⌘V` и окна в стиле Rectangle (`⌃⌥`).
     public func registerSuite(
         islandPreset: HotKeyPreset,
         onToggleIsland: @escaping () -> Void,
+        hidePreset: HideHotKeyPreset = .disabled,
+        onToggleHideIsland: @escaping () -> Void = {},
         launcherHotKeyEnabled: Bool,
         onToggleLauncher: @escaping () -> Void,
         clipboardHotKeyEnabled: Bool,
@@ -191,6 +221,10 @@ public final class HotKeyService {
 
         if let (kc, mods) = islandPreset.keyCodeAndModifiers {
             bind(id: 1, keyCode: kc, modifiers: mods, action: onToggleIsland)
+        }
+
+        if let (hkc, hmods) = hidePreset.keyCodeAndModifiers {
+            bind(id: 4, keyCode: hkc, modifiers: hmods, action: onToggleHideIsland)
         }
 
         // Лаунчер + калькулятор по ⌥Space (если сам основной хоткей не занят под ⌥Space)
@@ -1855,6 +1889,279 @@ public final class AppInstallService: ObservableObject {
         } catch {
             statusMessage = "Не удалось перенести в Программы: \(error.localizedDescription)"
             return false
+        }
+    }
+}
+
+// MARK: - Fullscreen & Game Auto-Hide Detector
+
+/// Определяет запуск игр (App Store / Steam / Wine / CrossOver / Whisky / Game Mode) и полноэкранных приложений на целевом экране,
+/// чтобы автоматически прятать динамический остров во время игры или просмотра полноэкранного видео.
+public final class FullscreenGameDetector: ObservableObject {
+    public static let shared = FullscreenGameDetector()
+
+    @Published public private(set) var isFullscreenOrGameActive: Bool = false
+    @Published public private(set) var activeReason: String = ""
+
+    public var onStateChanged: ((Bool) -> Void)?
+
+    private var bundleInfoCache: [String: (category: String?, gameMode: Bool)] = [:]
+    private var started = false
+    private weak var targetScreenProviderObj: AnyObject?
+    private var screenProvider: (() -> NSScreen?)?
+
+    private static let ignoredSystemBundleIDs: Set<String> = [
+        "io.github.lookforexcuses.mynotch",
+        "com.apple.finder",
+        "com.apple.dock",
+        "com.apple.loginwindow",
+        "com.apple.systemuiserver",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+        "com.apple.Spotlight",
+    ]
+
+    private static let ignoredWindowOwners: Set<String> = [
+        "Window Server",
+        "Dock",
+        "Control Center",
+        "Notification Center",
+        "SystemUIServer",
+        "Spotlight",
+        "Wallpaper",
+        "MyNotch",
+        "Snowtop",
+        "Screenshot",
+        "BetterDisplay",
+    ]
+
+    private static let knownGameBundlePrefixes: [String] = [
+        "com.riotgames.",
+        "com.blizzard.",
+        "com.valvesoftware.dota",
+        "com.valvesoftware.csgo",
+        "com.larian.",
+        "com.epicgames.ue",
+        "com.mihoyo.",
+        "com.cognosphere.",
+        "org.libretro.retroarch",
+        "org.openemu.",
+        "net.rpcs3",
+        "org.dolphin-emu.",
+        "org.prismlauncher.",
+        "com.mojang.minecraft",
+        "com.nvidia.gfnpc",
+        "com.wargaming.",
+        "com.gaijinent.",
+    ]
+
+    private static let knownGameRuntimeTokens: [String] = [
+        "/steamapps/common/",
+        "wine64-preloader",
+        "wine-preloader",
+        "gameportingtoolkit",
+        "/whisky/",
+        "/crossover",
+        "retroarch.app",
+        "openemu.app",
+        "ryujinx.app",
+        "rpcs3.app",
+        "pcsx2.app",
+        "dolphin.app",
+        "prismlauncher.app",
+        "lunar client.app",
+        "geforcenow.app",
+    ]
+
+    public init() {}
+
+    /// Чистая детерминированная проверка: является ли активное приложение игрой (включая оконные и безрамочные игры Steam / App Store / Wine).
+    public static func isRecognizedGameApp(
+        bundleID: String?,
+        appName: String? = nil,
+        categoryType: String?,
+        supportsGameMode: Bool,
+        executableOrBundlePath: String?
+    ) -> Bool {
+        let lowerID = (bundleID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !lowerID.isEmpty && ignoredSystemBundleIDs.contains(where: { $0.lowercased() == lowerID }) {
+            return false
+        }
+
+        let lowerPath = (executableOrBundlePath ?? "").lowercased()
+
+        // Сам магазин/клиент Steam (не запущенная игра из steamapps/common) не скрывает остров на рабочем столе
+        if lowerID == "com.valvesoftware.steam" && !lowerPath.contains("/steamapps/common/") {
+            return false
+        }
+
+        if supportsGameMode {
+            return true
+        }
+
+        if let cat = categoryType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           cat.hasPrefix("public.app-category.") && cat.contains("game") {
+            return true
+        }
+
+        if !lowerID.isEmpty, knownGameBundlePrefixes.contains(where: { lowerID.hasPrefix($0) }) {
+            return true
+        }
+
+        if !lowerPath.isEmpty, knownGameRuntimeTokens.contains(where: { lowerPath.contains($0) }) {
+            return true
+        }
+
+        if let lowerName = appName?.lowercased(),
+           (lowerName.contains("wine64-preloader") || lowerName == "geforce now") {
+            return true
+        }
+
+        return false
+    }
+
+    /// Переводит `NSScreen.frame` (координаты AppKit снизу вверх) в глобальные координаты Quartz / `CGWindowList` (сверху вниз).
+    public static func cgRectForScreen(screenFrame: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
+        CGRect(
+            x: screenFrame.origin.x,
+            y: primaryScreenHeight - screenFrame.maxY,
+            width: screenFrame.size.width,
+            height: screenFrame.size.height
+        )
+    }
+
+    /// Проверяет, перекрывает ли активное приложение весь целевой экран (безрамочная игра, полноэкранное видео или Fullscreen Space).
+    /// Обычные развёрнутые окна на рабочем столе начинаются ниже строки меню (`Y >= 24..38`) и никогда не дают ложного срабатывания.
+    public static func hasFullscreenWindowOnScreen(
+        windowList: [[String: Any]],
+        frontmostPID: Int32,
+        cgScreenRect: CGRect
+    ) -> Bool {
+        guard frontmostPID > 0, cgScreenRect.width > 100, cgScreenRect.height > 100 else {
+            return false
+        }
+        for w in windowList {
+            let pid = (w[kCGWindowOwnerPID as String] as? Int32) ?? 0
+            guard pid == frontmostPID else { continue }
+            let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
+            if ignoredWindowOwners.contains(owner) || owner == "Finder" { continue }
+            let layer = (w[kCGWindowLayer as String] as? Int) ?? -1
+            guard layer >= 0 && layer < 24 else { continue }
+            let alpha = (w[kCGWindowAlpha as String] as? Double) ?? 1.0
+            guard alpha > 0.05 else { continue }
+            guard let b = w[kCGWindowBounds as String] as? [String: Any] else { continue }
+            let bx = (b["X"] as? CGFloat) ?? CGFloat((b["X"] as? Double) ?? 0)
+            let by = (b["Y"] as? CGFloat) ?? CGFloat((b["Y"] as? Double) ?? 0)
+            let bw = (b["Width"] as? CGFloat) ?? CGFloat((b["Width"] as? Double) ?? 0)
+            let bh = (b["Height"] as? CGFloat) ?? CGFloat((b["Height"] as? Double) ?? 0)
+
+            let coversTop = by <= cgScreenRect.minY + 3.0
+            let coversLeft = bx <= cgScreenRect.minX + 3.0
+            let coversWidth = bw >= cgScreenRect.width - 4.0
+            let coversHeight = bh >= cgScreenRect.height - 4.0
+            if coversTop && coversLeft && coversWidth && coversHeight {
+                return true
+            }
+        }
+        return false
+    }
+
+    public static func evaluateEnvironment(
+        frontmostBundleID: String?,
+        frontmostName: String?,
+        frontmostPID: Int32,
+        categoryType: String?,
+        supportsGameMode: Bool,
+        executableOrBundlePath: String?,
+        displayCaptured: Bool,
+        windowList: [[String: Any]],
+        cgScreenRect: CGRect
+    ) -> (active: Bool, reason: String) {
+        let label = (frontmostName?.isEmpty == false ? frontmostName! : (frontmostBundleID ?? "Приложение"))
+        if isRecognizedGameApp(
+            bundleID: frontmostBundleID,
+            appName: frontmostName,
+            categoryType: categoryType,
+            supportsGameMode: supportsGameMode,
+            executableOrBundlePath: executableOrBundlePath
+        ) {
+            return (true, "Игра: \(label)")
+        }
+        if displayCaptured {
+            return (true, "Захват экрана: \(label)")
+        }
+        if hasFullscreenWindowOnScreen(windowList: windowList, frontmostPID: frontmostPID, cgScreenRect: cgScreenRect) {
+            return (true, "Полный экран: \(label)")
+        }
+        return (false, "")
+    }
+
+    public func start(screenProvider: @escaping () -> NSScreen?) {
+        self.screenProvider = screenProvider
+        guard !started else {
+            refreshNow()
+            return
+        }
+        started = true
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshNow()
+        }
+        ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshNow()
+        }
+        refreshNow()
+    }
+
+    private func cachedBundleMetadata(for app: NSRunningApplication) -> (category: String?, gameMode: Bool, path: String?) {
+        let bundleURL = app.bundleURL
+        let execPath = app.executableURL?.path ?? bundleURL?.path
+        guard let url = bundleURL else {
+            return (nil, false, execPath)
+        }
+        let key = url.path
+        if let hit = bundleInfoCache[key] {
+            return (hit.category, hit.gameMode, execPath)
+        }
+        let dict = Bundle(url: url)?.infoDictionary
+        let cat = dict?["LSApplicationCategoryType"] as? String
+        let gm = (dict?["GCSupportsGameMode"] as? Bool == true) || (dict?["LSSupportsGameMode"] as? Bool == true)
+        bundleInfoCache[key] = (cat, gm)
+        return (cat, gm, execPath)
+    }
+
+    public func refreshNow() {
+        guard let screen = screenProvider?() ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let primaryH = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let cgScreen = Self.cgRectForScreen(screenFrame: screen.frame, primaryScreenHeight: primaryH)
+
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontPID = front?.processIdentifier ?? 0
+        let meta: (category: String?, gameMode: Bool, path: String?) = front.map { cachedBundleMetadata(for: $0) } ?? (nil, false, nil)
+        let winList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let shieldLevel = Int(CGShieldingWindowLevel())
+        let displayCaptured = winList.contains { w in
+            let pid = (w[kCGWindowOwnerPID as String] as? Int32) ?? 0
+            let layer = (w[kCGWindowLayer as String] as? Int) ?? 0
+            return pid == frontPID && frontPID > 0 && layer >= shieldLevel
+        }
+
+        let result = Self.evaluateEnvironment(
+            frontmostBundleID: front?.bundleIdentifier,
+            frontmostName: front?.localizedName,
+            frontmostPID: frontPID,
+            categoryType: meta.category,
+            supportsGameMode: meta.gameMode,
+            executableOrBundlePath: meta.path,
+            displayCaptured: displayCaptured,
+            windowList: winList,
+            cgScreenRect: cgScreen
+        )
+
+        if result.active != isFullscreenOrGameActive || result.reason != activeReason {
+            isFullscreenOrGameActive = result.active
+            activeReason = result.reason
+            onStateChanged?(result.active)
         }
     }
 }

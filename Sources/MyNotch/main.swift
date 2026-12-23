@@ -77,14 +77,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var globalClickMonitor: Any?
     private var localMouseMonitor: Any?
     private var localKeyMonitor: Any?
+    private var collapseShrinkWorkItem: DispatchWorkItem?
     private var lastHoverInside = false
     private var isQuickMenuOpen = false
 
-    /// Постоянный размер буфера панели: не зависит от `model.expanded`, поэтому наведение мыши не пересоздаёт текстуру окна (0 вызовов setFrame на hover).
-    var canvasPanelSize: NSSize {
-        let w = max(Double(model.effectiveExpandedWidth) + 24, Double(model.collapsedWidth) + 16)
-        let h = Double(model.effectiveExpandedHeight) + 12
-        return NSSize(width: ceil(w), height: ceil(h))
+    /// Свёрнутый размер окна острова (`height <= 60 pt`): Snowtop не вырезает снег под свёрнутым островом.
+    var collapsedPanelSize: NSSize {
+        Model.collapsedPanelSize(collapsedWidth: model.collapsedWidth, notchHeight: model.notchH)
+    }
+
+    /// Точный размер окна раскрытого острова без лишних прозрачных полей.
+    var expandedPanelSize: NSSize {
+        Model.expandedPanelSize(expandedWidth: model.effectiveExpandedWidth, expandedHeight: model.effectiveExpandedHeight)
+    }
+
+    var isIslandSurfaceVisibleNow: Bool {
+        model.shouldDisplayIslandSurface(fullscreenOrGameActive: FullscreenGameDetector.shared.isFullscreenOrGameActive)
     }
 
     func rectFor(_ size: NSSize) -> NSRect {
@@ -99,19 +107,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         abs(a.size.height - b.size.height) > 0.5
     }
 
+    private func syncWindowCollectionBehavior() {
+        guard panel != nil, petPanel != nil else { return }
+        let desired: NSWindow.CollectionBehavior = (model.autoHideInGames && !model.summonedByButton)
+            ? [.canJoinAllSpaces, .stationary, .fullScreenNone]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        if panel.collectionBehavior != desired {
+            panel.collectionBehavior = desired
+        }
+        if petPanel.collectionBehavior != desired {
+            petPanel.collectionBehavior = desired
+        }
+    }
+
     func syncPetOverlay() {
         let islandW: CGFloat = model.expanded ? model.effectiveExpandedWidth : model.collapsedWidth
-        let islandH: CGFloat = model.expanded ? model.effectiveExpandedHeight : model.notchH
         let maxIslandW = max(model.effectiveExpandedWidth, model.collapsedWidth)
         let fixedPetW = ceil(maxIslandW + 2 * PetPerimeterGeometry.shoulderWidth)
-        let fixedPetH = ceil(model.effectiveExpandedHeight + PetPerimeterGeometry.bottomMargin)
+        // ВАЖНО: высота холста питомцев всегда строго < 60 pt (54..59 pt), чтобы Snowtop никогда не вырезал снег под ним
+        let snowSafePetH = PetPerimeterGeometry.snowSafeShoulderCanvasHeight(notchHeight: model.notchH)
 
         let geom = PetPerimeterGeometry(
             islandWidth: islandW,
-            islandHeight: islandH,
+            islandHeight: model.notchH,
             notchHeight: model.notchH,
             canvasWidthOverride: fixedPetW,
-            canvasHeightOverride: fixedPetH
+            canvasHeightOverride: snowSafePetH
         )
         let cfg = PetWorldConfig(
             selection: model.petSelection,
@@ -127,14 +148,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         PetWorldService.shared.syncConfiguration(geometry: geom, config: cfg)
 
         guard petPanel != nil else { return }
-        if model.petSelection.isEnabled {
+        syncWindowCollectionBehavior()
+        if model.petSelection.isEnabled && isIslandSurfaceVisibleNow {
             let targetRect = rectFor(NSSize(width: geom.canvasWidth, height: geom.canvasHeight))
             if frameDiffers(petPanel.frame, targetRect) {
                 petPanel.setFrame(targetRect, display: false)
             }
             if !petPanel.isVisible {
                 petPanel.orderFrontRegardless()
-                panel?.orderFrontRegardless()
+                if panel?.isVisible == true {
+                    panel?.orderFrontRegardless()
+                }
             }
         } else if petPanel.isVisible {
             petPanel.ignoresMouseEvents = true
@@ -142,23 +166,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func scheduleCollapsedFrameShrink(delay: TimeInterval = 0.34) {
+        collapseShrinkWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self, let panel = self.panel else { return }
+            guard !self.model.expanded && !self.model.resizing && !self.lastHoverInside else { return }
+            let targetRect = self.rectFor(self.collapsedPanelSize)
+            if self.frameDiffers(panel.frame, targetRect) {
+                panel.setFrame(targetRect, display: false)
+            }
+        }
+        collapseShrinkWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
     func applyFrame() {
         guard panel != nil else { return }
-        let wantsKey = model.expanded && ["clipboard", "launcher", "processes"].contains(model.activeInlineDrawer)
-        panel.allowKeyInput = wantsKey
-        if wantsKey {
-            panel.makeKey()
+        syncWindowCollectionBehavior()
+
+        guard isIslandSurfaceVisibleNow else {
+            collapseShrinkWorkItem?.cancel()
+            panel.allowKeyInput = false
+            lastHoverInside = false
+            if panel.isVisible {
+                panel.orderOut(nil)
+            }
+            if let petPanel = petPanel, petPanel.isVisible {
+                petPanel.ignoresMouseEvents = true
+                petPanel.orderOut(nil)
+            }
+            return
         }
 
-        let targetRect = rectFor(canvasPanelSize)
-        if frameDiffers(panel.frame, targetRect) {
-            panel.setFrame(targetRect, display: model.resizing)
+        let wantsKey = model.expanded && ["clipboard", "launcher", "processes"].contains(model.activeInlineDrawer)
+        panel.allowKeyInput = wantsKey
+
+        if model.expanded {
+            collapseShrinkWorkItem?.cancel()
+            let targetRect = rectFor(expandedPanelSize)
+            if frameDiffers(panel.frame, targetRect) {
+                panel.setFrame(targetRect, display: model.resizing)
+            }
+        } else {
+            let collapsedRect = rectFor(collapsedPanelSize)
+            if !panel.isVisible || panel.frame.width < collapsedRect.width || panel.frame.height < collapsedRect.height {
+                collapseShrinkWorkItem?.cancel()
+                panel.setFrame(collapsedRect, display: false)
+            } else if frameDiffers(panel.frame, collapsedRect) {
+                scheduleCollapsedFrameShrink(delay: 0.34)
+            }
+        }
+
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        if wantsKey {
+            panel.makeKey()
         }
         syncPetOverlay()
     }
 
     private func evaluateMouseHover() {
         guard let screen = screen, panel != nil else { return }
+        let gameOrFS = FullscreenGameDetector.shared.isFullscreenOrGameActive
+        guard model.shouldAllowHoverExpansion(fullscreenOrGameActive: gameOrFS) else {
+            if lastHoverInside {
+                lastHoverInside = false
+                model.setHoverDebounced(false)
+            }
+            if let petPanel = petPanel, !petPanel.ignoresMouseEvents {
+                petPanel.ignoresMouseEvents = true
+            }
+            return
+        }
+
         let mouse = NSEvent.mouseLocation
         let f = screen.frame
         let activeW = model.expanded ? (model.effectiveExpandedWidth + 10) : (model.collapsedWidth + 6)
@@ -172,6 +253,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if inside != lastHoverInside {
             lastHoverInside = inside
+            if inside && !model.expanded {
+                // Заранее выделяем размер окна до старта 80мс пружины, чтобы анимация шла в 120fps с 0 вызовов setFrame
+                collapseShrinkWorkItem?.cancel()
+                let expRect = rectFor(expandedPanelSize)
+                if frameDiffers(panel.frame, expRect) {
+                    panel.setFrame(expRect, display: false)
+                }
+            } else if !inside && !model.expanded {
+                scheduleCollapsedFrameShrink(delay: 0.16)
+            }
             model.setHoverDebounced(inside)
         }
 
@@ -281,7 +372,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         HotKeyService.shared.registerSuite(
             islandPreset: model.hotKeyPreset,
             onToggleIsland: { [weak self] in
-                self?.model.pinned.toggle()
+                guard let self = self else { return }
+                self.model.handlePrimaryIslandButton(
+                    fullscreenOrGameActive: FullscreenGameDetector.shared.isFullscreenOrGameActive
+                )
+            },
+            hidePreset: model.hideHotKeyPreset,
+            onToggleHideIsland: { [weak self] in
+                self?.model.toggleManualIslandHidden()
             },
             launcherHotKeyEnabled: model.launcherHotKeyOn,
             onToggleLauncher: { [weak self] in
@@ -303,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             onWindowTile: { [weak self] layout in
                 guard let self = self else { return }
                 let ok = WindowManagerService.shared.apply(layout: layout)
-                if self.model.hudOn {
+                if self.model.hudOn && self.isIslandSurfaceVisibleNow {
                     let msg = ok ? layout.shortTitle : "Нужен Унив. доступ"
                     SystemHUDService.shared.presentHUD(
                         SystemHUDOverlay(kind: .agentAlert, level: 1.0, title: msg),
@@ -372,10 +470,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        let pinTitle = model.pinned ? "Открепить и свернуть остров (\(model.hotKeyPreset.title))" : "Показать и закрепить остров (\(model.hotKeyPreset.title))"
+        let pinTitle = (!isIslandSurfaceVisibleNow || (!model.pinned && !model.expanded))
+            ? "Показать и закрепить остров (\(model.hotKeyPreset.title))"
+            : "Открепить и свернуть остров (\(model.hotKeyPreset.title))"
         let pinItem = NSMenuItem(title: pinTitle, action: #selector(togglePinFromMenu), keyEquivalent: "")
         pinItem.target = self
         menu.addItem(pinItem)
+
+        let hideShortcutHint = model.hideHotKeyPreset == .disabled ? "" : " (\(model.hideHotKeyPreset.title))"
+        let hideTitle = model.islandHidden
+            ? "Вернуть остров на экран\(hideShortcutHint)"
+            : "Скрыть остров с экрана\(hideShortcutHint)"
+        let hideItem = NSMenuItem(title: hideTitle, action: #selector(toggleHideIslandFromMenu), keyEquivalent: "")
+        hideItem.target = self
+        menu.addItem(hideItem)
+
+        let buttonOnlyItem = NSMenuItem(title: "Показывать остров только по кнопке (\(model.hotKeyPreset.title))", action: #selector(toggleButtonOnlyModeFromMenu), keyEquivalent: "")
+        buttonOnlyItem.target = self
+        buttonOnlyItem.state = model.showOnlyOnHotKey ? .on : .off
+        menu.addItem(buttonOnlyItem)
+
+        let gameReason = FullscreenGameDetector.shared.isFullscreenOrGameActive && !FullscreenGameDetector.shared.activeReason.isEmpty
+            ? " · \(FullscreenGameDetector.shared.activeReason)"
+            : ""
+        let gameItem = NSMenuItem(title: "Автоскрытие в играх и полном экране\(gameReason)", action: #selector(toggleAutoHideInGamesFromMenu), keyEquivalent: "")
+        gameItem.target = self
+        gameItem.state = model.autoHideInGames ? .on : .off
+        menu.addItem(gameItem)
+
+        menu.addItem(.separator())
 
         let launchItem = NSMenuItem(title: "Лаунчер и калькулятор (⌥Space)", action: #selector(openLauncherFromMenu), keyEquivalent: "")
         launchItem.target = self
@@ -416,11 +539,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func togglePinFromMenu() {
-        if model.pinned || model.expanded {
-            model.collapseIslandNow()
-        } else {
-            model.pinned = true
-        }
+        model.handlePrimaryIslandButton(
+            fullscreenOrGameActive: FullscreenGameDetector.shared.isFullscreenOrGameActive
+        )
+    }
+
+    @objc private func toggleHideIslandFromMenu() {
+        model.toggleManualIslandHidden()
+    }
+
+    @objc private func toggleButtonOnlyModeFromMenu() {
+        model.showOnlyOnHotKey.toggle()
+    }
+
+    @objc private func toggleAutoHideInGamesFromMenu() {
+        model.autoHideInGames.toggle()
     }
 
     @objc private func collapseIslandFromMenu() {
@@ -500,9 +633,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         LaunchAtLoginService.shared.configureDefaultOnFirstInstallIfNeeded()
         pickScreen()
 
-        // Слой 1 (.statusBar + 1): питомцы вокруг острова. По умолчанию ignoresMouseEvents = true, чтобы НИКОГДА не блокировать клики!
+        // Слой 1 (.statusBar + 1): питомцы вокруг острова. Высота строго < 60 pt, чтобы не перекрывать снег Snowtop!
+        let initialPetH = PetPerimeterGeometry.snowSafeShoulderCanvasHeight(notchHeight: model.notchH)
         petPanel = NSPanel(
-            contentRect: rectFor(NSSize(width: 520, height: 80)),
+            contentRect: rectFor(NSSize(width: 520, height: initialPetH)),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -513,12 +647,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         petPanel.isOpaque = false
         petPanel.hasShadow = false
         petPanel.ignoresMouseEvents = true
-        petPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        petPanel.collectionBehavior = model.autoHideInGames
+            ? [.canJoinAllSpaces, .stationary, .fullScreenNone]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         petPanel.contentView = PetInteractiveHostingView(rootView: PetOverlayView(m: model))
 
-        // Слой 2 (.statusBar + 2): сам динамический остров ВСЕГДА поверх питомцев и мячика, принимает 100% кликов с первого раза
+        // Слой 2 (.statusBar + 2): сам динамический остров (в свёрнутом виде высота = notchH + 2 <= 60 pt)
         panel = IslandPanel(
-            contentRect: rectFor(canvasPanelSize),
+            contentRect: rectFor(model.expanded ? expandedPanelSize : collapsedPanelSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -530,7 +666,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.isOpaque = false
         panel.hasShadow = false
         panel.acceptsMouseMovedEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.collectionBehavior = model.autoHideInGames
+            ? [.canJoinAllSpaces, .stationary, .fullScreenNone]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let hosting = IslandHostingView(rootView: IslandView(
             m: model,
             onOpenSettings: { [weak self] in
@@ -545,15 +683,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.contentView = hosting
 
         model.onChange = { [weak self] in self?.applyFrame() }
+        model.onVisibilityChange = { [weak self] in self?.applyFrame() }
         model.onPetsChange = { [weak self] in self?.syncPetOverlay() }
         model.onMenuBarChange = { [weak self] in self?.syncStatusBarItem() }
         model.onScreenChange = { [weak self] in
             guard let self = self else { return }
             self.pickScreen()
-            self.panel.setFrame(self.rectFor(self.canvasPanelSize), display: true)
-            self.syncPetOverlay()
+            FullscreenGameDetector.shared.refreshNow()
+            let targetSize = self.model.expanded ? self.expandedPanelSize : self.collapsedPanelSize
+            self.panel.setFrame(self.rectFor(targetSize), display: true)
+            self.applyFrame()
         }
         model.onHotKeyChange = { [weak self] in self?.registerHotKey() }
+
+        FullscreenGameDetector.shared.onStateChanged = { [weak self] active in
+            guard let self = self else { return }
+            if active && self.model.autoHideInGames && !self.model.summonedByButton && self.model.expanded {
+                self.model.collapseIslandNow()
+            }
+            self.applyFrame()
+        }
+        FullscreenGameDetector.shared.start { [weak self] in self?.screen }
 
         startHoverMonitors()
 
@@ -590,7 +740,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         syncPetOverlay()
         applyFrame()
-        panel.orderFrontRegardless()
+        if isIslandSurfaceVisibleNow {
+            panel.orderFrontRegardless()
+        }
         syncStatusBarItem()
 
         Notifier.setup()
@@ -618,6 +770,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Updater.shared.check(isQuietNow: self.model.isQuietHourNow)
             }
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if model.islandHidden {
+            model.islandHidden = false
+        }
+        model.summonedByButton = true
+        model.pinned = true
+        applyFrame()
+        return true
     }
 }
 

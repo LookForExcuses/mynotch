@@ -16,9 +16,13 @@ public final class Model: ObservableObject {
         didSet {
             if !expanded {
                 if !activeInlineDrawer.isEmpty { activeInlineDrawer = "" }
+                if summonedByButton { summonedByButton = false }
                 CameraMirrorService.shared.stopMirror()
             }
-            if oldValue != expanded { onChange?() }
+            if oldValue != expanded {
+                onChange?()
+                onVisibilityChange?()
+            }
         }
     }
     @Published public var hover = false { didSet { refresh() } }
@@ -137,6 +141,36 @@ public final class Model: ObservableObject {
     @Published public var telemetryOn: Bool { didSet { ud.set(telemetryOn, forKey: "telemetryOn") } }
     @Published public var showMenuBarIcon: Bool { didSet { ud.set(showMenuBarIcon, forKey: "showMenuBarIcon"); onMenuBarChange?() } }
 
+    // Автоскрытие в играх/полном экране и показ острова по кнопке v0.9.2
+    @Published public var autoHideInGames: Bool { didSet { ud.set(autoHideInGames, forKey: "autoHideInGames"); onVisibilityChange?() } }
+    @Published public var showOnlyOnHotKey: Bool {
+        didSet {
+            ud.set(showOnlyOnHotKey, forKey: "showOnlyOnHotKey")
+            if showOnlyOnHotKey && !pinned && !hotkeyOpenHold {
+                summonedByButton = false
+                hover = false
+                expanded = false
+            }
+            onVisibilityChange?()
+        }
+    }
+    @Published public var islandHidden: Bool {
+        didSet {
+            ud.set(islandHidden, forKey: "islandHidden")
+            if islandHidden {
+                summonedByButton = false
+                activeInlineDrawer = ""
+                hotkeyOpenHold = false
+                pinned = false
+                hover = false
+                expanded = false
+            }
+            onVisibilityChange?()
+        }
+    }
+    @Published public var hideHotKeyRaw: String { didSet { ud.set(hideHotKeyRaw, forKey: "hideHotKey"); onHotKeyChange?() } }
+    @Published public var summonedByButton: Bool = false { didSet { if oldValue != summonedByButton { onVisibilityChange?() } } }
+
     // Питомцы вокруг острова
     @Published public var petModeRaw: String { didSet { ud.set(petModeRaw, forKey: "petMode"); onPetsChange?() } }
     @Published public var petFoodEnabled: Bool { didSet { ud.set(petFoodEnabled, forKey: "petFoodEnabled"); onPetsChange?() } }
@@ -181,6 +215,7 @@ public final class Model: ObservableObject {
     public var onHotKeyChange: (() -> Void)?
     public var onPetsChange: (() -> Void)?
     public var onMenuBarChange: (() -> Void)?
+    public var onVisibilityChange: (() -> Void)?
     public var startW = 0.0, startH = 0.0, startMouse = CGPoint.zero
 
     private var loading = false
@@ -256,6 +291,10 @@ public final class Model: ObservableObject {
         self.updatesOn = defaults.object(forKey: "updatesOn") as? Bool ?? true
         self.telemetryOn = defaults.object(forKey: "telemetryOn") as? Bool ?? true
         self.showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
+        self.autoHideInGames = defaults.object(forKey: "autoHideInGames") as? Bool ?? true
+        self.showOnlyOnHotKey = defaults.object(forKey: "showOnlyOnHotKey") as? Bool ?? false
+        self.islandHidden = defaults.object(forKey: "islandHidden") as? Bool ?? false
+        self.hideHotKeyRaw = defaults.string(forKey: "hideHotKey") ?? HideHotKeyPreset.ctrlOptH.rawValue
 
         self.petModeRaw = defaults.string(forKey: "petMode") ?? PetSelection.both.rawValue
         self.petFoodEnabled = defaults.object(forKey: "petFoodEnabled") as? Bool ?? true
@@ -279,6 +318,7 @@ public final class Model: ObservableObject {
     public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
     public var batteryStyle: BatteryDisplayStyle { BatteryDisplayStyle(rawValue: batteryStyleRaw) ?? .rings }
     public var hotKeyPreset: HotKeyPreset { HotKeyPreset(rawValue: hotKeyRaw) ?? .optCmdN }
+    public var hideHotKeyPreset: HideHotKeyPreset { HideHotKeyPreset(rawValue: hideHotKeyRaw) ?? .ctrlOptH }
     public var petSelection: PetSelection { PetSelection(rawValue: petModeRaw) ?? .both }
     public var petFood: PetFoodKind { PetFoodKind(rawValue: petFoodRaw) ?? .kibble }
     public var petPace: PetActivityPace { PetActivityPace(rawValue: petPaceRaw) ?? .normal }
@@ -388,15 +428,81 @@ public final class Model: ObservableObject {
         return min(780, max(userBase, needed))
     }
 
+    /// Размер окна острова в свёрнутом режиме: высота строго <= 60 pt (`notchH + 2`), чтобы Snowtop не вырезал снег под вырезом до раскрытия острова.
+    public static func collapsedPanelSize(collapsedWidth: CGFloat, notchHeight: CGFloat) -> NSSize {
+        NSSize(width: ceil(max(120, collapsedWidth) + 8), height: ceil(max(28, notchHeight) + 2))
+    }
+
+    /// Точный размер окна острова в раскрытом состоянии без лишних прозрачных полей вокруг капсулы.
+    public static func expandedPanelSize(expandedWidth: CGFloat, expandedHeight: CGFloat) -> NSSize {
+        NSSize(width: ceil(max(360, expandedWidth)), height: ceil(max(160, expandedHeight)))
+    }
+
+    /// Должен ли динамический остров присутствовать на экране прямо сейчас с учётом игр, полного экрана, ручного скрытия и режима «Только по кнопке».
+    public func shouldDisplayIslandSurface(fullscreenOrGameActive: Bool) -> Bool {
+        if islandHidden {
+            return false
+        }
+        if showOnlyOnHotKey {
+            return pinned || hotkeyOpenHold || summonedByButton || expanded
+        }
+        if autoHideInGames && fullscreenOrGameActive {
+            return summonedByButton
+        }
+        return true
+    }
+
+    /// Разрешено ли раскрывать остров наведением курсора мыши.
+    public func shouldAllowHoverExpansion(fullscreenOrGameActive: Bool) -> Bool {
+        shouldDisplayIslandSurface(fullscreenOrGameActive: fullscreenOrGameActive)
+    }
+
     /// Немедленно сворачивает раскрытый остров обратно к вырезу камеры (снимает закрепление и закрывает активную панель).
     public func collapseIslandNow() {
         hoverWorkItem?.cancel()
         withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+            summonedByButton = false
             activeInlineDrawer = ""
             hotkeyOpenHold = false
             pinned = false
             hover = false
             expanded = false
+        }
+    }
+
+    /// Переключает полное скрытие/показ самого острова по кнопке (`⌃⌥H`, кнопка в шапке или пункт меню).
+    public func toggleManualIslandHidden() {
+        hoverWorkItem?.cancel()
+        if islandHidden {
+            islandHidden = false
+            if showOnlyOnHotKey {
+                summonedByButton = true
+                pinned = true
+            }
+        } else {
+            collapseIslandNow()
+            islandHidden = true
+        }
+    }
+
+    /// Обработчик основной кнопки/хоткея показа острова (`⌥⌘N`): возвращает скрытый остров, открывает его в режиме «Только по кнопке» или поверх игры, либо сворачивает обратно.
+    public func handlePrimaryIslandButton(fullscreenOrGameActive: Bool = false) {
+        if islandHidden {
+            islandHidden = false
+            summonedByButton = true
+            pinned = true
+            return
+        }
+        if !shouldDisplayIslandSurface(fullscreenOrGameActive: fullscreenOrGameActive) {
+            summonedByButton = true
+            pinned = true
+            return
+        }
+        if pinned || expanded {
+            collapseIslandNow()
+        } else {
+            summonedByButton = true
+            pinned = true
         }
     }
 
@@ -413,10 +519,17 @@ public final class Model: ObservableObject {
 
     public func toggleDrawerViaHotKey(_ name: String) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            if expanded && activeInlineDrawer == name {
+            if !islandHidden && expanded && activeInlineDrawer == name {
                 activeInlineDrawer = ""
                 hotkeyOpenHold = false
+                if !pinned {
+                    summonedByButton = false
+                }
             } else {
+                if islandHidden {
+                    islandHidden = false
+                }
+                summonedByButton = true
                 activeInlineDrawer = name
                 hotkeyOpenHold = true
             }
@@ -619,6 +732,10 @@ public final class Model: ObservableObject {
                 "updatesOn": updatesOn,
                 "telemetryOn": telemetryOn,
                 "showMenuBarIcon": showMenuBarIcon,
+                "autoHideInGames": autoHideInGames,
+                "showOnlyOnHotKey": showOnlyOnHotKey,
+                "islandHidden": islandHidden,
+                "hideHotKey": hideHotKeyRaw,
                 "monitor": monitor,
                 "hotKey": hotKeyRaw,
                 "petMode": petModeRaw,
@@ -682,6 +799,10 @@ public final class Model: ObservableObject {
             if let v = st["updatesOn"] as? Bool { updatesOn = v }
             if let v = st["telemetryOn"] as? Bool { telemetryOn = v }
             if let v = st["showMenuBarIcon"] as? Bool { showMenuBarIcon = v }
+            if let v = st["autoHideInGames"] as? Bool { autoHideInGames = v }
+            if let v = st["showOnlyOnHotKey"] as? Bool { showOnlyOnHotKey = v }
+            if let v = st["islandHidden"] as? Bool { islandHidden = v }
+            if let v = st["hideHotKey"] as? String { hideHotKeyRaw = v }
             if let v = st["monitor"] as? Int { monitor = v }
             if let v = st["hotKey"] as? String { hotKeyRaw = v }
             if let v = st["petMode"] as? String { petModeRaw = v }
@@ -718,6 +839,9 @@ public final class Model: ObservableObject {
         }
         if agentStatusOn && tick % 2 == 0 {
             AgentStatusService.shared.poll()
+        }
+        if timersActive && autoHideInGames {
+            FullscreenGameDetector.shared.refreshNow()
         }
         SystemHUDService.shared.tickMicrophoneAndBatteryAlerts(
             devices: DevicesService.shared.info.connectedDevices,

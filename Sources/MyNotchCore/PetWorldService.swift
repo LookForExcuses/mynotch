@@ -93,8 +93,19 @@ public struct PetPerimeterGeometry: Equatable {
         self.canvasHeightOverride = canvasHeightOverride
     }
 
+    /// Высота верхнего холста питомцев в свёрнутом режиме и на плечах строки меню: строго < 60 pt,
+    /// чтобы погодные оверлеи (Snowtop `height > 60`) никогда не вырезали снег под свёрнутым островом.
+    public static func snowSafeShoulderCanvasHeight(notchHeight: CGFloat) -> CGFloat {
+        min(59, max(54, ceil(max(28, notchHeight) + 21)))
+    }
+
     public var canvasWidth: CGFloat { max(islandWidth + 2 * Self.shoulderWidth, canvasWidthOverride ?? 0) }
-    public var canvasHeight: CGFloat { max(islandHeight + Self.bottomMargin, canvasHeightOverride ?? 0) }
+    public var canvasHeight: CGFloat {
+        if let overrideH = canvasHeightOverride, overrideH > 0 {
+            return max(notchHeight + 14, overrideH)
+        }
+        return islandHeight + Self.bottomMargin
+    }
 
     public var islandLeft: CGFloat { (canvasWidth - islandWidth) / 2 }
     public var islandRight: CGFloat { islandLeft + islandWidth }
@@ -104,7 +115,7 @@ public struct PetPerimeterGeometry: Equatable {
 
     public func groundY(at x: CGFloat) -> CGFloat {
         let shoulderY = notchHeight
-        let underY = islandHeight + 24
+        let underY = min(canvasHeight - 3.0, islandHeight + 24)
         let rampOut: CGFloat = 18
         let rampIn: CGFloat = 6
 
