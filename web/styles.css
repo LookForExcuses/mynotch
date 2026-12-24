@@ -2877,6 +2877,17 @@ button.isl-chip:active {
   background: #07090d;
 }
 
+.mode-tabs-wrap,
+.mode-tablist {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mode-tabs-wrap::-webkit-scrollbar,
+.mode-tablist::-webkit-scrollbar {
+  display: none;
+}
+
 @media (max-width: 860px) {
   .v11-cards-carousel,
   .v11-dev-bottom-grid,
