@@ -1,7 +1,7 @@
 {
-  "tag_name": "v1.0.0",
-  "version": "1.0.0",
+  "tag_name": "v1.1.0",
+  "version": "1.1.0",
   "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
-  "sha256": "8cd3cc066105e8832e302fd8c1fb26895b06ec2954421e2f44f999a0b6fd6d81",
-  "summary": "MyNotch v1.0.0: 4 пространства и парящая капсула, тема Жидкое стекло, карточный Буфер с Drag & Drop и Shake-to-Shelf, синхронная лирика и Stage Mode, Телесуфлёр, Печатная машинка и тикеры"
+  "sha256": "419eddfeca1c5d408dbb25be7a9196e1923f38f56cdf46abba490cd5b022c264",
+  "summary": "MyNotch v1.1.0: конвертер HEIC/WebP в PNG, очистка EXIF/GPS и склейка PDF на Полке, мини-док программ в Пульте, пословная лирика и Stage Mode с эффектом глубины Vision, метрики токенов ИИ-агентов, скругление углов экрана и новое видео 60 FPS"
 }

@@ -151,6 +151,7 @@ public final class Model: ObservableObject {
         }
     }
     @Published public var volumeBrightnessSlidersOn: Bool { didSet { ud.set(volumeBrightnessSlidersOn, forKey: "volumeBrightnessSlidersOn"); onChange?() } }
+    @Published public var quickLaunchDockOn: Bool { didSet { ud.set(quickLaunchDockOn, forKey: "quickLaunchDockOn"); onChange?() } }
     @Published public var edgeGlowOn: Bool { didSet { ud.set(edgeGlowOn, forKey: "edgeGlowOn"); onChange?() } }
     @Published public var shakeToShelfOn: Bool {
         didSet {
@@ -168,6 +169,19 @@ public final class Model: ObservableObject {
         }
     }
     @Published public var wingTickerSymbol: String { didSet { ud.set(wingTickerSymbol, forKey: "wingTickerSymbol"); onChange?() } }
+
+    // Canopy-inspired настройки v1.1 (скругление нижних углов, пословная лирика, Depth-часы, тактик, онбординг в чёлке)
+    @Published public var roundBottomCornersOn: Bool { didSet { ud.set(roundBottomCornersOn, forKey: "roundBottomCornersOn"); onVisibilityChange?() } }
+    @Published public var wordByWordLyricsOn: Bool { didSet { ud.set(wordByWordLyricsOn, forKey: "wordByWordLyricsOn"); onChange?() } }
+    @Published public var depthStageClockOn: Bool { didSet { ud.set(depthStageClockOn, forKey: "depthStageClockOn"); onChange?() } }
+    @Published public var hapticStrengthRaw: String {
+        didSet {
+            ud.set(hapticStrengthRaw, forKey: "hapticStrength")
+            PomodoroService.shared.hapticStrengthRaw = hapticStrengthRaw
+        }
+    }
+    @Published public var onboardingCompleted: Bool { didSet { ud.set(onboardingCompleted, forKey: "onboardingCompleted"); onChange?() } }
+    @Published public var onboardingStep: Int = 0 { didSet { onChange?() } }
 
     // Бюджет и уведомления
     @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
@@ -363,12 +377,22 @@ public final class Model: ObservableObject {
         self.stageStyleRaw = defaults.string(forKey: "stageStyle") ?? MusicStageStyle.pulse.rawValue
         self.lyricsOn = defaults.object(forKey: "lyricsOn") as? Bool ?? true
         self.volumeBrightnessSlidersOn = defaults.object(forKey: "volumeBrightnessSlidersOn") as? Bool ?? true
+        self.quickLaunchDockOn = defaults.object(forKey: "quickLaunchDockOn") as? Bool ?? true
         self.edgeGlowOn = defaults.object(forKey: "edgeGlowOn") as? Bool ?? true
         let initialShake = defaults.object(forKey: "shakeToShelfOn") as? Bool ?? true
         self.shakeToShelfOn = initialShake
         FileTrayService.shared.shakeToShelfEnabled = initialShake
         self.tickersOn = defaults.object(forKey: "tickersOn") as? Bool ?? true
         self.wingTickerSymbol = defaults.string(forKey: "wingTickerSymbol") ?? ""
+
+        self.roundBottomCornersOn = defaults.object(forKey: "roundBottomCornersOn") as? Bool ?? false
+        self.wordByWordLyricsOn = defaults.object(forKey: "wordByWordLyricsOn") as? Bool ?? true
+        self.depthStageClockOn = defaults.object(forKey: "depthStageClockOn") as? Bool ?? true
+        let initialHaptic = defaults.string(forKey: "hapticStrength") ?? HapticStrength.light.rawValue
+        self.hapticStrengthRaw = initialHaptic
+        PomodoroService.shared.hapticStrengthRaw = initialHaptic
+        let hasExistingSetup = defaults.object(forKey: "width") != nil || defaults.object(forKey: "theme") != nil
+        self.onboardingCompleted = defaults.object(forKey: "onboardingCompleted") as? Bool ?? hasExistingSetup
 
         self.budget = defaults.double(forKey: "budget")
         self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
@@ -416,6 +440,15 @@ public final class Model: ObservableObject {
     public var typewriterPaper: TypewriterPaper { TypewriterPaper(rawValue: typewriterPaperRaw) ?? .noir }
     public var typewriterLimitPreset: TypewriterLimitPreset { TypewriterLimitPreset(rawValue: typewriterLimitRaw) ?? .telegram915 }
     public var stageStyle: MusicStageStyle { MusicStageStyle(rawValue: stageStyleRaw) ?? .pulse }
+    public var hapticStrength: HapticStrength { HapticStrength(rawValue: hapticStrengthRaw) ?? .light }
+
+    public func restartOnboardingInNotch() {
+        onboardingStep = 0
+        onboardingCompleted = false
+        workspaceRaw = IslandWorkspace.home.rawValue
+        pinned = true
+        expanded = true
+    }
 
     public func selectWorkspace(_ ws: IslandWorkspace) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
@@ -462,9 +495,17 @@ public final class Model: ObservableObject {
         return MarketTickerService.shared.quote(for: wingTickerSymbol)
     }
 
+    public var pomodoroWingVisible: Bool {
+        showPomodoro && (PomodoroService.shared.running || PomodoroService.shared.alertRinging) && nowPlaying == nil && !hudWingVisible
+    }
+
+    public var agentWingVisible: Bool {
+        agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty && nowPlaying == nil && !hudWingVisible && !pomodoroWingVisible
+    }
+
     /// Есть ли активная фоновая задача для кромкового свечения свёрнутого выреза (`Live Activity Edge Glow`, Height <= 36 pt).
     public var hasLiveBackgroundActivity: Bool {
-        if PomodoroService.shared.running { return true }
+        if PomodoroService.shared.running || PomodoroService.shared.alertRinging { return true }
         if TeleprompterService.shared.isScrolling { return true }
         if agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty { return true }
         if showDownloads, let dl = DownloadsService.shared.active, !dl.finished { return true }
@@ -472,12 +513,12 @@ public final class Model: ObservableObject {
     }
 
     public var wingsVisible: Bool {
-        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowWingBadge || activeWingTicker != nil
+        (showWings && nowPlaying != nil) || hudWingVisible || pomodoroWingVisible || agentWingVisible || Updater.shared.shouldShowWingBadge || activeWingTicker != nil
     }
 
     public var activeWingWidth: CGFloat {
         let wingScale = CGFloat(min(1.4, max(1.0, uiScale)))
-        let wideWing = hudWingVisible || activeWingTicker != nil
+        let wideWing = hudWingVisible || pomodoroWingVisible || agentWingVisible || activeWingTicker != nil
         return (wideWing ? Model.hudWingWidth : Model.wingWidth) * wingScale
     }
 
@@ -537,6 +578,8 @@ public final class Model: ObservableObject {
         let headerH = max(notchH, 28 * s) + topPad
         let installBannerH: CGFloat = AppInstallService.shared.shouldShowMoveBanner ? (34 * s) : 0
         let updateBannerH: CGFloat = Updater.shared.shouldShowBanner ? (34 * s) : 0
+        let pomoAlertH: CGFloat = PomodoroService.shared.alertRinging ? (34 * s) : 0
+        let onboardingH: CGFloat = !onboardingCompleted ? (92 * s) : 0
         let integratedBarH: CGFloat = (modeBarStyle == .integrated) ? (36 * s) : 0
         let bottomBarH: CGFloat = 28 * s
 
@@ -564,10 +607,11 @@ public final class Model: ObservableObject {
                 return h
             }()
             let slidersH: CGFloat = volumeBrightnessSlidersOn ? (34 * s) : 0
+            let quickDockH: CGFloat = quickLaunchDockOn ? (38 * s) : 0
             let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
             let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
             let chipsH = max(28 * s, wrappedChipsHeight)
-            bodyH = musicBaseH + slidersH + ringsH + chipsH + drawerH
+            bodyH = musicBaseH + slidersH + quickDockH + ringsH + chipsH + drawerH
         case .shelf:
             bodyH = 166 * s + (activeInlineDrawer == "launcher" ? drawerH : 0)
         case .studio:
@@ -577,7 +621,7 @@ public final class Model: ObservableObject {
             bodyH = 104 * s + tickersH + drawerH
         }
 
-        let needed = headerH + installBannerH + updateBannerH + bodyH + integratedBarH + bottomBarH + (20 * s)
+        let needed = headerH + installBannerH + updateBannerH + pomoAlertH + onboardingH + bodyH + integratedBarH + bottomBarH + (20 * s)
         return min(780, max(userBase, needed))
     }
 
@@ -1041,10 +1085,16 @@ public final class Model: ObservableObject {
                 "stageStyle": stageStyleRaw,
                 "lyricsOn": lyricsOn,
                 "volumeBrightnessSlidersOn": volumeBrightnessSlidersOn,
+                "quickLaunchDockOn": quickLaunchDockOn,
                 "edgeGlowOn": edgeGlowOn,
                 "shakeToShelfOn": shakeToShelfOn,
                 "tickersOn": tickersOn,
                 "wingTickerSymbol": wingTickerSymbol,
+                "roundBottomCornersOn": roundBottomCornersOn,
+                "wordByWordLyricsOn": wordByWordLyricsOn,
+                "depthStageClockOn": depthStageClockOn,
+                "hapticStrength": hapticStrengthRaw,
+                "onboardingCompleted": onboardingCompleted,
                 "theme": themeRaw,
                 "accent": accent,
                 "budget": budget,
@@ -1121,10 +1171,16 @@ public final class Model: ObservableObject {
             if let v = st["stageStyle"] as? String { stageStyleRaw = v }
             if let v = st["lyricsOn"] as? Bool { lyricsOn = v }
             if let v = st["volumeBrightnessSlidersOn"] as? Bool { volumeBrightnessSlidersOn = v }
+            if let v = st["quickLaunchDockOn"] as? Bool { quickLaunchDockOn = v }
             if let v = st["edgeGlowOn"] as? Bool { edgeGlowOn = v }
             if let v = st["shakeToShelfOn"] as? Bool { shakeToShelfOn = v }
             if let v = st["tickersOn"] as? Bool { tickersOn = v }
             if let v = st["wingTickerSymbol"] as? String { wingTickerSymbol = v }
+            if let v = st["roundBottomCornersOn"] as? Bool { roundBottomCornersOn = v }
+            if let v = st["wordByWordLyricsOn"] as? Bool { wordByWordLyricsOn = v }
+            if let v = st["depthStageClockOn"] as? Bool { depthStageClockOn = v }
+            if let v = st["hapticStrength"] as? String { hapticStrengthRaw = v }
+            if let v = st["onboardingCompleted"] as? Bool { onboardingCompleted = v }
             if let v = st["theme"] as? String { themeRaw = v }
             if let v = st["accent"] as? String { accent = v }
             if let v = st["budget"] as? Double { budget = v }

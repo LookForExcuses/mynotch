@@ -188,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             collapseShrinkWorkItem?.cancel()
             panel.allowKeyInput = false
             lastHoverInside = false
+            RoundBottomCornersController.shared.hide()
             if panel.isVisible {
                 panel.orderOut(nil)
             }
@@ -228,6 +229,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             panel.makeKey()
         }
         syncPetOverlay()
+        RoundBottomCornersController.shared.sync(
+            enabled: model.roundBottomCornersOn,
+            screen: screen,
+            radius: 14,
+            autoHideInGames: model.autoHideInGames
+        )
     }
 
     private func evaluateMouseHover() {

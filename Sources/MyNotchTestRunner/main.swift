@@ -1,6 +1,9 @@
 import Foundation
 import AppKit
 import Combine
+import ImageIO
+import UniformTypeIdentifiers
+import PDFKit
 import MyNotchCore
 
 var passed = 0
@@ -1384,7 +1387,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "1.0.0", "AppVersion bumped to 1.0.0")
+    expect(!AppVersion.current.isEmpty && AppVersion.isNewer(remote: "v\(AppVersion.current)", than: "0.9.9"), "AppVersion >= 1.0.0")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -2043,6 +2046,140 @@ run("Spatial Workspaces, Liquid Glass, Shake-to-Shelf, Color Clips, LRC Lyrics, 
     for sym in ["slider.horizontal.3", "rectangle.stack.fill", "text.viewfinder", "sparkles.tv", "quote.bubble.fill", "paintbrush.pointed.fill", "hand.draw.fill", "video.fill", "chart.line.uptrend.xyaxis"] {
         expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "valid macOS SF Symbol for v1.0.0 UI: \(sym)")
     }
+}
+
+// 36. Canopy & Ambient Inspired Refinements: Word-by-Word Lyrics, Haptic Timer, Agent Metrics, Depth Mask & Round Corners
+run("Canopy & Ambient Refinements: Word Lyrics, Haptic Pomodoro, Agent Metrics, Depth Mask & Round Corners") {
+    let suite = "mynotch.v11.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+    // 1) Пословная подсветка лирики
+    let tokensStart = LyricsWordTiming.wordTokens(for: "Hello brave world", lineStart: 10.0, nextLineStart: 14.0, positionSeconds: 10.0)
+    expect(tokensStart.count == 3 && tokensStart[0].lit && !tokensStart[2].lit, "word-by-word lyrics lights early word before trailing words")
+    let tokensEnd = LyricsWordTiming.wordTokens(for: "Hello brave world", lineStart: 10.0, nextLineStart: 14.0, positionSeconds: 13.9)
+    expect(tokensEnd.allSatisfy { $0.lit }, "word-by-word lyrics lights all words by line end")
+
+    // 2) HapticStrength & PomodoroService alert state
+    let pomo = PomodoroService()
+    pomo.hapticStrengthRaw = HapticStrength.off.rawValue
+    pomo.triggerCompletionAlert(startHapticTimer: false)
+    expect(pomo.alertRinging == true, "Pomodoro triggerCompletionAlert sets alertRinging")
+    pomo.dismissAlert()
+    expect(pomo.alertRinging == false, "Pomodoro dismissAlert clears alertRinging")
+
+    // 3) Геометрия скругления нижних углов экрана
+    let cornerRects = RoundBottomCornersMath.frames(for: CGRect(x: 0, y: 0, width: 1512, height: 982), radius: 14)
+    expect(cornerRects.left == CGRect(x: 0, y: 0, width: 14, height: 14), "bottom-left corner frame matches radius")
+    expect(cornerRects.right == CGRect(x: 1498, y: 0, width: 14, height: 14), "bottom-right corner frame pinned to screen right")
+    let clampedCorners = RoundBottomCornersMath.frames(for: CGRect(x: 0, y: 0, width: 1280, height: 800), radius: 99)
+    expect(clampedCorners.clampedRadius == 28, "corner radius clamped safely to <= 28pt")
+
+    // 4) Живые метрики ИИ-агента (токены, стоимость, длительность) из JSONL и статуса
+    let jsonlURL = tmpDir.appendingPathComponent("session.jsonl")
+    let jsonlSample = """
+    {"timestamp":"2026-12-24T19:00:00Z","type":"start"}
+    {"timestamp":"2026-12-24T19:01:00Z","usage":{"input_tokens":12000,"output_tokens":2200},"costUSD":0.42}
+    """
+    try jsonlSample.write(to: jsonlURL, atomically: true, encoding: .utf8)
+    let metrics = AgentStatusService.parseSessionMetricsFromJSONL(at: jsonlURL)
+    expect(metrics.tokens == 14200 && abs((metrics.costUSD ?? 0) - 0.42) < 0.001 && metrics.startedAt != nil, "parses tokens, cost and start time from JSONL")
+
+    let st = LiveAgentStatus(agentName: "Claude Code", state: .working, tokensUsed: 14200, estimatedCostUSD: 0.42, startedAt: Date().addingTimeInterval(-125))
+    let badge = st.liveMetricsBadge()
+    expect(badge == "14.2K tok · $0.42 · 2м", "formats live agent metrics badge, got \(badge ?? "nil")")
+
+    // 5) Depth mask service persistence + fallback generation
+    let depthDir = tmpDir.appendingPathComponent("stage-depth")
+    let depthSvc = StageDepthMaskService(depthDirectoryURL: depthDir)
+    let sampleImg = NSImage(size: NSSize(width: 64, height: 48))
+    sampleImg.lockFocus()
+    NSColor.systemBlue.setFill()
+    NSRect(x: 0, y: 0, width: 64, height: 48).fill()
+    sampleImg.unlockFocus()
+    let generatedMask = StageDepthMaskService.generateForegroundMask(from: sampleImg)
+    expect(generatedMask != nil, "StageDepthMaskService generates foreground mask from NSImage")
+    if let mask = generatedMask {
+        depthSvc.applyDepthPair(background: sampleImg, mask: mask, title: "TestWallpaper")
+        let reloaded = StageDepthMaskService(depthDirectoryURL: depthDir)
+        expect(reloaded.hasDepthPair, "StageDepthMaskService reloads saved depth pair from disk")
+    }
+
+    // 6) Настройки v1.1 (экспорт/импорт и онбординг в чёлке) + Snowtop-безопасная свёрнутая высота
+    let m = Model(defaults: ud, subsURL: tmpDir.appendingPathComponent("subs.json"), logURL: tmpDir.appendingPathComponent("log.jsonl"), startTimers: false)
+    m.roundBottomCornersOn = true
+    m.wordByWordLyricsOn = false
+    m.depthStageClockOn = false
+    m.hapticStrengthRaw = HapticStrength.hard.rawValue
+    m.restartOnboardingInNotch()
+    expect(!m.onboardingCompleted && m.expanded && m.pinned, "restartOnboardingInNotch opens notch onboarding cleanly")
+
+    let exported = m.exportDict()
+    let m2 = Model(defaults: UserDefaults(suiteName: suite + ".imp")!, subsURL: tmpDir.appendingPathComponent("subs2.json"), logURL: tmpDir.appendingPathComponent("log2.jsonl"), startTimers: false)
+    m2.apply(exported)
+    expect(m2.roundBottomCornersOn && !m2.wordByWordLyricsOn && !m2.depthStageClockOn && m2.hapticStrength == .hard, "v1.1 settings survive export/import round-trip")
+    expect(Model.collapsedPanelSize(collapsedWidth: m.collapsedWidth, notchHeight: m.notchH).height <= 60, "collapsed height stays Snowtop-safe (<= 60pt)")
+
+    // 7) Конвертер файлов на Полке (JPEG -> PNG, очистка EXIF/GPS, склейка PDF) и мини-док быстрого пуска
+    expect(AppVersion.current == "1.1.0", "AppVersion bumped to 1.1.0")
+    let exifJPG = tmpDir.appendingPathComponent("camera-shot.jpg")
+    let testImg = NSImage(size: NSSize(width: 40, height: 30))
+    testImg.lockFocus()
+    NSColor.systemTeal.setFill()
+    NSRect(x: 0, y: 0, width: 40, height: 30).fill()
+    testImg.unlockFocus()
+    var rect = CGRect(x: 0, y: 0, width: 40, height: 30)
+    if let cg = testImg.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+       let dest = CGImageDestinationCreateWithURL(exifJPG as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+        let fakeMeta: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifLensModel: "TestLens 24mm"],
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 55.7558, kCGImagePropertyGPSLongitude: 37.6173]
+        ]
+        CGImageDestinationAddImage(dest, cg, fakeMeta as CFDictionary)
+        _ = CGImageDestinationFinalize(dest)
+    }
+
+    let pngOut = FileTrayService.convertImageToPNG(at: exifJPG)
+    expect(pngOut != nil && pngOut?.pathExtension.lowercased() == "png" && FileManager.default.fileExists(atPath: pngOut!.path), "convertImageToPNG writes valid .png output")
+
+    let stripped = FileTrayService.stripImageMetadata(at: exifJPG)
+    expect(stripped != nil && (stripped?.strippedDictionaries ?? 0) >= 2, "stripImageMetadata detects and strips EXIF+GPS dictionaries")
+    if let cleanURL = stripped?.outputURL,
+       let cleanSrc = CGImageSourceCreateWithURL(cleanURL as CFURL, nil),
+       let cleanProps = CGImageSourceCopyPropertiesAtIndex(cleanSrc, 0, nil) as? [CFString: Any] {
+        expect(cleanProps[kCGImagePropertyGPSDictionary] == nil, "stripped image contains zero GPS coordinates")
+    }
+
+    let pdf1 = tmpDir.appendingPathComponent("part1.pdf")
+    let pdf2 = tmpDir.appendingPathComponent("part2.pdf")
+    for (idx, pURL) in [pdf1, pdf2].enumerated() {
+        let pageImg = NSImage(size: NSSize(width: 200, height: 260))
+        pageImg.lockFocus()
+        (idx == 0 ? NSColor.white : NSColor.lightGray).setFill()
+        NSRect(x: 0, y: 0, width: 200, height: 260).fill()
+        pageImg.unlockFocus()
+        if let page = PDFPage(image: pageImg) {
+            let doc = PDFDocument()
+            doc.insert(page, at: 0)
+            _ = doc.write(to: pURL)
+        }
+    }
+    let mergedPDF = FileTrayService.mergePDFs(urls: [pdf1, pdf2], outputURL: tmpDir.appendingPathComponent("combined.pdf"))
+    expect(mergedPDF?.totalPages == 2 && PDFDocument(url: mergedPDF!.outputURL)?.pageCount == 2, "mergePDFs combines 2 PDF files into a 2-page PDF")
+
+    let qlFile = tmpDir.appendingPathComponent("quick-apps.json")
+    let ql = QuickLaunchService(storageURL: qlFile, seedDefaultsIfMissing: false)
+    let fakeAppBundle = tmpDir.appendingPathComponent("DemoTool.app")
+    try FileManager.default.createDirectory(at: fakeAppBundle, withIntermediateDirectories: true)
+    expect(ql.addApp(at: fakeAppBundle) && ql.apps.count == 1, "QuickLaunchService pins .app bundle")
+    expect(ql.addApp(at: fakeAppBundle) && ql.apps.count == 1, "QuickLaunchService deduplicates existing .app bundle")
+    let qlReloaded = QuickLaunchService(storageURL: qlFile, seedDefaultsIfMissing: false)
+    expect(qlReloaded.apps.first?.name == "DemoTool", "QuickLaunchService persists pinned apps to JSON")
+    qlReloaded.removeApp(path: fakeAppBundle.path)
+    expect(qlReloaded.apps.isEmpty, "QuickLaunchService removes unpinned app")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

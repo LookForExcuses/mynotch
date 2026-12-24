@@ -1177,6 +1177,12 @@ public final class PomodoroService: ObservableObject {
 
     @Published public var running = false
     @Published public var isBreak = false
+    @Published public var alertRinging = false
+    @Published public var hapticStrengthRaw: String = UserDefaults.standard.string(forKey: "hapticStrength") ?? HapticStrength.light.rawValue {
+        didSet {
+            UserDefaults.standard.set(hapticStrengthRaw, forKey: "hapticStrength")
+        }
+    }
     @Published public var workMinutes: Int = max(1, min(240, UserDefaults.standard.object(forKey: "pomoWork") as? Int ?? 25)) {
         didSet {
             let clamped = max(1, min(240, workMinutes))
@@ -1195,9 +1201,15 @@ public final class PomodoroService: ObservableObject {
     }
     @Published public var remaining: Int = 25 * 60
     private var timer: Timer?
+    private var hapticAlertTimer: Timer?
+    private var hapticPulseTicksRemaining: Int = 0
 
     public init() {
         remaining = workMinutes * 60
+    }
+
+    public var hapticStrength: HapticStrength {
+        HapticStrength(rawValue: hapticStrengthRaw) ?? .light
     }
 
     public var totalSeconds: Int { max(1, (isBreak ? breakMinutes : workMinutes) * 60) }
@@ -1215,6 +1227,7 @@ public final class PomodoroService: ObservableObject {
 
     public func applyCustomMinutes(_ minutes: Int, startImmediately: Bool = false) {
         let clamped = max(1, min(240, minutes))
+        dismissAlert()
         pause()
         isBreak = false
         workMinutes = clamped
@@ -1230,11 +1243,16 @@ public final class PomodoroService: ObservableObject {
     }
 
     public func toggle() {
+        if alertRinging {
+            dismissAlert()
+            return
+        }
         running ? pause() : start()
     }
 
     public func start() {
         guard !running else { return }
+        dismissAlert()
         if remaining <= 0 { remaining = totalSeconds }
         running = true
         timer?.invalidate()
@@ -1248,9 +1266,36 @@ public final class PomodoroService: ObservableObject {
     }
 
     public func reset() {
+        dismissAlert()
         pause()
         isBreak = false
         remaining = workMinutes * 60
+    }
+
+    public func dismissAlert() {
+        alertRinging = false
+        hapticPulseTicksRemaining = 0
+        hapticAlertTimer?.invalidate()
+        hapticAlertTimer = nil
+    }
+
+    public func triggerCompletionAlert(startHapticTimer: Bool = true) {
+        alertRinging = true
+        guard hapticStrength != .off else { return }
+        hapticStrength.performTick()
+        guard startHapticTimer else { return }
+        hapticPulseTicksRemaining = 16
+        hapticAlertTimer?.invalidate()
+        hapticAlertTimer = Timer.scheduledTimer(withTimeInterval: 0.85, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            guard self.alertRinging, self.hapticPulseTicksRemaining > 0, self.hapticStrength != .off else {
+                self.hapticAlertTimer?.invalidate()
+                self.hapticAlertTimer = nil
+                return
+            }
+            self.hapticPulseTicksRemaining -= 1
+            self.hapticStrength.performTick()
+        }
     }
 
     public func step() {
@@ -1260,6 +1305,7 @@ public final class PomodoroService: ObservableObject {
         } else {
             isBreak.toggle()
             remaining = (isBreak ? breakMinutes : workMinutes) * 60
+            triggerCompletionAlert(startHapticTimer: true)
             Notifier.send(
                 isBreak ? "Помодоро завершён!" : "Перерыв окончен!",
                 isBreak ? "Время отдохнуть \(breakMinutes) мин." : "Начинаем фокус-сессию \(workMinutes) мин."

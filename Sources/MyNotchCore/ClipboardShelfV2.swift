@@ -303,14 +303,16 @@ public struct SpatialShelfWorkspaceView: View {
                 cardsCarousel(scale: s)
             }
 
-            // Нижний служебный подвал с действиями и подсказкой прямого Drag & Drop
+            // Нижний служебный подвал с действиями, статусом конвертера и подсказкой прямого Drag & Drop
             HStack(spacing: 6 * s) {
                 Image(systemName: "hand.draw.fill")
                     .font(.system(size: 9 * s))
                     .foregroundColor(m.accentColor)
                 Text(tray.isDraggingNearNotch
                      ? "Отпустите файл в остров, чтобы сохранить на Полку"
-                     : "Тяните карточку мышью прямо в Notes, Figma, Telegram или Dock")
+                     : (clip.filterKind == .shelf && !tray.statusText.isEmpty
+                        ? tray.statusText
+                        : "Тяните карточку мышью прямо в Notes, Figma, Telegram или Dock"))
                     .font(.system(size: 8.9 * s, weight: .medium))
                     .foregroundColor(tray.isDraggingNearNotch ? m.accentColor : IslandPalette.inkMuted)
                     .lineLimit(1)
@@ -318,6 +320,21 @@ public struct SpatialShelfWorkspaceView: View {
                 Spacer(minLength: 4)
 
                 if clip.filterKind == .shelf {
+                    if tray.pdfItems.count >= 2 {
+                        Button {
+                            tray.mergeShelfPDFs()
+                        } label: {
+                            Text("Склеить PDF (\(tray.pdfItems.count))")
+                                .font(.system(size: 8.7 * s, weight: .bold))
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 6.5 * s)
+                                .padding(.vertical, 2.2 * s)
+                                .background(Capsule().fill(m.accentColor))
+                        }
+                        .buttonStyle(.plain)
+                        .background(PointerCursorArea(.pointingHand))
+                        .help("Объединить все PDF-файлы на Полке в один документ")
+                    }
                     if !tray.items.isEmpty {
                         Button("Очистить полку") {
                             tray.clearAll()
@@ -625,7 +642,7 @@ public struct SpatialShelfWorkspaceView: View {
                     Text("Полка файлов свободна")
                         .font(.system(size: 10.2 * s, weight: .semibold))
                         .foregroundColor(IslandPalette.inkPrimary)
-                    Text("Перетащите сюда файл или покачайте его курсором влево-вправо (Shake-to-Shelf) для переноса между столами, AirDrop и сжатия JPEG")
+                    Text("Перетащите сюда файл или покачайте его курсором влево-вправо (Shake-to-Shelf) для AirDrop, конвертации в PNG, очистки EXIF и склейки PDF")
                         .font(.system(size: 8.9 * s))
                         .foregroundColor(IslandPalette.inkMuted)
                         .lineLimit(2)
@@ -674,38 +691,69 @@ public struct SpatialShelfWorkspaceView: View {
 
                                 Spacer(minLength: 0)
 
-                                HStack(spacing: 4 * s) {
+                                HStack(spacing: 3.5 * s) {
                                     Button {
                                         tray.shareViaAirDrop(item)
                                     } label: {
                                         Text("AirDrop")
-                                            .font(.system(size: 8.5 * s, weight: .semibold))
+                                            .font(.system(size: 8.3 * s, weight: .semibold))
                                             .foregroundColor(.black)
-                                            .padding(.horizontal, 6.5 * s)
-                                            .padding(.vertical, 2.5 * s)
+                                            .padding(.horizontal, 6 * s)
+                                            .padding(.vertical, 2.4 * s)
                                             .background(Capsule().fill(m.accentColor))
                                     }
                                     .buttonStyle(.plain)
                                     .background(PointerCursorArea(.pointingHand))
 
-                                    if item.isCompressibleImage {
+                                    if item.isConvertibleToPNG && item.url.pathExtension.lowercased() != "png" {
                                         Button {
-                                            tray.compressItem(item)
+                                            tray.convertItemToPNG(item)
                                         } label: {
-                                            Text("Сжать JPG")
-                                                .font(.system(size: 8.4 * s, weight: .semibold))
+                                            Text("PNG")
+                                                .font(.system(size: 8.2 * s, weight: .semibold))
                                                 .foregroundColor(IslandPalette.inkPrimary)
-                                                .padding(.horizontal, 6 * s)
-                                                .padding(.vertical, 2.5 * s)
-                                                .background(Capsule().fill(Color.white.opacity(0.12)))
+                                                .padding(.horizontal, 5.5 * s)
+                                                .padding(.vertical, 2.4 * s)
+                                                .background(Capsule().fill(Color.white.opacity(0.13)))
                                         }
                                         .buttonStyle(.plain)
                                         .background(PointerCursorArea(.pointingHand))
+                                        .help("Конвертировать изображение в PNG")
+                                    } else if item.isCompressibleImage {
+                                        Button {
+                                            tray.compressItem(item)
+                                        } label: {
+                                            Text("JPG")
+                                                .font(.system(size: 8.2 * s, weight: .semibold))
+                                                .foregroundColor(IslandPalette.inkPrimary)
+                                                .padding(.horizontal, 5.5 * s)
+                                                .padding(.vertical, 2.4 * s)
+                                                .background(Capsule().fill(Color.white.opacity(0.13)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .background(PointerCursorArea(.pointingHand))
+                                        .help("Сжать изображение в компактный JPEG")
+                                    }
+
+                                    if item.isExifStrippableImage {
+                                        Button {
+                                            tray.stripMetadataItem(item)
+                                        } label: {
+                                            Text("Без EXIF")
+                                                .font(.system(size: 8.1 * s, weight: .semibold))
+                                                .foregroundColor(IslandPalette.inkPrimary)
+                                                .padding(.horizontal, 5.5 * s)
+                                                .padding(.vertical, 2.4 * s)
+                                                .background(Capsule().fill(Color.white.opacity(0.13)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .background(PointerCursorArea(.pointingHand))
+                                        .help("Удалить EXIF, GPS-координаты и данные камеры")
                                     }
                                 }
                             }
                             .padding(8 * s)
-                            .frame(width: 156 * s, height: 88 * s, alignment: .topLeading)
+                            .frame(width: 178 * s, height: 88 * s, alignment: .topLeading)
                             .background(
                                 RoundedRectangle(cornerRadius: 8.5 * s, style: .continuous)
                                     .fill(m.theme.cellFillColor)
@@ -714,6 +762,24 @@ public struct SpatialShelfWorkspaceView: View {
                                             .stroke(m.theme.rimColor.opacity(0.46), lineWidth: 0.8)
                                     )
                             )
+                            .contextMenu {
+                                Button("Отправить через AirDrop") { tray.shareViaAirDrop(item) }
+                                if item.isConvertibleToPNG {
+                                    Button("Конвертировать в PNG") { tray.convertItemToPNG(item) }
+                                }
+                                if item.isCompressibleImage {
+                                    Button("Сжать в JPEG") { tray.compressItem(item) }
+                                }
+                                if item.isExifStrippableImage {
+                                    Button("Очистить EXIF и GPS-метаданные") { tray.stripMetadataItem(item) }
+                                }
+                                if item.isPDF && tray.pdfItems.count >= 2 {
+                                    Button("Склеить все PDF на Полке (\(tray.pdfItems.count))") { tray.mergeShelfPDFs() }
+                                }
+                                Divider()
+                                Button("Показать в Finder") { tray.revealInFinder(item) }
+                                Button("Убрать с полки") { tray.remove(path: item.path) }
+                            }
 
                             Button {
                                 tray.remove(path: item.path)

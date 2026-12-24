@@ -1179,6 +1179,15 @@ public struct DevMarketsWorkspaceView: View {
                             .font(.system(size: 10.0 * s, weight: .semibold))
                             .foregroundColor(IslandPalette.inkPrimary)
                             .lineLimit(1)
+                        if let metrics = top.liveMetricsBadge() {
+                            Text(verbatim: metrics)
+                                .font(.system(size: 8.6 * s, weight: .bold, design: .monospaced))
+                                .foregroundColor(m.accentColor)
+                                .padding(.horizontal, 5 * s)
+                                .padding(.vertical, 1.5 * s)
+                                .background(Capsule().fill(m.accentColor.opacity(0.16)))
+                                .fixedSize()
+                        }
                     }
 
                     Text(top.nextHint.isEmpty ? "Статус: \(top.state.badgeTitle) · API-аккаунтов: \(quotas.accounts.count)" : top.nextHint)

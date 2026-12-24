@@ -23,14 +23,27 @@ public struct LyricsWindow: Equatable {
     public let activeIndex: Int
     public let isSynced: Bool
     public let punchWord: String?
+    public let lineStart: Double
+    public let nextLineStart: Double?
 
-    public init(previous: String?, current: String, next: String?, activeIndex: Int, isSynced: Bool, punchWord: String? = nil) {
+    public init(
+        previous: String?,
+        current: String,
+        next: String?,
+        activeIndex: Int,
+        isSynced: Bool,
+        punchWord: String? = nil,
+        lineStart: Double = 0,
+        nextLineStart: Double? = nil
+    ) {
         self.previous = previous
         self.current = current
         self.next = next
         self.activeIndex = activeIndex
         self.isSynced = isSynced
         self.punchWord = punchWord
+        self.lineStart = lineStart
+        self.nextLineStart = nextLineStart
     }
 }
 
@@ -145,13 +158,17 @@ public final class LyricsService: ObservableObject {
         let prev = activeIdx > 0 ? lines[activeIdx - 1].text : nil
         let cur = lines[activeIdx].text
         let next = (activeIdx + 1 < lines.count) ? lines[activeIdx + 1].text : nil
+        let lineStart = lines[activeIdx].time
+        let nextLineStart = (activeIdx + 1 < lines.count) ? lines[activeIdx + 1].time : nil
         return LyricsWindow(
             previous: prev,
             current: cur,
             next: next,
             activeIndex: activeIdx,
             isSynced: synced,
-            punchWord: extractPunchWord(from: cur)
+            punchWord: extractPunchWord(from: cur),
+            lineStart: lineStart,
+            nextLineStart: nextLineStart
         )
     }
 
@@ -591,6 +608,7 @@ public final class MusicStageController: ObservableObject {
 public struct MusicStageFullScreenView: View {
     @ObservedObject var m: Model
     @ObservedObject var lyrics = LyricsService.shared
+    @ObservedObject var depth = StageDepthMaskService.shared
     public let onClose: () -> Void
 
     private static let stageDateFormatter: DateFormatter = {
@@ -609,6 +627,7 @@ public struct MusicStageFullScreenView: View {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let activePlaying = (m.nowPlaying?.playing == true) && !reduceMotion
         let glowTint = m.waveformColor
+        let hasDepthClock = m.depthStageClockOn && depth.hasDepthPair
 
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activePlaying)) { ctx in
             let frame = AudioBeatService.shared.currentFrame(
@@ -619,9 +638,70 @@ public struct MusicStageFullScreenView: View {
             let rms = reduceMotion ? 0.18 : max(0.14, frame.rms)
 
             ZStack {
-                // Глубокий обсидиановый фон сцены
+                // 1) Глубокий обсидиановый фон + зеркальный размытый арт обложки ИЛИ Depth-фон с маской переднего плана
                 Color(red: 0.024, green: 0.027, blue: 0.039)
                     .ignoresSafeArea()
+
+                if hasDepthClock, let bg = depth.backgroundImage {
+                    Image(nsImage: bg)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .ignoresSafeArea()
+                        .overlay(Color.black.opacity(0.22).ignoresSafeArea())
+
+                    // Крупные часы Liquid Glass позади вырезанного объекта переднего плана (Depth Effect)
+                    VStack(spacing: 4) {
+                        Text(Self.stageDateFormatter.string(from: Date()))
+                            .font(.system(size: 19, weight: .semibold, design: .rounded))
+                            .foregroundColor(Color.white.opacity(0.84))
+                        Text(verbatim: String(m.time.prefix(5)))
+                            .font(.system(size: 146, weight: .bold, design: .rounded))
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.95), Color.white.opacity(0.58)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .shadow(color: .black.opacity(0.28), radius: 18, y: 6)
+                        Spacer()
+                    }
+                    .padding(.top, max(54, m.notchH + 26))
+                    .allowsHitTesting(false)
+
+                    if let fgMask = depth.foregroundMaskImage {
+                        Image(nsImage: fgMask)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+
+                    LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.45), Color.black.opacity(0.84)],
+                        startPoint: .center,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                } else if let art = m.nowPlaying?.artImage {
+                    // Зеркальный мягко размытый фон обложки без чёрных полос (Movie Mode)
+                    HStack(spacing: 0) {
+                        Image(nsImage: art)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .scaleEffect(x: -1.15, y: 1.15)
+                        Image(nsImage: art)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .scaleEffect(x: 1.15, y: 1.15)
+                    }
+                    .blur(radius: 62)
+                    .opacity(0.48 + min(0.18, pulse * 0.16))
+                    .overlay(Color(red: 0.024, green: 0.027, blue: 0.039).opacity(0.54))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
 
                 // Контурное свечение по периметру экрана MacBook (бьётся в такт реальному системному звуку CoreAudio vDSP)
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -647,27 +727,32 @@ public struct MusicStageFullScreenView: View {
                 .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
-                    // Верхние системные часы и дата прямо под физическим вырезом камеры
-                    VStack(spacing: 2) {
-                        Text(verbatim: String(m.time.prefix(5)))
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                            .foregroundColor(IslandPalette.inkPrimary)
-                        Text(Self.stageDateFormatter.string(from: Date()))
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(IslandPalette.inkMuted)
+                    if !hasDepthClock {
+                        // Верхние системные часы и дата прямо под физическим вырезом камеры
+                        VStack(spacing: 2) {
+                            Text(verbatim: String(m.time.prefix(5)))
+                                .font(.system(size: 20, weight: .bold, design: .rounded))
+                                .foregroundColor(IslandPalette.inkPrimary)
+                            Text(Self.stageDateFormatter.string(from: Date()))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(IslandPalette.inkMuted)
+                        }
+                        .padding(.top, max(44, m.notchH + 14))
                     }
-                    .padding(.top, max(44, m.notchH + 14))
 
                     Spacer()
 
                     // Центральная сцена кинетической лирики / спектра
-                    stageCenterContent(frame: frame, pulse: pulse, tint: glowTint, reduceMotion: reduceMotion)
+                    stageCenterContent(frame: frame, pulse: pulse, tint: glowTint, reduceMotion: reduceMotion, compactBottom: hasDepthClock)
                         .padding(.horizontal, 64)
 
-                    Spacer()
+                    if !hasDepthClock {
+                        Spacer()
+                    }
 
                     // Нижняя парящая капсула управления и выхода из Stage Mode
                     stageBottomControlBar(tint: glowTint)
+                        .padding(.top, hasDepthClock ? 16 : 0)
                         .padding(.bottom, 34)
                 }
             }
@@ -675,20 +760,20 @@ public struct MusicStageFullScreenView: View {
     }
 
     @ViewBuilder
-    private func stageCenterContent(frame: AudioBeatFrame, pulse: Double, tint: Color, reduceMotion: Bool) -> some View {
+    private func stageCenterContent(frame: AudioBeatFrame, pulse: Double, tint: Color, reduceMotion: Bool, compactBottom: Bool) -> some View {
         if let np = m.nowPlaying {
             let win = lyrics.currentWindow(for: np)
             let style = m.stageStyle
 
-            VStack(spacing: 20) {
-                if style == .wave || win == nil {
+            VStack(spacing: compactBottom ? 12 : 20) {
+                if !compactBottom && (style == .wave || win == nil) {
                     ArtworkThumb(track: np, size: 132, cornerRadius: 22)
                         .scaleEffect(reduceMotion ? 1.0 : (1.0 + CGFloat(pulse * 0.045)))
                 }
 
                 if let win = win {
-                    VStack(spacing: 16) {
-                        if let prev = win.previous {
+                    VStack(spacing: compactBottom ? 8 : 16) {
+                        if !compactBottom, let prev = win.previous {
                             Text(prev)
                                 .font(.system(size: 22, weight: .medium, design: .rounded))
                                 .foregroundColor(IslandPalette.inkMuted.opacity(0.65))
@@ -697,14 +782,28 @@ public struct MusicStageFullScreenView: View {
                         }
 
                         ZStack(alignment: .topTrailing) {
-                            Text(win.current)
-                                .font(.system(size: style == .poster ? 48 : 42, weight: .heavy, design: .rounded))
-                                .foregroundColor(IslandPalette.inkPrimary)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                                .scaleEffect(reduceMotion ? 1.0 : (1.0 + CGFloat(pulse * 0.035)))
+                            if m.wordByWordLyricsOn && win.isSynced {
+                                StageWordByWordLyricView(
+                                    line: win.current,
+                                    lineStart: win.lineStart,
+                                    nextLineStart: win.nextLineStart,
+                                    positionSeconds: np.positionSeconds,
+                                    fontSize: compactBottom ? 34 : (style == .poster ? 48 : 42),
+                                    accentTint: tint
+                                )
+                                .scaleEffect(reduceMotion ? 1.0 : (1.0 + CGFloat(pulse * 0.030)))
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 8)
+                            } else {
+                                Text(win.current)
+                                    .font(.system(size: compactBottom ? 34 : (style == .poster ? 48 : 42), weight: .heavy, design: .rounded))
+                                    .foregroundColor(IslandPalette.inkPrimary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(3)
+                                    .scaleEffect(reduceMotion ? 1.0 : (1.0 + CGFloat(pulse * 0.035)))
+                                    .padding(.horizontal, 24)
+                                    .padding(.vertical, 8)
+                            }
 
                             if style == .poster, let word = win.punchWord {
                                 Text(word)
@@ -719,7 +818,7 @@ public struct MusicStageFullScreenView: View {
                         }
                         .animation(.spring(response: 0.30, dampingFraction: 0.80), value: win.activeIndex)
 
-                        if let nxt = win.next {
+                        if !compactBottom, let nxt = win.next {
                             Text(nxt)
                                 .font(.system(size: 22, weight: .medium, design: .rounded))
                                 .foregroundColor(IslandPalette.inkMuted.opacity(0.55))
@@ -730,16 +829,16 @@ public struct MusicStageFullScreenView: View {
                 } else {
                     VStack(spacing: 8) {
                         Text(np.track)
-                            .font(.system(size: 38, weight: .heavy, design: .rounded))
+                            .font(.system(size: compactBottom ? 28 : 38, weight: .heavy, design: .rounded))
                             .foregroundColor(IslandPalette.inkPrimary)
                             .multilineTextAlignment(.center)
                         Text(np.artist)
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: compactBottom ? 16 : 20, weight: .medium))
                             .foregroundColor(IslandPalette.inkSecondary)
                     }
                 }
 
-                if style == .wave {
+                if style == .wave && !compactBottom {
                     HStack(alignment: .center, spacing: 9) {
                         ForEach(0..<frame.visualNineBars.count, id: \.self) { idx in
                             let lv = frame.visualNineBars[idx]
@@ -751,7 +850,7 @@ public struct MusicStageFullScreenView: View {
                     .frame(height: 92)
                 }
             }
-        } else {
+        } else if !compactBottom {
             Text("Запустите трек в Spotify или Apple Music")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundColor(IslandPalette.inkSecondary)
@@ -808,6 +907,41 @@ public struct MusicStageFullScreenView: View {
 
             Divider().frame(height: 22).background(Color.white.opacity(0.2))
 
+            Button {
+                m.wordByWordLyricsOn.toggle()
+            } label: {
+                Text("По словам")
+                    .font(.system(size: 10.5, weight: m.wordByWordLyricsOn ? .bold : .medium))
+                    .foregroundColor(m.wordByWordLyricsOn ? .black : IslandPalette.inkSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(m.wordByWordLyricsOn ? tint : Color.white.opacity(0.10)))
+            }
+            .buttonStyle(.plain)
+            .background(PointerCursorArea(.pointingHand))
+
+            Button {
+                if depth.hasDepthPair {
+                    m.depthStageClockOn.toggle()
+                } else {
+                    depth.pickAndGenerateStageWallpaper()
+                    m.depthStageClockOn = true
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(depth.hasDepthPair ? "Depth" : "Depth фон")
+                        .font(.system(size: 10.5, weight: (m.depthStageClockOn && depth.hasDepthPair) ? .bold : .medium))
+                }
+                .foregroundColor((m.depthStageClockOn && depth.hasDepthPair) ? .black : IslandPalette.inkSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill((m.depthStageClockOn && depth.hasDepthPair) ? tint : Color.white.opacity(0.10)))
+            }
+            .buttonStyle(.plain)
+            .background(PointerCursorArea(.pointingHand))
+
             // Переключатель 3 визуальных стилей Stage Mode (Импульс / Постер / Спектр)
             HStack(spacing: 4) {
                 ForEach(MusicStageStyle.allCases) { st in
@@ -859,5 +993,34 @@ public struct MusicStageFullScreenView: View {
                 .fill(Color(red: 0.07, green: 0.08, blue: 0.11).opacity(0.92))
                 .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.9))
         )
+    }
+}
+
+private struct StageWordByWordLyricView: View {
+    let line: String
+    let lineStart: Double
+    let nextLineStart: Double?
+    let positionSeconds: Double
+    let fontSize: CGFloat
+    let accentTint: Color
+
+    var body: some View {
+        let tokens = LyricsWordTiming.wordTokens(
+            for: line,
+            lineStart: lineStart,
+            nextLineStart: nextLineStart,
+            positionSeconds: positionSeconds
+        )
+        let combined = tokens.reduce(Text("")) { acc, tok in
+            let prefix = tok.id == 0 ? "" : " "
+            let color: Color = tok.lit
+                ? IslandPalette.inkPrimary
+                : IslandPalette.inkMuted.opacity(0.48 + 0.35 * tok.progress)
+            return acc + Text(prefix + tok.word).foregroundColor(color)
+        }
+        combined
+            .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
     }
 }

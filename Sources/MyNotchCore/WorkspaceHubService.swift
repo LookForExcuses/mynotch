@@ -1,5 +1,8 @@
 import Foundation
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+import PDFKit
 
 // MARK: - 1. File Tray / Drop Shelf + Shake-to-Shelf Gesture + Image Compression + AirDrop
 
@@ -86,7 +89,21 @@ public struct TrayFileItem: Identifiable, Equatable, Codable {
 
     public var isCompressibleImage: Bool {
         let ext = url.pathExtension.lowercased()
-        return ["png", "jpg", "jpeg", "heic", "tiff", "bmp"].contains(ext)
+        return ["png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp"].contains(ext)
+    }
+
+    public var isConvertibleToPNG: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["heic", "heif", "webp", "jpg", "jpeg", "tiff", "tif", "bmp", "gif"].contains(ext)
+    }
+
+    public var isExifStrippableImage: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["jpg", "jpeg", "png", "heic", "heif", "webp", "tiff", "tif"].contains(ext)
+    }
+
+    public var isPDF: Bool {
+        url.pathExtension.lowercased() == "pdf"
     }
 
     public var sizeText: String {
@@ -283,6 +300,298 @@ public final class FileTrayService: ObservableObject {
                 self.addFileURL(res.outputURL, badge: badge)
                 self.statusText = "Сжато: \(res.outputURL.lastPathComponent) (\(badge))"
             }
+        }
+    }
+
+    public var pdfItems: [TrayFileItem] {
+        items.filter { $0.isPDF }
+    }
+
+    /// Конвертирует изображение (HEIC, WebP, JPEG, TIFF, BMP, GIF) в PNG рядом с исходным файлом.
+    @discardableResult
+    public static func convertImageToPNG(at sourceURL: URL) -> URL? {
+        let cgImage: CGImage? = {
+            if let src = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                return img
+            }
+            if let nsImg = NSImage(contentsOf: sourceURL) {
+                var rect = CGRect(origin: .zero, size: nsImg.size)
+                return nsImg.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            }
+            return nil
+        }()
+        guard let cg = cgImage else { return nil }
+
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let parentDir = sourceURL.deletingLastPathComponent()
+        let isAlreadyPNG = sourceURL.pathExtension.lowercased() == "png"
+        let outURL = parentDir.appendingPathComponent(isAlreadyPNG ? "\(baseName)-converted.png" : "\(baseName).png")
+
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cg, nil)
+        return CGImageDestinationFinalize(dest) ? outURL : nil
+    }
+
+    /// Очищает камерные EXIF, GPS, TIFF и IPTC метаданные, перерисовывая пиксели в чистый буфер с запечённой ориентацией.
+    @discardableResult
+    public static func stripImageMetadata(at sourceURL: URL) -> (outputURL: URL, strippedDictionaries: Int)? {
+        var strippedCount = 0
+        if let src = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            let metaKeys: [CFString] = [
+                kCGImagePropertyExifDictionary,
+                kCGImagePropertyGPSDictionary,
+                kCGImagePropertyTIFFDictionary,
+                kCGImagePropertyIPTCDictionary,
+                kCGImagePropertyExifAuxDictionary
+            ]
+            for key in metaKeys where props[key] != nil {
+                strippedCount += 1
+            }
+        }
+
+        guard let nsImg = NSImage(contentsOf: sourceURL) else { return nil }
+        var proposed = CGRect(origin: .zero, size: nsImg.size)
+        guard let srcCG = nsImg.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else { return nil }
+
+        let pxW = max(1, srcCG.width)
+        let pxH = max(1, srcCG.height)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: pxW,
+            height: pxH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        // Рисуем через NSGraphicsContext, чтобы ориентация EXIF корректно применилась к чистым пикселям
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        nsImg.draw(in: NSRect(x: 0, y: 0, width: pxW, height: pxH))
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let cleanCG = ctx.makeImage() else { return nil }
+
+        let ext = sourceURL.pathExtension.lowercased()
+        let writeJPEG = ["jpg", "jpeg", "heic", "heif"].contains(ext)
+        let outExt = writeJPEG ? "jpg" : "png"
+        let uti = writeJPEG ? UTType.jpeg.identifier : UTType.png.identifier
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let outURL = sourceURL.deletingLastPathComponent().appendingPathComponent("\(baseName)-clean.\(outExt)")
+
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, uti as CFString, 1, nil) else {
+            return nil
+        }
+        let cleanOptions: [CFString: Any] = writeJPEG
+            ? [kCGImageDestinationLossyCompressionQuality: 0.92]
+            : [:]
+        CGImageDestinationAddImage(dest, cleanCG, cleanOptions as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return (outURL, strippedCount)
+    }
+
+    /// Склеивает 2 и более PDF-файла в один документ в указанном порядке.
+    @discardableResult
+    public static func mergePDFs(urls: [URL], outputURL: URL? = nil) -> (outputURL: URL, totalPages: Int)? {
+        guard urls.count >= 2 else { return nil }
+        let combined = PDFDocument()
+        var insertIndex = 0
+        for u in urls {
+            guard let doc = PDFDocument(url: u) else { continue }
+            for pageIdx in 0..<doc.pageCount {
+                if let page = doc.page(at: pageIdx) {
+                    combined.insert(page, at: insertIndex)
+                    insertIndex += 1
+                }
+            }
+        }
+        guard insertIndex > 0 else { return nil }
+        let targetURL: URL = outputURL ?? {
+            let parent = urls[0].deletingLastPathComponent()
+            let stamp = Int(Date().timeIntervalSince1970)
+            return parent.appendingPathComponent("merged-\(stamp).pdf")
+        }()
+        guard combined.write(to: targetURL) else { return nil }
+        return (targetURL, insertIndex)
+    }
+
+    public func convertItemToPNG(_ item: TrayFileItem) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let out = Self.convertImageToPNG(at: item.url) else {
+                DispatchQueue.main.async { self.statusText = "Не удалось конвертировать \(item.name) в PNG" }
+                return
+            }
+            DispatchQueue.main.async {
+                self.addFileURL(out, badge: "PNG")
+                self.statusText = "Готов PNG: \(out.lastPathComponent)"
+            }
+        }
+    }
+
+    public func stripMetadataItem(_ item: TrayFileItem) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let res = Self.stripImageMetadata(at: item.url) else {
+                DispatchQueue.main.async { self.statusText = "Не удалось очистить EXIF у \(item.name)" }
+                return
+            }
+            DispatchQueue.main.async {
+                self.addFileURL(res.outputURL, badge: "БЕЗ EXIF")
+                self.statusText = "Очищены метаданные: \(res.outputURL.lastPathComponent)"
+            }
+        }
+    }
+
+    public func mergeShelfPDFs() {
+        let pdfURLs = pdfItems.reversed().map { $0.url }
+        guard pdfURLs.count >= 2 else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let res = Self.mergePDFs(urls: pdfURLs) else {
+                DispatchQueue.main.async { self.statusText = "Не удалось объединить PDF" }
+                return
+            }
+            DispatchQueue.main.async {
+                self.addFileURL(res.outputURL, badge: "\(res.totalPages) СТР")
+                self.statusText = "Склеен PDF: \(res.outputURL.lastPathComponent) (\(res.totalPages) стр.)"
+            }
+        }
+    }
+}
+
+// MARK: - 1B. Pinned Quick Launch Apps Strip (Пульт Home Mini-Dock)
+
+public struct QuickLaunchAppItem: Identifiable, Equatable, Codable {
+    public var id: String { path }
+    public let path: String
+    public let name: String
+    public let bundleID: String
+
+    public init(path: String, name: String, bundleID: String = "") {
+        self.path = path
+        self.name = name
+        self.bundleID = bundleID
+    }
+
+    public var url: URL { URL(fileURLWithPath: path) }
+}
+
+public final class QuickLaunchService: ObservableObject {
+    public static let shared = QuickLaunchService()
+
+    @Published public var apps: [QuickLaunchAppItem] = []
+    public let storageURL: URL
+    public let maxPinnedApps: Int = 8
+
+    public static let defaultStorageURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".mynotch/quick-apps.json")
+
+    private static let candidateDefaultPaths: [String] = [
+        "/Applications/Telegram.app",
+        "/Applications/Cursor.app",
+        "/Applications/Dia.app",
+        "/Applications/Google Chrome.app",
+        "/Applications/Safari.app",
+        "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+        "/Applications/Visual Studio Code.app",
+        "/System/Applications/Notes.app",
+        "/System/Applications/Calendar.app",
+        "/System/Applications/Utilities/Terminal.app",
+        "/System/Library/CoreServices/Finder.app"
+    ]
+
+    public init(storageURL: URL = QuickLaunchService.defaultStorageURL, seedDefaultsIfMissing: Bool = true) {
+        self.storageURL = storageURL
+        let fm = FileManager.default
+        if fm.fileExists(atPath: storageURL.path) {
+            load()
+        } else if seedDefaultsIfMissing {
+            seedInstalledDefaults()
+        }
+    }
+
+    public func load() {
+        guard let data = try? Data(contentsOf: storageURL),
+              let decoded = try? JSONDecoder().decode([QuickLaunchAppItem].self, from: data) else {
+            return
+        }
+        let fm = FileManager.default
+        apps = decoded.filter { fm.fileExists(atPath: $0.path) }
+    }
+
+    public func save() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(apps) {
+            try? data.write(to: storageURL, options: .atomic)
+        }
+    }
+
+    public func seedInstalledDefaults() {
+        let fm = FileManager.default
+        var discovered: [QuickLaunchAppItem] = []
+        var seenNames = Set<String>()
+        for p in Self.candidateDefaultPaths {
+            guard discovered.count < 6, fm.fileExists(atPath: p) else { continue }
+            let url = URL(fileURLWithPath: p)
+            let displayName = url.deletingPathExtension().lastPathComponent
+            guard !seenNames.contains(displayName) else { continue }
+            seenNames.insert(displayName)
+            let bid = Bundle(url: url)?.bundleIdentifier ?? ""
+            discovered.append(QuickLaunchAppItem(path: p, name: displayName, bundleID: bid))
+        }
+        apps = discovered
+        save()
+    }
+
+    @discardableResult
+    public func addApp(at url: URL) -> Bool {
+        let cleanURL = url.standardizedFileURL
+        guard cleanURL.pathExtension.lowercased() == "app",
+              FileManager.default.fileExists(atPath: cleanURL.path) else {
+            return false
+        }
+        let cleanPath = cleanURL.path
+        if apps.contains(where: { $0.path == cleanPath }) {
+            return true
+        }
+        let name = cleanURL.deletingPathExtension().lastPathComponent
+        let bid = Bundle(url: cleanURL)?.bundleIdentifier ?? ""
+        apps.append(QuickLaunchAppItem(path: cleanPath, name: name, bundleID: bid))
+        if apps.count > maxPinnedApps {
+            apps = Array(apps.suffix(maxPinnedApps))
+        }
+        save()
+        return true
+    }
+
+    public func removeApp(path: String) {
+        apps.removeAll { $0.path == path }
+        save()
+    }
+
+    public func launch(_ item: QuickLaunchAppItem) {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: item.url, configuration: cfg, completionHandler: nil)
+    }
+
+    public func pickAppInteractively() {
+        let panel = NSOpenPanel()
+        panel.title = "Добавить приложение в мини-док Пульта"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            _ = addApp(at: url)
         }
     }
 }

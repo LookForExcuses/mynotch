@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "1.0.0"
+    public static let current = "1.1.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -1229,5 +1229,95 @@ public enum ClipboardFilterKind: String, CaseIterable, Identifiable, Codable {
         case .links: return "Ссылки"
         case .shelf: return "Полка"
         }
+    }
+}
+
+// MARK: - Canopy-Inspired Refinements: Haptic Strength, Word-by-Word Lyrics & Bottom Screen Corners
+
+public enum HapticStrength: String, CaseIterable, Identifiable, Codable {
+    case off = "off"
+    case light = "light"
+    case hard = "hard"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .off: return "Выкл"
+        case .light: return "Лёгкий"
+        case .hard: return "Сильный"
+        }
+    }
+}
+
+public struct LyricWordToken: Equatable, Identifiable {
+    public let id: Int
+    public let word: String
+    public let lit: Bool
+    public let progress: Double
+
+    public init(id: Int, word: String, lit: Bool, progress: Double) {
+        self.id = id
+        self.word = word
+        self.lit = lit
+        self.progress = progress
+    }
+}
+
+public enum LyricsWordTiming {
+    /// Распределяет время текущей строки `.lrc` по словам пропорционально их длине, чтобы подсвечивать вокал слово за словом.
+    public static func wordTokens(
+        for line: String,
+        lineStart: Double,
+        nextLineStart: Double?,
+        positionSeconds: Double
+    ) -> [LyricWordToken] {
+        let words = line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !words.isEmpty else { return [] }
+        let span = max(0.9, min(9.0, (nextLineStart ?? (lineStart + 3.4)) - lineStart))
+        let elapsed = max(0, positionSeconds + 0.18 - lineStart)
+        let lineProgress = min(1.0, max(0.0, elapsed / span))
+
+        let weights = words.map { Double(max(2, $0.count)) }
+        let totalWeight = max(1.0, weights.reduce(0, +))
+
+        var cursor = 0.0
+        var out: [LyricWordToken] = []
+        for (idx, word) in words.enumerated() {
+            let share = weights[idx] / totalWeight
+            let startFrac = cursor
+            let endFrac = cursor + share
+            cursor = endFrac
+            let wordProg: Double
+            if lineProgress <= startFrac {
+                wordProg = 0.0
+            } else if lineProgress >= endFrac {
+                wordProg = 1.0
+            } else {
+                wordProg = (lineProgress - startFrac) / max(0.0001, share)
+            }
+            out.append(LyricWordToken(
+                id: idx,
+                word: word,
+                lit: lineProgress >= startFrac,
+                progress: wordProg
+            ))
+        }
+        return out
+    }
+}
+
+public enum RoundBottomCornersMath {
+    public enum Corner {
+        case bottomLeft
+        case bottomRight
+    }
+
+    public static func frames(for screenFrame: CGRect, radius: CGFloat) -> (left: CGRect, right: CGRect, clampedRadius: CGFloat) {
+        let clamped = max(6, min(28, radius))
+        let box = ceil(clamped)
+        let left = CGRect(x: screenFrame.minX, y: screenFrame.minY, width: box, height: box)
+        let right = CGRect(x: screenFrame.maxX - box, y: screenFrame.minY, width: box, height: box)
+        return (left, right, clamped)
     }
 }

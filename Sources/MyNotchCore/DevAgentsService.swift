@@ -32,6 +32,9 @@ public struct LiveAgentStatus: Codable, Equatable, Identifiable {
     public var previousStep: String
     public var nextHint: String
     public var updatedAt: Date
+    public var tokensUsed: Int?
+    public var estimatedCostUSD: Double?
+    public var startedAt: Date?
 
     public init(
         agentName: String,
@@ -39,7 +42,10 @@ public struct LiveAgentStatus: Codable, Equatable, Identifiable {
         task: String = "",
         previousStep: String = "",
         nextHint: String = "",
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        tokensUsed: Int? = nil,
+        estimatedCostUSD: Double? = nil,
+        startedAt: Date? = nil
     ) {
         self.agentName = agentName
         self.state = state
@@ -47,6 +53,9 @@ public struct LiveAgentStatus: Codable, Equatable, Identifiable {
         self.previousStep = previousStep
         self.nextHint = nextHint
         self.updatedAt = updatedAt
+        self.tokensUsed = tokensUsed
+        self.estimatedCostUSD = estimatedCostUSD
+        self.startedAt = startedAt
     }
 
     public var chipLabel: String {
@@ -55,6 +64,35 @@ public struct LiveAgentStatus: Codable, Equatable, Identifiable {
         }
         let shortTask = task.count > 22 ? (String(task.prefix(21)) + "…") : task
         return "\(agentName) · \(shortTask)"
+    }
+
+    public static func formatCompactTokens(_ tokens: Int) -> String {
+        if tokens >= 1_000_000 {
+            return String(format: "%.1fM tok", Double(tokens) / 1_000_000.0)
+        }
+        if tokens >= 1_000 {
+            return String(format: "%.1fK tok", Double(tokens) / 1_000.0)
+        }
+        return "\(tokens) tok"
+    }
+
+    public func liveMetricsBadge(now: Date = Date()) -> String? {
+        var parts: [String] = []
+        if let tok = tokensUsed, tok > 0 {
+            parts.append(Self.formatCompactTokens(tok))
+        }
+        if let cost = estimatedCostUSD, cost >= 0.01 {
+            parts.append(String(format: "$%.2f", cost))
+        }
+        if let start = startedAt {
+            let secs = max(1, Int(now.timeIntervalSince(start)))
+            if secs < 60 {
+                parts.append("\(secs)с")
+            } else {
+                parts.append("\(secs / 60)м")
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -102,8 +140,10 @@ public final class AgentStatusService: ObservableObject {
             for (name, dir) in [("Claude Code", claudeDir), ("Codex", codexDir), ("Antigravity", agyDir)] {
                 let key = name.lowercased()
                 guard combined[key] == nil else { continue }
-                if let freshest = Self.freshestJSONLModDate(in: dir, withinSeconds: 120, now: now) {
+                if let match = Self.freshestJSONLFile(in: dir, withinSeconds: 120, now: now) {
+                    let freshest = match.modDate
                     let age = now.timeIntervalSince(freshest)
+                    let metrics = Self.parseSessionMetricsFromJSONL(at: match.url)
                     if age <= 16 {
                         sawRecentLogActivity[key] = now
                         combined[key] = LiveAgentStatus(
@@ -112,7 +152,10 @@ public final class AgentStatusService: ObservableObject {
                             task: "Выполняет шаг в активной сессии",
                             previousStep: rollingPreviousSteps[key] ?? "Сессия подключена к воркспейсу",
                             nextHint: "Обновлено только что",
-                            updatedAt: freshest
+                            updatedAt: freshest,
+                            tokensUsed: metrics.tokens,
+                            estimatedCostUSD: metrics.costUSD,
+                            startedAt: metrics.startedAt
                         )
                     } else if age <= 85, sawRecentLogActivity[key] != nil {
                         combined[key] = LiveAgentStatus(
@@ -121,7 +164,10 @@ public final class AgentStatusService: ObservableObject {
                             task: "Ожидает подтверждения или следующего запроса",
                             previousStep: rollingPreviousSteps[key] ?? "Завершён предыдущий шаг",
                             nextHint: "Клик: перейти в окно IDE / терминала",
-                            updatedAt: freshest
+                            updatedAt: freshest,
+                            tokensUsed: metrics.tokens,
+                            estimatedCostUSD: metrics.costUSD,
+                            startedAt: metrics.startedAt
                         )
                     }
                 }
@@ -228,14 +274,77 @@ public final class AgentStatusService: ObservableObject {
             } else if let unix = (d["unix"] as? NSNumber)?.doubleValue {
                 ts = Date(timeIntervalSince1970: unix)
             }
+            let tok = (d["tokens"] as? NSNumber)?.intValue
+            let cost = (d["cost_usd"] as? NSNumber)?.doubleValue
+            let startedAt: Date? = {
+                if let sStr = d["started_at"] as? String { return iso.date(from: sStr) }
+                if let sUnix = (d["started_unix"] as? NSNumber)?.doubleValue { return Date(timeIntervalSince1970: sUnix) }
+                return nil
+            }()
             if now.timeIntervalSince(ts) <= maxAge {
-                out.append(LiveAgentStatus(agentName: name, state: st, task: task, previousStep: prevStep, nextHint: nextHint, updatedAt: ts))
+                out.append(LiveAgentStatus(
+                    agentName: name,
+                    state: st,
+                    task: task,
+                    previousStep: prevStep,
+                    nextHint: nextHint,
+                    updatedAt: ts,
+                    tokensUsed: tok,
+                    estimatedCostUSD: cost,
+                    startedAt: startedAt
+                ))
             }
         }
         return out
     }
 
-    private static func freshestJSONLModDate(in dir: URL, withinSeconds: TimeInterval, now: Date) -> Date? {
+    public struct SessionJSONLMetrics: Equatable {
+        public let tokens: Int?
+        public let costUSD: Double?
+        public let startedAt: Date?
+    }
+
+    /// Извлекает суммарные токены и время старта из JSONL-лога сессии Claude Code / Codex CLI / Antigravity.
+    public static func parseSessionMetricsFromJSONL(at url: URL) -> SessionJSONLMetrics {
+        guard let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty else {
+            return SessionJSONLMetrics(tokens: nil, costUSD: nil, startedAt: nil)
+        }
+        let iso = ISO8601DateFormatter()
+        let lines = text.split(separator: "\n")
+        var startedAt: Date?
+        if let first = lines.first,
+           let obj = try? JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any],
+           let tsStr = obj["timestamp"] as? String {
+            startedAt = iso.date(from: tsStr)
+        }
+
+        var totalTokens = 0
+        var totalCost = 0.0
+        for line in lines.suffix(120) {
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+            if let cost = (obj["costUSD"] as? NSNumber)?.doubleValue {
+                totalCost += cost
+            }
+            if let usage = (obj["usage"] as? [String: Any])
+                ?? ((obj["message"] as? [String: Any])?["usage"] as? [String: Any])
+                ?? ((obj["payload"] as? [String: Any])?["usage"] as? [String: Any]) {
+                let input = (usage["input_tokens"] as? NSNumber)?.intValue ?? 0
+                let output = (usage["output_tokens"] as? NSNumber)?.intValue ?? 0
+                let cacheRead = (usage["cache_read_input_tokens"] as? NSNumber)?.intValue ?? 0
+                let totalField = (usage["total_tokens"] as? NSNumber)?.intValue ?? 0
+                let stepTokens = totalField > 0 ? totalField : (input + output + cacheRead)
+                totalTokens += stepTokens
+            }
+        }
+
+        return SessionJSONLMetrics(
+            tokens: totalTokens > 0 ? totalTokens : nil,
+            costUSD: totalCost >= 0.01 ? totalCost : nil,
+            startedAt: startedAt
+        )
+    }
+
+    private static func freshestJSONLFile(in dir: URL, withinSeconds: TimeInterval, now: Date) -> (url: URL, modDate: Date)? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: dir.path),
               let enumerator = fm.enumerator(
@@ -245,12 +354,12 @@ public final class AgentStatusService: ObservableObject {
               ) else {
             return nil
         }
-        var best: Date?
+        var best: (URL, Date)?
         for case let url as URL in enumerator where url.pathExtension == "jsonl" {
             guard let mt = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
             if now.timeIntervalSince(mt) <= withinSeconds {
-                if best == nil || mt > best! {
-                    best = mt
+                if best == nil || mt > best!.1 {
+                    best = (url, mt)
                 }
             }
         }

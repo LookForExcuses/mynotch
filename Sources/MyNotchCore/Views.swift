@@ -2438,6 +2438,85 @@ public struct TactileSystemSlidersRow: View {
 
 /// Капсульная панель переключения 4 пространств (`Пульт`, `Буфер`, `Студия`, `Агенты`) + быстрый `Поиск ⌥Space`.
 /// Поддерживает два режима: парящая капсула в `6 pt` под островом (как в роликах Notch+) и встроенная панель внутри острова.
+public struct QuickLaunchDockRow: View {
+    @ObservedObject public var m: Model
+    @ObservedObject private var quickLaunch = QuickLaunchService.shared
+
+    public init(m: Model) {
+        self.m = m
+    }
+
+    public var body: some View {
+        let s = CGFloat(min(1.75, max(0.85, m.uiScale)))
+        HStack(spacing: 6 * s) {
+            Text("Быстрый пуск")
+                .font(.system(size: 9.0 * s, weight: .semibold))
+                .foregroundColor(IslandPalette.inkMuted)
+                .lineLimit(1)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5 * s) {
+                    ForEach(quickLaunch.apps) { app in
+                        let icon = NSWorkspace.shared.icon(forFile: app.path)
+                        let hoverID = "ql-\(app.id)"
+                        let isHovered = m.hoveredControlID == hoverID
+                        Button {
+                            quickLaunch.launch(app)
+                        } label: {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 21 * s, height: 21 * s)
+                                .padding(3.2 * s)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                                        .fill(isHovered ? m.theme.cellHoverFillColor : m.theme.cellFillColor)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                                                .stroke(isHovered ? m.accentColor.opacity(0.75) : m.theme.rimColor.opacity(0.38), lineWidth: 0.75)
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .background(PointerCursorArea(.pointingHand))
+                        .onHover { h in m.setControlHovered(hoverID, h) }
+                        .help("\(app.name) (клик: открыть, правый клик: убрать)")
+                        .contextMenu {
+                            Button("Открыть \(app.name)") { quickLaunch.launch(app) }
+                            Button("Показать в Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([app.url])
+                            }
+                            Divider()
+                            Button("Убрать из мини-дока") { quickLaunch.removeApp(path: app.path) }
+                        }
+                    }
+
+                    Button {
+                        quickLaunch.pickAppInteractively()
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9.5 * s, weight: .bold))
+                            .foregroundColor(IslandPalette.inkSecondary)
+                            .frame(width: 25 * s, height: 25 * s)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                                    .fill(m.theme.cellFillColor)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
+                                            .stroke(m.theme.rimColor.opacity(0.42), lineWidth: 0.75)
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .background(PointerCursorArea(.pointingHand))
+                    .help("Закрепить приложение из папки «Программы»")
+                }
+            }
+        }
+        .padding(.horizontal, 18 * s)
+    }
+}
+
 public struct IslandModeCapsuleBar: View {
     @ObservedObject var m: Model
     @ObservedObject var clip = ClipboardNotesService.shared
@@ -2579,6 +2658,8 @@ public struct IslandView: View {
     @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var hud = SystemHUDService.shared
     @ObservedObject var tickers = MarketTickerService.shared
+    @ObservedObject var pomo = PomodoroService.shared
+    @ObservedObject var agents = AgentStatusService.shared
     public var onOpenSettings: () -> Void
     public var onOpenPowerMenu: (() -> Void)?
 
@@ -2728,6 +2809,17 @@ public struct IslandView: View {
                     HStack(spacing: 0) {
                         HStack(spacing: 4) {
                             ArtworkThumb(track: np, size: thumbSize, cornerRadius: 5.5)
+                                .gesture(
+                                    DragGesture(minimumDistance: 12)
+                                        .onEnded { val in
+                                            if val.translation.width < -14 {
+                                                m.controlMusic("next track")
+                                            } else if val.translation.width > 14 {
+                                                m.controlMusic("previous track")
+                                            }
+                                        }
+                                )
+                                .help("Свайп по обложке влево/вправо: переключить трек")
                             if updater.shouldShowWingBadge {
                                 Image(systemName: "arrow.down.circle.fill")
                                     .font(.system(size: 10.5, weight: .bold))
@@ -2748,6 +2840,67 @@ public struct IslandView: View {
                                 maxHeight: min(notchH - 13, 17),
                                 style: m.eqStyle
                             )
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
+                    }
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: m.collapsedWidth, height: notchH)
+                    .transition(.opacity)
+                } else if m.pomodoroWingVisible {
+                    let ringTint = pomo.alertRinging ? IslandPalette.appleGreen : (pomo.isBreak ? IslandPalette.warningAmber : m.accentColor)
+                    HStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            PomodoroRingBadge(progress: pomo.alertRinging ? 1.0 : pomo.progress, tint: ringTint, size: 15)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 11)
+                        .frame(width: m.activeWingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 4) {
+                            Spacer(minLength: 0)
+                            Text(verbatim: pomo.alertRinging ? "Готово!" : pomo.formatted)
+                                .font(.system(size: 10.2, weight: .bold, design: .monospaced))
+                                .foregroundColor(pomo.alertRinging ? IslandPalette.appleGreen : IslandPalette.inkPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
+                    }
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: m.collapsedWidth, height: notchH)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if pomo.alertRinging {
+                            pomo.dismissAlert()
+                        } else {
+                            pomo.toggle()
+                        }
+                    }
+                    .transition(.opacity)
+                } else if m.agentWingVisible, let topAgent = agents.activeAgents.first {
+                    let attn = topAgent.state.isAttentionState
+                    let badgeText = topAgent.liveMetricsBadge() ?? topAgent.state.badgeTitle
+                    HStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            Image(systemName: attn ? "bell.badge.fill" : "terminal.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(attn ? IslandPalette.appleGreen : m.accentColor)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 11)
+                        .frame(width: m.activeWingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Text(verbatim: badgeText)
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(attn ? IslandPalette.appleGreen : IslandPalette.inkPrimary)
+                                .lineLimit(1)
                         }
                         .padding(.trailing, 10)
                         .frame(width: m.activeWingWidth, height: notchH)
@@ -3036,6 +3189,46 @@ public struct IslandView: View {
                             .padding(.horizontal, 16 * s)
                         }
 
+                        if pomo.alertRinging {
+                            HStack(spacing: 8 * s) {
+                                Image(systemName: "timer")
+                                    .font(.system(size: 12 * s, weight: .bold))
+                                    .foregroundColor(IslandPalette.appleGreen)
+                                Text("Таймер Помодоро завершён")
+                                    .font(.system(size: 10.5 * s, weight: .semibold))
+                                    .foregroundColor(IslandPalette.inkPrimary)
+                                Spacer()
+                                Button {
+                                    pomo.dismissAlert()
+                                } label: {
+                                    Text("Сбросить")
+                                        .font(.system(size: 9.8 * s, weight: .bold))
+                                        .foregroundColor(.black)
+                                        .padding(.horizontal, 9 * s)
+                                        .padding(.vertical, 3 * s)
+                                        .background(Capsule().fill(IslandPalette.appleGreen))
+                                }
+                                .buttonStyle(.plain)
+                                .background(PointerCursorArea(.pointingHand))
+                            }
+                            .padding(.horizontal, 11 * s)
+                            .padding(.vertical, 5 * s)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+                                    .fill(IslandPalette.appleGreen.opacity(0.16))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+                                            .stroke(IslandPalette.appleGreen.opacity(0.65), lineWidth: 0.95)
+                                    )
+                            )
+                            .padding(.horizontal, 16 * s)
+                        }
+
+                        if !m.onboardingCompleted {
+                            NotchOnboardingBanner(m: m, scale: s)
+                                .padding(.horizontal, 16 * s)
+                        }
+
                         if m.workspace == .home {
                             if let np = m.nowPlaying {
                                 VStack(spacing: 5.5 * s) {
@@ -3102,6 +3295,10 @@ public struct IslandView: View {
 
                             if m.volumeBrightnessSlidersOn {
                                 TactileSystemSlidersRow(m: m)
+                            }
+
+                            if m.quickLaunchDockOn {
+                                QuickLaunchDockRow(m: m)
                             }
 
                             // Зелёные кольца заряда как в виджете macOS (MacBook + AirPods + Кейс AirPods + Клавиатура и гаджеты)
@@ -3493,6 +3690,7 @@ public struct SettingsView: View {
     @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var winMgr = WindowManagerService.shared
     @ObservedObject var gameDetector = FullscreenGameDetector.shared
+    @ObservedObject var depth = StageDepthMaskService.shared
 
     public init(m: Model) { self.m = m }
 
@@ -4011,7 +4209,31 @@ public struct SettingsView: View {
                 }
 
                 Toggle("Синхронный текст песен (3 строки .lrc лирики в плеере) и кнопка полноэкранной сцены Stage", isOn: $m.lyricsOn)
+                Toggle("Пословная подсветка лирики в полноэкранной сцене Stage Mode", isOn: $m.wordByWordLyricsOn)
+                Toggle("Depth-часы в Stage Mode (крупное время позади переднего плана, совместимо с macwalls)", isOn: $m.depthStageClockOn)
+                HStack(spacing: 8) {
+                    Button(depth.isProcessing ? "Обрабатываю маску…" : "Выбрать фото для Depth-часов…") {
+                        depth.pickAndGenerateStageWallpaper()
+                    }
+                    .disabled(depth.isProcessing)
+                    if depth.hasDepthPair {
+                        Text("Активен: \(depth.activePresetTitle)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Button("Сбросить фон") {
+                            depth.clearSavedDepthPair()
+                        }
+                    }
+                }
+                Toggle("Скруглять нижние углы экрана (в стиле выреза и iPhone)", isOn: $m.roundBottomCornersOn)
+                HStack(spacing: 8) {
+                    Button("Повторить знакомство прямо в чёлке") {
+                        m.restartOnboardingInNotch()
+                    }
+                    Spacer()
+                }
                 Toggle("Интерактивные ползунки Громкости и Яркости прямо внутри вкладки «Пульт»", isOn: $m.volumeBrightnessSlidersOn)
+                Toggle("Полоска быстрого запуска избранных приложений мышью внутри вкладки «Пульт»", isOn: $m.quickLaunchDockOn)
                 Toggle("Жест Shake-to-Shelf: покачайте перетаскиваемый файл мышью влево-вправо, чтобы сама открылась Полка", isOn: $m.shakeToShelfOn)
                 Toggle("Тонкое нижнее свечение выреза в покое при активном таймере, агенте, суфлёре или загрузке", isOn: $m.edgeGlowOn)
                 Toggle("Живые рыночные тикеры BTC, ETH, SOL и USD/RUB во вкладке «Агенты» (с закреплением на крыле выреза)", isOn: $m.tickersOn)
@@ -4323,6 +4545,19 @@ public struct SettingsView: View {
 
             Card("Гибкий таймер Помодоро (любое время от 1 до 240 минут)") {
                 Toggle("Показывать таймер Помодоро на острове", isOn: $m.showPomodoro)
+                HStack {
+                    Text("Тактильный отклик трекпада при завершении:")
+                    Picker("", selection: $m.hapticStrengthRaw) {
+                        ForEach(HapticStrength.allCases) { hs in
+                            Text(hs.title).tag(hs.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                    if pomo.alertRinging {
+                        Button("Остановить сигнал") { pomo.dismissAlert() }
+                    }
+                }
                 HStack(spacing: 6) {
                     Text("Быстрый старт:").font(.footnote).foregroundColor(.secondary)
                     ForEach(PomodoroService.presets, id: \.self) { mins in
@@ -4711,6 +4946,131 @@ public struct SettingsView: View {
             } catch {
                 d.backupMessage = "Ошибка импорта: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+private struct PomodoroRingBadge: View {
+    let progress: Double
+    let tint: Color
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.20), lineWidth: 2.0)
+            Circle()
+                .trim(from: 0, to: CGFloat(max(0.04, min(1.0, progress))))
+                .stroke(tint, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private struct NotchOnboardingBanner: View {
+    @ObservedObject var m: Model
+    let scale: CGFloat
+
+    var body: some View {
+        let step = max(0, min(2, m.onboardingStep))
+        VStack(alignment: .leading, spacing: 6 * scale) {
+            HStack(spacing: 6 * scale) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11 * scale, weight: .bold))
+                    .foregroundColor(m.accentColor)
+                Text(stepTitle(step))
+                    .font(.system(size: 10.5 * scale, weight: .bold))
+                    .foregroundColor(IslandPalette.inkPrimary)
+                Spacer()
+                Text("\(step + 1)/3")
+                    .font(.system(size: 9.5 * scale, weight: .bold, design: .monospaced))
+                    .foregroundColor(IslandPalette.inkMuted)
+            }
+
+            if step == 0 {
+                HStack(spacing: 6 * scale) {
+                    Button(m.theme == .liquidGlass ? "✓ Жидкое стекло" : "Жидкое стекло") {
+                        m.themeRaw = IslandTheme.liquidGlass.rawValue
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Button(m.roundBottomCornersOn ? "✓ Углы экрана" : "Скруглить углы") {
+                        m.roundBottomCornersOn.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Spacer()
+                }
+            } else if step == 1 {
+                HStack(spacing: 6 * scale) {
+                    Button(m.wordByWordLyricsOn ? "✓ Пословная лирика" : "Пословная лирика") {
+                        m.wordByWordLyricsOn.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(m.hapticStrength == .off ? "Вкл. Haptic" : "✓ Haptic: \(m.hapticStrength.title)") {
+                        m.hapticStrengthRaw = (m.hapticStrength == .hard) ? HapticStrength.light.rawValue : HapticStrength.hard.rawValue
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Spacer()
+                }
+            } else {
+                Text("Готово! Базовые функции работают без разрешения «Универсальный доступ» (оно нужно только для хоткеев окон).")
+                    .font(.system(size: 9.5 * scale))
+                    .foregroundColor(IslandPalette.inkSecondary)
+                    .lineLimit(2)
+            }
+
+            HStack {
+                Button("Пропустить") {
+                    m.onboardingCompleted = true
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 9.5 * scale))
+                .foregroundColor(IslandPalette.inkMuted)
+                Spacer()
+                if step > 0 {
+                    Button("Назад") { m.onboardingStep = step - 1 }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.8 * scale, weight: .semibold))
+                        .foregroundColor(IslandPalette.inkSecondary)
+                }
+                Button(step < 2 ? "Дальше →" : "Начать") {
+                    if step < 2 {
+                        m.onboardingStep = step + 1
+                    } else {
+                        m.onboardingCompleted = true
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 9.8 * scale, weight: .bold))
+                .foregroundColor(.black)
+                .padding(.horizontal, 10 * scale)
+                .padding(.vertical, 3.5 * scale)
+                .background(Capsule().fill(m.accentColor))
+            }
+        }
+        .padding(.horizontal, 11 * scale)
+        .padding(.vertical, 7 * scale)
+        .background(
+            RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                .fill(m.theme.dockFillColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                        .stroke(m.accentColor.opacity(0.45), lineWidth: 0.9)
+                )
+        )
+    }
+
+    private func stepTitle(_ step: Int) -> String {
+        switch step {
+        case 0: return "Знакомство в чёлке: вид и скругление углов"
+        case 1: return "Stage Mode, пословная лирика и тактильный отклик"
+        default: return "Всё настроено: остров готов к работе"
         }
     }
 }
