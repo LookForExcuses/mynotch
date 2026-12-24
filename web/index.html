@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MyNotch для Mac: живой динамический остров в вырезе экрана</title>
-  <meta name="description" content="Нативный Dynamic Island для MacBook на Apple Silicon (SwiftUI и AppKit, 2.5 МБ). Лаунчер ⌥Space с калькулятором и валютами, менеджер окон вместо Rectangle, постоянный буфер обмена после перезагрузки с переносом в Dock, стерео-эквалайзер и локальные порты.">
+  <meta name="description" content="Нативный Dynamic Island v1.0.0 для MacBook на Apple Silicon (SwiftUI и AppKit). 4 рабочих пространства, тема Жидкое стекло, карточный буфер обмена с Drag &amp; Drop и Shake-to-Shelf, синхронная лирика и Stage Mode, Телесуфлёр под камерой, Печатная машинка, лаунчер ⌥Space и менеджер окон.">
   <meta name="theme-color" content="#07080a">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/app-icon.png">
@@ -22,7 +22,7 @@
       <a class="brand" href="#hero" aria-label="MyNotch: к началу страницы">
         <img class="brand-icon" src="/assets/app-icon.png" width="30" height="30" fetchpriority="high" alt="Иконка MyNotch">
         <span class="brand-name">MyNotch</span>
-        <span class="brand-ver">v0.9.5</span>
+        <span class="brand-ver">v1.0.0</span>
       </a>
 
       <button id="menu-toggle" class="ghost-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
@@ -58,7 +58,7 @@
       <div class="shell hero-head">
         <h1>Вырез экрана MacBook, который заменяет плеер, Raycast и Rectangle</h1>
         <p class="hero-lead">
-          Нативное приложение на SwiftUI и AppKit весом 2.5 МБ без Electron. Лаунчер <code>⌥Space</code> с калькулятором и курсами валют, раскладка окон <code>⌃⌥</code> с переносом на 4K-экран, постоянный буфер обмена <code>⌥⌘V</code> после перезагрузки с переносом в Dock, стерео-эквалайзер и локальные порты работают в масштабе 1:1.
+          Нативное приложение <code>v1.0.0</code> на SwiftUI и AppKit без Electron: 4 сфокусированных пространства с парящей капсулой, тема «Жидкое стекло», карточный буфер обмена <code>⌥⌘V</code> с прямым перетаскиванием текста и фото в окна и жестом <code>Shake-to-Shelf</code>, синхронный текст песен и полноэкранная сцена <code>Stage Mode</code>, телесуфлёр под веб-камерой, печатная машинка с лучом света, лаунчер <code>⌥Space</code> и раскладка окон <code>⌃⌥</code>.
         </p>
 
         <div class="hero-actions">
@@ -78,7 +78,7 @@
         </div>
 
         <div class="hero-meta-row">
-          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v0.9.5 · MIT</span>
+          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v1.0.0 · MIT</span>
           <span class="meta-dot" aria-hidden="true">·</span>
           <button id="open-verify-modal" class="text-link-btn" type="button">Если macOS блокирует запуск · SHA-256</button>
           <span class="meta-dot" aria-hidden="true">·</span>
@@ -166,7 +166,7 @@
               <div id="island-collapsed-layer" class="island-collapsed-layer">
                 <div class="wing-left">
                   <div id="wing-album-art" class="album-swatch swatch-sm" aria-hidden="true"></div>
-                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v0.9.5" hidden>⬇</span>
+                  <span id="wing-update-dot" class="wing-update-dot" title="Доступна сборка v1.0.0" hidden>⬇</span>
                 </div>
                 <div class="hardware-camera-cutout" aria-hidden="true">
                   <span class="camera-optic"></span>
@@ -436,7 +436,7 @@
             </div>
             <div>
               <dt>Автотесты ядра</dt>
-              <dd>398 проверок</dd>
+              <dd>442 проверки</dd>
             </div>
             <div>
               <dt>Обновление сборки</dt>
@@ -457,21 +457,21 @@
           </article>
 
           <article class="arch-row">
-            <div class="arch-row-meta">CoreAudio + Accelerate vDSP</div>
+            <div class="arch-row-meta">CoreAudio + Accelerate vDSP + LRCLIB</div>
             <div class="arch-row-body">
-              <h3>Стерео-спектр на 1024-точечном БПФ</h3>
+              <h3>Стерео-спектр БПФ, живая лирика трека и полноэкранный Stage Mode</h3>
               <p>
-                Вместо случайных анимаций эквалайзер снимает реальный системный микс через <code>CoreAudio Process Tap</code> с наклоном розового шума <code>+4.2 дБ/окт</code> и двойной АРУ, поэтому и бас слева, и высокие частоты справа двигаются синхронно с треком.
+                Эквалайзер снимает реальный системный микс через <code>CoreAudio Process Tap</code> на 9 полос спектра, плеер подгружает синхронные <code>.lrc</code>-тексты песен в 3 строки прямо в вырезе и по кнопке <code>Stage</code> разворачивает полноэкранную музыкальную сцену с контурным свечением дисплея в 3 стилях (<code>Импульс</code>, <code>Постер</code>, <code>Спектр</code>).
               </p>
             </div>
           </article>
 
           <article class="arch-row">
-            <div class="arch-row-meta">AppKit NSDraggingSession</div>
+            <div class="arch-row-meta">AppKit NSDraggingSession + NSVisualEffectView</div>
             <div class="arch-row-body">
-              <h3>Файловый буфер обмена с переносом прямо в Dock</h3>
+              <h3>Жидкое стекло, карточный Буфер 2.0, Shake-to-Shelf и Студия под камерой</h3>
               <p>
-                Остров подхватывает файлы при нажатии <code>⌘C</code> в Finder или перетаскивании к камере, считает точное число документов на чипе и отдаёт нативный мультифайловый стек в любую иконку приложения в Dock macOS.
+                Карточки текста, ссылок, цветовых плашек <code>#HEX</code>, скриншотов и файлов вытаскиваются мышью напрямую в <code>Apple Notes</code>, <code>Figma</code>, <code>Telegram</code> или <code>Dock</code>, а встряхивание файла курсором само раскрывает Полку. В пространстве «Студия» работают телесуфлёр с автопаузой по голосу и печатная машинка со световым лучом лампы и лимитом под посты.
               </p>
             </div>
           </article>
@@ -569,7 +569,7 @@
   <div id="verify-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
     <div class="modal-sheet">
       <div class="modal-sheet-head">
-        <h2 id="verify-modal-title">Установка и обновление MyNotch v0.9.5</h2>
+        <h2 id="verify-modal-title">Установка и обновление MyNotch v1.0.0</h2>
         <button id="close-verify-modal" class="ghost-btn modal-close-btn" type="button" aria-label="Закрыть окно">✕</button>
       </div>
       <p class="modal-copy-p">
@@ -598,8 +598,8 @@
       </p>
 
       <p class="modal-sha-box">
-        SHA-256 архива <code>MyNotch.zip</code> (v0.9.5):<br>
-        <code>3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e</code>
+        SHA-256 архива <code>MyNotch.zip</code> (v1.0.0):<br>
+        <code>8cd3cc066105e8832e302fd8c1fb26895b06ec2954421e2f44f999a0b6fd6d81</code>
       </p>
       <span id="modal-copy-status" class="modal-status-msg" role="status" aria-live="polite"></span>
     </div>
@@ -608,8 +608,8 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div class="footer-meta">
-        <strong>MyNotch v0.9.5 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
-        <span class="footer-sha">SHA-256: <code>3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e</code></span>
+        <strong>MyNotch v1.0.0 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
+        <span class="footer-sha">SHA-256: <code>8cd3cc066105e8832e302fd8c1fb26895b06ec2954421e2f44f999a0b6fd6d81</code></span>
       </div>
       <div class="footer-nav">
         <a href="#hero">Наверх</a>

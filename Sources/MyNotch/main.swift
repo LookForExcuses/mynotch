@@ -198,7 +198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return
         }
 
-        let wantsKey = model.expanded && ["clipboard", "launcher", "processes"].contains(model.activeInlineDrawer)
+        let wantsKey = model.expanded && (
+            model.workspace == .shelf
+            || model.workspace == .studio
+            || ["clipboard", "launcher", "processes"].contains(model.activeInlineDrawer)
+        )
         panel.allowKeyInput = wantsKey
 
         if model.expanded {
@@ -614,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func openClipboardFromMenu() {
         model.toggleDrawerViaHotKey("clipboard")
-        if model.activeInlineDrawer == "clipboard" {
+        if model.workspace == .shelf || model.activeInlineDrawer == "clipboard" {
             focusIslandPanelForTyping()
         }
     }
@@ -768,6 +772,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         SystemHUDService.shared.start()
 
+        FileTrayService.shared.shakeToShelfEnabled = model.shakeToShelfOn
+        FileTrayService.shared.onShakeDetected = { [weak self] in
+            guard let self = self else { return }
+            ClipboardNotesService.shared.showSnippetsTab = false
+            ClipboardNotesService.shared.filterKind = .shelf
+            self.model.selectWorkspace(.shelf)
+            self.model.dragHover = true
+        }
         FileTrayService.shared.onDragNearNotchChanged = { [weak self] near in
             self?.model.dragHover = near
         }

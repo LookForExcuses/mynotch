@@ -20,6 +20,7 @@ public final class Model: ObservableObject {
                 NSCursor.arrow.set()
                 if summonedByButton { summonedByButton = false }
                 CameraMirrorService.shared.stopMirror()
+                TeleprompterService.shared.stopAllCapture()
             }
             if oldValue != expanded {
                 onChange?()
@@ -32,11 +33,10 @@ public final class Model: ObservableObject {
     @Published public var dragHover = false {
         didSet {
             if dragHover {
-                if clipboardOn && activeInlineDrawer != "tray" {
-                    activeInlineDrawer = "clipboard"
-                } else if fileTrayOn {
-                    activeInlineDrawer = "tray"
+                if fileTrayOn && !clipboardOn {
+                    ClipboardNotesService.shared.filterKind = .shelf
                 }
+                workspaceRaw = IslandWorkspace.shelf.rawValue
             }
             refresh()
         }
@@ -121,6 +121,53 @@ public final class Model: ObservableObject {
     @Published public var windowHotKeysOn: Bool { didSet { ud.set(windowHotKeysOn, forKey: "windowHotKeysOn"); onHotKeyChange?() } }
     @Published public var systemCommandsOn: Bool { didSet { ud.set(systemCommandsOn, forKey: "systemCommandsOn") } }
     @Published public var processManagerOn: Bool { didSet { ud.set(processManagerOn, forKey: "processManagerOn") } }
+
+    // Spatial Workspaces, Music Stage, Studio & Market Tickers v1.0.0
+    @Published public var workspaceRaw: String {
+        didSet {
+            ud.set(workspaceRaw, forKey: "workspace")
+            if oldValue == IslandWorkspace.studio.rawValue && workspaceRaw != IslandWorkspace.studio.rawValue {
+                TeleprompterService.shared.stopAllCapture()
+            }
+            if workspaceRaw != IslandWorkspace.home.rawValue && workspaceRaw != IslandWorkspace.dev.rawValue {
+                if !activeInlineDrawer.isEmpty && activeInlineDrawer != "launcher" {
+                    activeInlineDrawer = ""
+                }
+            }
+            onChange?()
+        }
+    }
+    @Published public var modeBarStyleRaw: String { didSet { ud.set(modeBarStyleRaw, forKey: "modeBarStyle"); onChange?() } }
+    @Published public var studioSubmodeRaw: String { didSet { ud.set(studioSubmodeRaw, forKey: "studioSubmode"); onChange?() } }
+    @Published public var typewriterPaperRaw: String { didSet { ud.set(typewriterPaperRaw, forKey: "typewriterPaper") } }
+    @Published public var typewriterLimitRaw: String { didSet { ud.set(typewriterLimitRaw, forKey: "typewriterLimit") } }
+    @Published public var typewriterSoundOn: Bool { didSet { ud.set(typewriterSoundOn, forKey: "typewriterSoundOn") } }
+    @Published public var stageStyleRaw: String { didSet { ud.set(stageStyleRaw, forKey: "stageStyle") } }
+    @Published public var lyricsOn: Bool {
+        didSet {
+            ud.set(lyricsOn, forKey: "lyricsOn")
+            LyricsService.shared.syncTrack(nowPlaying, enabled: lyricsOn)
+            onChange?()
+        }
+    }
+    @Published public var volumeBrightnessSlidersOn: Bool { didSet { ud.set(volumeBrightnessSlidersOn, forKey: "volumeBrightnessSlidersOn"); onChange?() } }
+    @Published public var edgeGlowOn: Bool { didSet { ud.set(edgeGlowOn, forKey: "edgeGlowOn"); onChange?() } }
+    @Published public var shakeToShelfOn: Bool {
+        didSet {
+            ud.set(shakeToShelfOn, forKey: "shakeToShelfOn")
+            FileTrayService.shared.shakeToShelfEnabled = shakeToShelfOn
+        }
+    }
+    @Published public var tickersOn: Bool {
+        didSet {
+            ud.set(tickersOn, forKey: "tickersOn")
+            if timersActive {
+                if tickersOn { MarketTickerService.shared.startIfNeeded() } else { MarketTickerService.shared.stop() }
+            }
+            onChange?()
+        }
+    }
+    @Published public var wingTickerSymbol: String { didSet { ud.set(wingTickerSymbol, forKey: "wingTickerSymbol"); onChange?() } }
 
     // Бюджет и уведомления
     @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
@@ -211,6 +258,9 @@ public final class Model: ObservableObject {
     @Published public var nowPlaying: NowPlayingTrack? {
         didSet {
             syncAudioTap()
+            if timersActive {
+                LyricsService.shared.syncTrack(nowPlaying, enabled: lyricsOn)
+            }
             if oldValue?.playing != nowPlaying?.playing {
                 onPetsChange?()
             }
@@ -304,6 +354,22 @@ public final class Model: ObservableObject {
         self.systemCommandsOn = defaults.object(forKey: "systemCommandsOn") as? Bool ?? true
         self.processManagerOn = defaults.object(forKey: "processManagerOn") as? Bool ?? true
 
+        self.workspaceRaw = defaults.string(forKey: "workspace") ?? IslandWorkspace.home.rawValue
+        self.modeBarStyleRaw = defaults.string(forKey: "modeBarStyle") ?? ModeBarStyle.floating.rawValue
+        self.studioSubmodeRaw = defaults.string(forKey: "studioSubmode") ?? StudioSubmode.teleprompter.rawValue
+        self.typewriterPaperRaw = defaults.string(forKey: "typewriterPaper") ?? TypewriterPaper.noir.rawValue
+        self.typewriterLimitRaw = defaults.string(forKey: "typewriterLimit") ?? TypewriterLimitPreset.telegram915.rawValue
+        self.typewriterSoundOn = defaults.object(forKey: "typewriterSoundOn") as? Bool ?? true
+        self.stageStyleRaw = defaults.string(forKey: "stageStyle") ?? MusicStageStyle.pulse.rawValue
+        self.lyricsOn = defaults.object(forKey: "lyricsOn") as? Bool ?? true
+        self.volumeBrightnessSlidersOn = defaults.object(forKey: "volumeBrightnessSlidersOn") as? Bool ?? true
+        self.edgeGlowOn = defaults.object(forKey: "edgeGlowOn") as? Bool ?? true
+        let initialShake = defaults.object(forKey: "shakeToShelfOn") as? Bool ?? true
+        self.shakeToShelfOn = initialShake
+        FileTrayService.shared.shakeToShelfEnabled = initialShake
+        self.tickersOn = defaults.object(forKey: "tickersOn") as? Bool ?? true
+        self.wingTickerSymbol = defaults.string(forKey: "wingTickerSymbol") ?? ""
+
         self.budget = defaults.double(forKey: "budget")
         self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
         self.convertCurrencies = defaults.object(forKey: "convertCur") as? Bool ?? true
@@ -335,12 +401,32 @@ public final class Model: ObservableObject {
         loadSubs()
         refresh()
         if startTimers {
+            if tickersOn {
+                MarketTickerService.shared.startIfNeeded()
+            }
             update()
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.update() }
         }
     }
 
     public var theme: IslandTheme { IslandTheme(rawValue: themeRaw) ?? .classic }
+    public var workspace: IslandWorkspace { IslandWorkspace(rawValue: workspaceRaw) ?? .home }
+    public var modeBarStyle: ModeBarStyle { ModeBarStyle(rawValue: modeBarStyleRaw) ?? .floating }
+    public var studioSubmode: StudioSubmode { StudioSubmode(rawValue: studioSubmodeRaw) ?? .teleprompter }
+    public var typewriterPaper: TypewriterPaper { TypewriterPaper(rawValue: typewriterPaperRaw) ?? .noir }
+    public var typewriterLimitPreset: TypewriterLimitPreset { TypewriterLimitPreset(rawValue: typewriterLimitRaw) ?? .telegram915 }
+    public var stageStyle: MusicStageStyle { MusicStageStyle(rawValue: stageStyleRaw) ?? .pulse }
+
+    public func selectWorkspace(_ ws: IslandWorkspace) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            if workspaceRaw != ws.rawValue {
+                workspaceRaw = ws.rawValue
+            }
+            if ws == .shelf || ws == .studio {
+                activeInlineDrawer = ""
+            }
+        }
+    }
     public var accentPreset: IslandAccent { IslandAccent(rawValue: accent) ?? .green }
     public var eqStyle: EqualizerStyle { EqualizerStyle(rawValue: eqStyleRaw) ?? .bars }
     public var batteryStyle: BatteryDisplayStyle { BatteryDisplayStyle(rawValue: batteryStyleRaw) ?? .rings }
@@ -370,13 +456,29 @@ public final class Model: ObservableObject {
         hudOn && SystemHUDService.shared.activeHUD != nil
     }
 
+    /// Закреплённый рыночный тикер на крыле свёрнутого выреза (отображается в покое, когда музыка не играет и нет системного HUD).
+    public var activeWingTicker: MarketTickerQuote? {
+        guard tickersOn, !wingTickerSymbol.isEmpty, nowPlaying == nil, !hudWingVisible else { return nil }
+        return MarketTickerService.shared.quote(for: wingTickerSymbol)
+    }
+
+    /// Есть ли активная фоновая задача для кромкового свечения свёрнутого выреза (`Live Activity Edge Glow`, Height <= 36 pt).
+    public var hasLiveBackgroundActivity: Bool {
+        if PomodoroService.shared.running { return true }
+        if TeleprompterService.shared.isScrolling { return true }
+        if agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty { return true }
+        if showDownloads, let dl = DownloadsService.shared.active, !dl.finished { return true }
+        return false
+    }
+
     public var wingsVisible: Bool {
-        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowWingBadge
+        (showWings && nowPlaying != nil) || hudWingVisible || Updater.shared.shouldShowWingBadge || activeWingTicker != nil
     }
 
     public var activeWingWidth: CGFloat {
         let wingScale = CGFloat(min(1.4, max(1.0, uiScale)))
-        return (hudWingVisible ? Model.hudWingWidth : Model.wingWidth) * wingScale
+        let wideWing = hudWingVisible || activeWingTicker != nil
+        return (wideWing ? Model.hudWingWidth : Model.wingWidth) * wingScale
     }
 
     public var collapsedWidth: CGFloat {
@@ -427,17 +529,17 @@ public final class Model: ObservableObject {
         return rings
     }
 
-    public var effectiveExpandedHeight: CGFloat {
+    /// Высота основного корпуса острова `NotchShape` (без отсоединённой парящей капсулы навигации).
+    public var effectiveShellHeight: CGFloat {
         let s = CGFloat(min(1.75, max(0.85, uiScale)))
         let userBase = CGFloat(height) * s
         let topPad = CGFloat(topInset) * s
         let headerH = max(notchH, 28 * s) + topPad
         let installBannerH: CGFloat = AppInstallService.shared.shouldShowMoveBanner ? (34 * s) : 0
         let updateBannerH: CGFloat = Updater.shared.shouldShowBanner ? (34 * s) : 0
-        let musicH: CGFloat = nowPlaying != nil ? (56 * s) : 0
-        let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
-        let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
-        let chipsH = max(28 * s, wrappedChipsHeight)
+        let integratedBarH: CGFloat = (modeBarStyle == .integrated) ? (36 * s) : 0
+        let bottomBarH: CGFloat = 28 * s
+
         let drawerH: CGFloat = {
             guard !activeInlineDrawer.isEmpty else { return 0 }
             switch activeInlineDrawer {
@@ -450,9 +552,44 @@ public final class Model: ObservableObject {
             default: return 54 * s
             }
         }()
-        let bottomBarH: CGFloat = 32 * s
-        let needed = headerH + installBannerH + updateBannerH + musicH + ringsH + chipsH + drawerH + bottomBarH + (22 * s)
+
+        let bodyH: CGFloat
+        switch workspace {
+        case .home:
+            let musicBaseH: CGFloat = {
+                guard let np = nowPlaying else { return 0 }
+                var h: CGFloat = 56 * s
+                if np.durationSeconds > 0 { h += 18 * s }
+                if lyricsOn { h += 46 * s }
+                return h
+            }()
+            let slidersH: CGFloat = volumeBrightnessSlidersOn ? (34 * s) : 0
+            let ringsVisible = batteryStyle == .rings && (showBattery || devicesOn)
+            let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
+            let chipsH = max(28 * s, wrappedChipsHeight)
+            bodyH = musicBaseH + slidersH + ringsH + chipsH + drawerH
+        case .shelf:
+            bodyH = 166 * s + (activeInlineDrawer == "launcher" ? drawerH : 0)
+        case .studio:
+            bodyH = 152 * s + (activeInlineDrawer == "launcher" ? drawerH : 0)
+        case .dev:
+            let tickersH: CGFloat = tickersOn ? (54 * s) : 0
+            bodyH = 104 * s + tickersH + drawerH
+        }
+
+        let needed = headerH + installBannerH + updateBannerH + bodyH + integratedBarH + bottomBarH + (20 * s)
         return min(780, max(userBase, needed))
+    }
+
+    /// Дополнительная высота для отсоединённой нижней парящей капсулы пространств (`6 pt` зазор + `34 pt` капсула).
+    public var floatingModeBarExtraHeight: CGFloat {
+        guard modeBarStyle == .floating else { return 0 }
+        let s = CGFloat(min(1.75, max(0.85, uiScale)))
+        return 42 * s
+    }
+
+    public var effectiveExpandedHeight: CGFloat {
+        min(820, effectiveShellHeight + floatingModeBarExtraHeight)
     }
 
     /// Размер окна острова в свёрнутом режиме: высота строго <= 60 pt (`notchH + 2`), чтобы Snowtop не вырезал снег под вырезом до раскрытия острова.
@@ -538,6 +675,13 @@ public final class Model: ObservableObject {
 
     public func toggleDrawer(_ name: String) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            if name == "clipboard" || name == "tray" {
+                ClipboardNotesService.shared.showSnippetsTab = false
+                ClipboardNotesService.shared.filterKind = (name == "tray") ? .shelf : .all
+                workspaceRaw = IslandWorkspace.shelf.rawValue
+                activeInlineDrawer = ""
+                return
+            }
             if activeInlineDrawer == name {
                 activeInlineDrawer = ""
                 hotkeyOpenHold = false
@@ -650,6 +794,23 @@ public final class Model: ObservableObject {
 
     public func toggleDrawerViaHotKey(_ name: String) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            if name == "clipboard" {
+                if !islandHidden && expanded && workspace == .shelf && activeInlineDrawer.isEmpty {
+                    hotkeyOpenHold = false
+                    if !pinned {
+                        summonedByButton = false
+                    }
+                } else {
+                    if islandHidden { islandHidden = false }
+                    ClipboardNotesService.shared.showSnippetsTab = false
+                    ClipboardNotesService.shared.filterKind = .all
+                    workspaceRaw = IslandWorkspace.shelf.rawValue
+                    activeInlineDrawer = ""
+                    summonedByButton = true
+                    hotkeyOpenHold = true
+                }
+                return
+            }
             if !islandHidden && expanded && activeInlineDrawer == name {
                 activeInlineDrawer = ""
                 hotkeyOpenHold = false
@@ -669,7 +830,7 @@ public final class Model: ObservableObject {
 
     private func syncAudioTap() {
         guard timersActive else { return }
-        let wantTap = (showEQ || showWings || petSelection.isEnabled) && (nowPlaying?.playing == true)
+        let wantTap = (showEQ || showWings || petSelection.isEnabled || MusicStageController.shared.isPresented) && (nowPlaying?.playing == true)
         AudioBeatService.shared.setPlaying(wantTap)
     }
 
@@ -736,7 +897,7 @@ public final class Model: ObservableObject {
         } else {
             if !hover { return }
             // Если открыта интерактивная панель с вводом текста, даём спокойно печатать без мгновенного схлопывания
-            let interactive = ["clipboard", "launcher", "processes", "mirror"].contains(activeInlineDrawer)
+            let interactive = workspace == .shelf || workspace == .studio || ["clipboard", "launcher", "processes", "mirror"].contains(activeInlineDrawer)
             let delay = interactive ? 0.95 : 0.20
             let item = DispatchWorkItem { [weak self] in
                 guard let self = self, self.hover else { return }
@@ -871,6 +1032,19 @@ public final class Model: ObservableObject {
                 "windowHotKeysOn": windowHotKeysOn,
                 "systemCommandsOn": systemCommandsOn,
                 "processManagerOn": processManagerOn,
+                "workspace": workspaceRaw,
+                "modeBarStyle": modeBarStyleRaw,
+                "studioSubmode": studioSubmodeRaw,
+                "typewriterPaper": typewriterPaperRaw,
+                "typewriterLimit": typewriterLimitRaw,
+                "typewriterSoundOn": typewriterSoundOn,
+                "stageStyle": stageStyleRaw,
+                "lyricsOn": lyricsOn,
+                "volumeBrightnessSlidersOn": volumeBrightnessSlidersOn,
+                "edgeGlowOn": edgeGlowOn,
+                "shakeToShelfOn": shakeToShelfOn,
+                "tickersOn": tickersOn,
+                "wingTickerSymbol": wingTickerSymbol,
                 "theme": themeRaw,
                 "accent": accent,
                 "budget": budget,
@@ -938,6 +1112,19 @@ public final class Model: ObservableObject {
             if let v = st["windowHotKeysOn"] as? Bool { windowHotKeysOn = v }
             if let v = st["systemCommandsOn"] as? Bool { systemCommandsOn = v }
             if let v = st["processManagerOn"] as? Bool { processManagerOn = v }
+            if let v = st["workspace"] as? String { workspaceRaw = v }
+            if let v = st["modeBarStyle"] as? String { modeBarStyleRaw = v }
+            if let v = st["studioSubmode"] as? String { studioSubmodeRaw = v }
+            if let v = st["typewriterPaper"] as? String { typewriterPaperRaw = v }
+            if let v = st["typewriterLimit"] as? String { typewriterLimitRaw = v }
+            if let v = st["typewriterSoundOn"] as? Bool { typewriterSoundOn = v }
+            if let v = st["stageStyle"] as? String { stageStyleRaw = v }
+            if let v = st["lyricsOn"] as? Bool { lyricsOn = v }
+            if let v = st["volumeBrightnessSlidersOn"] as? Bool { volumeBrightnessSlidersOn = v }
+            if let v = st["edgeGlowOn"] as? Bool { edgeGlowOn = v }
+            if let v = st["shakeToShelfOn"] as? Bool { shakeToShelfOn = v }
+            if let v = st["tickersOn"] as? Bool { tickersOn = v }
+            if let v = st["wingTickerSymbol"] as? String { wingTickerSymbol = v }
             if let v = st["theme"] as? String { themeRaw = v }
             if let v = st["accent"] as? String { accent = v }
             if let v = st["budget"] as? Double { budget = v }
@@ -1073,6 +1260,20 @@ public final class Model: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             MusicService.control(cmd, bundleID: id)
             DispatchQueue.main.async { self?.updateMusic() }
+        }
+    }
+
+    public func seekMusic(to seconds: Double) {
+        guard let id = nowPlaying?.playerID ?? MusicService.runningPlayers().first?.bundleID else { return }
+        if var cur = nowPlaying {
+            cur.positionSeconds = min(max(0, seconds), max(cur.durationSeconds, seconds))
+            nowPlaying = cur
+        }
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            MusicService.seek(to: seconds, bundleID: id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self?.updateMusic()
+            }
         }
     }
 }

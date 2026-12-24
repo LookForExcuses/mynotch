@@ -1804,6 +1804,24 @@ private struct IslandInlineDrawer: View {
                     }
                 }
                 Spacer(minLength: 4 * s)
+                if let firstCall = calendar.upcomingMeetings.compactMap(\.callURL).first {
+                    Button {
+                        NSWorkspace.shared.open(firstCall)
+                    } label: {
+                        HStack(spacing: 3 * s) {
+                            Image(systemName: "video.fill")
+                            Text("В звонок")
+                        }
+                        .font(.system(size: 10 * s, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 8 * s)
+                        .padding(.vertical, 4 * s)
+                        .background(Capsule().fill(IslandPalette.appleGreen))
+                    }
+                    .buttonStyle(.plain)
+                    .background(PointerCursorArea(.pointingHand))
+                    .help("Открыть ссылку видеозвонка из встречи")
+                }
                 Button {
                     calendar.syncNow()
                 } label: {
@@ -2296,12 +2314,271 @@ public struct ArtworkThumb: View {
     }
 }
 
+/// Нативное преломляющее стекло macOS (`NSVisualEffectView` `.hudWindow`) для темы «Жидкое стекло».
+public struct LiquidGlassBackdropView: NSViewRepresentable {
+    public init() {}
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        return v
+    }
+
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = .hudWindow
+        nsView.state = .active
+    }
+}
+
+/// Интерактивные тактильные ползунки Громкости и Яркости в пространстве «Пульт» (`Home`).
+public struct TactileSystemSlidersRow: View {
+    @ObservedObject var m: Model
+    @ObservedObject var hud = SystemHUDService.shared
+
+    public init(m: Model) {
+        self.m = m
+    }
+
+    public var body: some View {
+        let s = CGFloat(m.uiScale)
+        HStack(spacing: 7 * s) {
+            pillSlider(
+                icon: (hud.isMuted || hud.currentVolume <= 0.005) ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                value: hud.isMuted ? 0 : hud.currentVolume,
+                label: hud.isMuted ? "Mute" : "\(Int((hud.currentVolume * 100).rounded()))%",
+                tint: m.accentColor,
+                scale: s,
+                onIconTap: { hud.toggleMute() },
+                onChange: { hud.setSystemVolume($0) }
+            )
+
+            pillSlider(
+                icon: "sun.max.fill",
+                value: hud.currentBrightness,
+                label: "\(Int((hud.currentBrightness * 100).rounded()))%",
+                tint: m.accentColor,
+                scale: s,
+                onIconTap: nil,
+                onChange: { hud.setBuiltInBrightness($0) }
+            )
+        }
+        .padding(.horizontal, 18 * s)
+    }
+
+    private func pillSlider(
+        icon: String,
+        value: Double,
+        label: String,
+        tint: Color,
+        scale s: CGFloat,
+        onIconTap: (() -> Void)?,
+        onChange: @escaping (Double) -> Void
+    ) -> some View {
+        HStack(spacing: 6 * s) {
+            if let onIconTap = onIconTap {
+                Button(action: onIconTap) {
+                    Image(systemName: icon)
+                        .font(.system(size: 10.2 * s, weight: .semibold))
+                        .foregroundColor(IslandPalette.inkPrimary)
+                        .frame(width: 15 * s)
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+            } else {
+                Image(systemName: icon)
+                    .font(.system(size: 10.2 * s, weight: .semibold))
+                    .foregroundColor(IslandPalette.inkPrimary)
+                    .frame(width: 15 * s)
+            }
+
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let fillW = max(5 * s, w * CGFloat(min(1.0, max(0.0, value))))
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 6.5 * s)
+                    Capsule()
+                        .fill(tint.opacity(0.88))
+                        .frame(width: min(w, fillW), height: 6.5 * s)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            let ratio = min(1.0, max(0.0, Double(drag.location.x / w)))
+                            onChange(ratio)
+                        }
+                )
+            }
+            .frame(height: 14 * s)
+            .background(PointerCursorArea(.pointingHand))
+
+            Text(verbatim: label)
+                .font(.system(size: 8.8 * s, weight: .semibold, design: .monospaced))
+                .foregroundColor(IslandPalette.inkMuted)
+                .frame(width: 31 * s, alignment: .trailing)
+        }
+        .padding(.horizontal, 9 * s)
+        .padding(.vertical, 5 * s)
+        .background(
+            RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                .fill(m.theme.cellFillColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8 * s, style: .continuous)
+                        .stroke(m.theme.rimColor.opacity(0.42), lineWidth: 0.75)
+                )
+        )
+    }
+}
+
+/// Капсульная панель переключения 4 пространств (`Пульт`, `Буфер`, `Студия`, `Агенты`) + быстрый `Поиск ⌥Space`.
+/// Поддерживает два режима: парящая капсула в `6 pt` под островом (как в роликах Notch+) и встроенная панель внутри острова.
+public struct IslandModeCapsuleBar: View {
+    @ObservedObject var m: Model
+    @ObservedObject var clip = ClipboardNotesService.shared
+    @ObservedObject var tray = FileTrayService.shared
+    @ObservedObject var agents = AgentStatusService.shared
+    @ObservedObject var prompter = TeleprompterService.shared
+    public let detachedFloating: Bool
+
+    public init(m: Model, detachedFloating: Bool) {
+        self.m = m
+        self.detachedFloating = detachedFloating
+    }
+
+    public var body: some View {
+        let s = CGFloat(m.uiScale)
+        let shelfCount = clip.files.count + tray.items.count
+        let hasLiveAgent = !agents.activeAgents.isEmpty
+
+        HStack(spacing: 5 * s) {
+            ForEach(IslandWorkspace.allCases) { ws in
+                let selected = m.workspace == ws && m.activeInlineDrawer != "launcher"
+                let badge: String = {
+                    if ws == .shelf && shelfCount > 0 { return String(shelfCount) }
+                    return ""
+                }()
+                let liveDot = (ws == .dev && hasLiveAgent) || (ws == .studio && prompter.isScrolling)
+
+                Button {
+                    if m.activeInlineDrawer == "launcher" {
+                        m.activeInlineDrawer = ""
+                    }
+                    m.selectWorkspace(ws)
+                } label: {
+                    HStack(spacing: 4.5 * s) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: ws.symbolName)
+                                .font(.system(size: 10.5 * s, weight: selected ? .bold : .semibold))
+                            if liveDot && !selected {
+                                Circle()
+                                    .fill(IslandPalette.appleGreen)
+                                    .frame(width: 4.5 * s, height: 4.5 * s)
+                                    .offset(x: 2.5 * s, y: -2 * s)
+                            }
+                        }
+                        if selected {
+                            Text(ws.title)
+                                .font(.system(size: 10.0 * s, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        if !badge.isEmpty {
+                            Text(verbatim: badge)
+                                .font(.system(size: 8.4 * s, weight: .bold, design: .monospaced))
+                                .foregroundColor(selected ? .black : m.accentColor)
+                                .padding(.horizontal, 4.2 * s)
+                                .padding(.vertical, 1 * s)
+                                .background(
+                                    Capsule().fill(selected ? Color.black.opacity(0.16) : m.accentColor.opacity(0.18))
+                                )
+                        }
+                    }
+                    .foregroundColor(selected ? .black : IslandPalette.iconNeutral)
+                    .padding(.horizontal, selected ? 11 * s : 8.5 * s)
+                    .padding(.vertical, 5.2 * s)
+                    .background(
+                        Capsule()
+                            .fill(selected ? m.accentColor : Color.white.opacity(0.05))
+                    )
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help(ws.helpText)
+            }
+
+            if m.launcherOn {
+                Divider().frame(height: 14 * s).background(Color.white.opacity(0.16))
+                let launcherOpen = m.activeInlineDrawer == "launcher"
+                Button {
+                    m.toggleDrawer("launcher")
+                } label: {
+                    HStack(spacing: 3.5 * s) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 10 * s, weight: .bold))
+                        if launcherOpen {
+                            Text("Поиск")
+                                .font(.system(size: 9.8 * s, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(launcherOpen ? .black : IslandPalette.iconNeutral)
+                    .padding(.horizontal, launcherOpen ? 9.5 * s : 7.5 * s)
+                    .padding(.vertical, 5.2 * s)
+                    .background(
+                        Capsule().fill(launcherOpen ? m.accentColor : Color.white.opacity(0.05))
+                    )
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help("Быстрый поиск программ, калькулятор и валюты (⌥Space)")
+            }
+        }
+        .padding(.horizontal, 7 * s)
+        .padding(.vertical, 4 * s)
+        .background {
+            if detachedFloating {
+                ZStack {
+                    if m.theme.isTranslucentGlass {
+                        LiquidGlassBackdropView()
+                    }
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    m.theme == .classic ? Color(red: 0.06, green: 0.065, blue: 0.08) : m.theme.topFillColor,
+                                    m.theme == .classic ? Color(red: 0.03, green: 0.035, blue: 0.045) : m.theme.fillColor
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                }
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(m.theme == .classic ? Color.white.opacity(0.20) : m.theme.borderColor, lineWidth: 0.95)
+                )
+            } else {
+                Capsule()
+                    .fill(m.theme.dockFillColor)
+                    .overlay(Capsule().stroke(m.theme.rimColor.opacity(0.38), lineWidth: 0.75))
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: m.workspaceRaw)
+    }
+}
+
 public struct IslandView: View {
     @ObservedObject var m: Model
     @ObservedObject var updater = Updater.shared
     @ObservedObject var installer = AppInstallService.shared
     @ObservedObject var loginService = LaunchAtLoginService.shared
     @ObservedObject var hud = SystemHUDService.shared
+    @ObservedObject var tickers = MarketTickerService.shared
     public var onOpenSettings: () -> Void
     public var onOpenPowerMenu: (() -> Void)?
 
@@ -2318,16 +2595,20 @@ public struct IslandView: View {
         let s = CGFloat(m.uiScale)
         let wings = !m.expanded && m.wingsVisible
         let expW = m.effectiveExpandedWidth
-        let expH = m.effectiveExpandedHeight
+        let shellH = m.effectiveShellHeight
+        let totalExpH = m.effectiveExpandedHeight
         let W: CGFloat = m.expanded ? expW : m.collapsedWidth
-        let H: CGFloat = m.expanded ? expH : notchH
+        let H: CGFloat = m.expanded ? shellH : notchH
         let topR: CGFloat = m.expanded ? 8 : (wings ? Model.topFillet : 0)
         let botR: CGFloat = m.expanded ? min(32, 22 * s) : (wings ? min(14, notchH * 0.44) : 10)
         let shape = NotchShape(topRadius: topR, bottomRadius: botR)
+        let showCollapsedEdgeGlow = !m.expanded && m.edgeGlowOn && m.hasLiveBackgroundActivity
 
         let bottomStrokeColor: Color = m.expanded
             ? (m.theme == .classic ? m.accentColor.opacity(0.42) : m.theme.borderColor)
-            : (wings ? (m.theme == .classic ? Color.white.opacity(0.12) : m.theme.borderColor) : Color.clear)
+            : (showCollapsedEdgeGlow
+                ? m.accentColor.opacity(0.82)
+                : (wings ? (m.theme == .classic ? Color.white.opacity(0.12) : m.theme.borderColor) : Color.clear))
         let rimGradient = LinearGradient(
             colors: [Color.white.opacity(0.0), bottomStrokeColor],
             startPoint: .top,
@@ -2335,16 +2616,26 @@ public struct IslandView: View {
         )
         let ambientTint: Color = (m.nowPlaying != nil) ? m.waveformColor : m.accentColor
 
+        VStack(spacing: m.expanded && m.modeBarStyle == .floating ? (6 * s) : 0) {
         ZStack(alignment: .top) {
             ZStack(alignment: .topLeading) {
                 if m.expanded {
-                    shape.fill(
+                    if m.theme.isTranslucentGlass {
+                        LiquidGlassBackdropView()
                         LinearGradient(
-                            colors: [m.theme.topFillColor, m.theme.fillColor],
+                            colors: [.black, Color.black.opacity(0.92), m.theme.fillColor],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                    )
+                    } else {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [m.theme.topFillColor, m.theme.fillColor],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
                 } else if wings {
                     shape.fill(
                         LinearGradient(
@@ -2376,18 +2667,18 @@ public struct IslandView: View {
                 }
             }
             .frame(width: W, height: H)
-            .overlay(shape.stroke(rimGradient, lineWidth: 1.05))
+            .overlay(shape.stroke(rimGradient, lineWidth: showCollapsedEdgeGlow ? 1.45 : 1.05))
             .overlay(alignment: .bottom) {
-                if m.expanded {
+                if m.expanded || showCollapsedEdgeGlow {
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [m.accentColor.opacity(0.0), m.accentColor.opacity(0.50), m.accentColor.opacity(0.0)],
+                                colors: [m.accentColor.opacity(0.0), m.accentColor.opacity(showCollapsedEdgeGlow ? 0.85 : 0.50), m.accentColor.opacity(0.0)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                        .frame(width: min(expW * 0.52, 240 * s), height: 1.15)
+                        .frame(width: showCollapsedEdgeGlow ? min(W * 0.72, 160) : min(expW * 0.52, 240 * s), height: showCollapsedEdgeGlow ? 1.6 : 1.15)
                         .allowsHitTesting(false)
                 }
             }
@@ -2490,13 +2781,43 @@ public struct IslandView: View {
                     .padding(.horizontal, Model.topFillet)
                     .frame(width: m.collapsedWidth, height: notchH)
                     .transition(.opacity)
+                } else if let wingQuote = m.activeWingTicker {
+                    let trendTint = wingQuote.isPositive ? IslandPalette.appleGreen : IslandPalette.warningAmber
+                    HStack(spacing: 0) {
+                        HStack(spacing: 4) {
+                            Text(wingQuote.symbol)
+                                .font(.system(size: 9.8, weight: .bold, design: .monospaced))
+                                .foregroundColor(m.accentColor)
+                            SparklineShape(points: wingQuote.sparkline)
+                                .stroke(trendTint, style: StrokeStyle(lineWidth: 1.25, lineCap: .round))
+                                .frame(width: 24, height: 11)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
+
+                        Color.clear.frame(width: notchW, height: notchH)
+
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Text(verbatim: wingQuote.priceText)
+                                .font(.system(size: 9.8, weight: .bold, design: .monospaced))
+                                .foregroundColor(IslandPalette.inkPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.trailing, 10)
+                        .frame(width: m.activeWingWidth, height: notchH)
+                    }
+                    .padding(.horizontal, Model.topFillet)
+                    .frame(width: m.collapsedWidth, height: notchH)
+                    .transition(.opacity)
                 }
             }
 
             if m.expanded {
-                // ВАЖНО: внутренний контент всегда верстается под финальную ширину expW и высоту expH,
+                // ВАЖНО: внутренний контент всегда верстается под финальную ширину expW и высоту shellH,
                 // чтобы AdaptiveFlowLayout (чипы и кольца) не пересчитывал перенос строк на каждом кадре пружины!
-                let lay = IslandLayoutMetrics(width: expW, height: expH, notchW: notchW, notchH: notchH, topRadius: 8, scale: s)
+                let lay = IslandLayoutMetrics(width: expW, height: shellH, notchW: notchW, notchH: notchH, topRadius: 8, scale: s)
                 let clockText = lay.useShortClock ? String(m.time.prefix(5)) : m.time
                 let headerContentH = max(notchH, 28 * s)
                 let topPad = CGFloat(m.topInset) * s
@@ -2715,67 +3036,112 @@ public struct IslandView: View {
                             .padding(.horizontal, 16 * s)
                         }
 
-                        if let np = m.nowPlaying {
-                            HStack(spacing: (lay.isCompactWidth ? 10 : 12) * s) {
-                                ArtworkThumb(track: np, size: lay.artworkSize, cornerRadius: (lay.isCompactHeight ? 7 : 10) * s)
-                                VStack(alignment: .leading, spacing: 2 * s) {
-                                    Text(np.track)
-                                        .font(.system(size: (lay.isCompactHeight ? 12.5 : 13.5) * s, weight: .semibold))
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    HStack(spacing: 6 * s) {
-                                        Text(np.artist)
-                                            .font(.system(size: (lay.isCompactHeight ? 10.5 : 11.5) * s))
-                                            .foregroundColor(Color.white.opacity(0.62))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        if lay.showPlayerBadge {
-                                            Text(np.playerName)
-                                                .font(.system(size: 9 * s, weight: .semibold))
-                                                .foregroundColor(m.waveformColor)
-                                                .padding(.horizontal, 6 * s)
-                                                .padding(.vertical, 1.5 * s)
-                                                .background(Capsule().fill(m.waveformColor.opacity(0.18)))
-                                                .fixedSize()
+                        if m.workspace == .home {
+                            if let np = m.nowPlaying {
+                                VStack(spacing: 5.5 * s) {
+                                    HStack(spacing: (lay.isCompactWidth ? 10 : 12) * s) {
+                                        ArtworkThumb(track: np, size: lay.artworkSize, cornerRadius: (lay.isCompactHeight ? 7 : 10) * s)
+                                        VStack(alignment: .leading, spacing: 2 * s) {
+                                            Text(np.track)
+                                                .font(.system(size: (lay.isCompactHeight ? 12.5 : 13.5) * s, weight: .semibold))
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                            HStack(spacing: 6 * s) {
+                                                Text(np.artist)
+                                                    .font(.system(size: (lay.isCompactHeight ? 10.5 : 11.5) * s))
+                                                    .foregroundColor(Color.white.opacity(0.62))
+                                                    .lineLimit(1)
+                                                    .truncationMode(.tail)
+                                                if lay.showPlayerBadge {
+                                                    Text(np.playerName)
+                                                        .font(.system(size: 9 * s, weight: .semibold))
+                                                        .foregroundColor(m.waveformColor)
+                                                        .padding(.horizontal, 6 * s)
+                                                        .padding(.vertical, 1.5 * s)
+                                                        .background(Capsule().fill(m.waveformColor.opacity(0.18)))
+                                                        .fixedSize()
+                                                }
+                                            }
+                                        }
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        HStack(spacing: (lay.isCompactWidth ? 5 : 6.5) * s) {
+                                            TactileIconButton("backward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Предыдущий трек") {
+                                                m.controlMusic("previous track")
+                                            }
+                                            TactileIconButton(np.playing ? "pause.fill" : "play.fill", size: (lay.isCompactHeight ? 12.5 : 14) * s, pad: (lay.isCompactHeight ? 6.5 : 7.5) * s, helpText: np.playing ? "Пауза" : "Воспроизвести") {
+                                                m.controlMusic("playpause")
+                                            }
+                                            TactileIconButton("forward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Следующий трек") {
+                                                m.controlMusic("next track")
+                                            }
+                                            if !m.lyricsOn {
+                                                TactileIconButton("sparkles.tv", size: (lay.isCompactHeight ? 11 : 12) * s, pad: (lay.isCompactHeight ? 5.5 : 6.2) * s, tint: m.waveformColor, helpText: "Открыть полноэкранную сцену Stage Mode (Esc для выхода)") {
+                                                    MusicStageController.shared.present(model: m, screen: NSScreen.main)
+                                                }
+                                            }
+                                        }
+                                        .fixedSize()
+                                    }
+
+                                    if np.durationSeconds > 0 {
+                                        TrackScrubBarView(track: np, accent: m.waveformColor, scale: s) { targetSec in
+                                            m.seekMusic(to: targetSec)
+                                        }
+                                    }
+
+                                    if m.lyricsOn {
+                                        InlineLyricsPreviewView(m: m, track: np) {
+                                            MusicStageController.shared.present(model: m, screen: NSScreen.main)
                                         }
                                     }
                                 }
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                HStack(spacing: (lay.isCompactWidth ? 5 : 7) * s) {
-                                    TactileIconButton("backward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Предыдущий трек") {
-                                        m.controlMusic("previous track")
-                                    }
-                                    TactileIconButton(np.playing ? "pause.fill" : "play.fill", size: (lay.isCompactHeight ? 12.5 : 14) * s, pad: (lay.isCompactHeight ? 6.5 : 7.5) * s, helpText: np.playing ? "Пауза" : "Воспроизвести") {
-                                        m.controlMusic("playpause")
-                                    }
-                                    TactileIconButton("forward.fill", size: (lay.isCompactHeight ? 11.5 : 12.5) * s, pad: (lay.isCompactHeight ? 5.5 : 6.5) * s, helpText: "Следующий трек") {
-                                        m.controlMusic("next track")
-                                    }
-                                }
-                                .fixedSize()
+                                .padding(.horizontal, 18 * s)
                             }
-                            .padding(.horizontal, 18 * s)
-                        }
 
-                        // Зелёные кольца заряда как в виджете macOS (MacBook + AirPods + Кейс AirPods + Клавиатура и гаджеты)
-                        if m.batteryStyle == .rings && (m.showBattery || m.devicesOn) {
-                            MacBatteryRingsBar(m: m)
-                        }
+                            if m.volumeBrightnessSlidersOn {
+                                TactileSystemSlidersRow(m: m)
+                            }
 
-                        ChipsRow(
-                            m: m,
-                            includeSubscriptionChip: !lay.showSubInHeader,
-                            fontSize: lay.chipFontSize,
-                            verticalPad: lay.chipVerticalPad
-                        )
+                            // Зелёные кольца заряда как в виджете macOS (MacBook + AirPods + Кейс AirPods + Клавиатура и гаджеты)
+                            if m.batteryStyle == .rings && (m.showBattery || m.devicesOn) {
+                                MacBatteryRingsBar(m: m)
+                            }
 
-                        if !m.activeInlineDrawer.isEmpty {
-                            IslandInlineDrawer(m: m, onOpenSettings: onOpenSettings)
+                            ChipsRow(
+                                m: m,
+                                includeSubscriptionChip: !lay.showSubInHeader,
+                                fontSize: lay.chipFontSize,
+                                verticalPad: lay.chipVerticalPad
+                            )
+
+                            if !m.activeInlineDrawer.isEmpty {
+                                IslandInlineDrawer(m: m, onOpenSettings: onOpenSettings)
+                            }
+                        } else if m.workspace == .shelf {
+                            SpatialShelfWorkspaceView(m: m)
+                            if m.activeInlineDrawer == "launcher" {
+                                IslandInlineDrawer(m: m, onOpenSettings: onOpenSettings)
+                            }
+                        } else if m.workspace == .studio {
+                            StudioWorkspaceView(m: m)
+                            if m.activeInlineDrawer == "launcher" {
+                                IslandInlineDrawer(m: m, onOpenSettings: onOpenSettings)
+                            }
+                        } else if m.workspace == .dev {
+                            DevMarketsWorkspaceView(m: m)
+                            if !m.activeInlineDrawer.isEmpty {
+                                IslandInlineDrawer(m: m, onOpenSettings: onOpenSettings)
+                            }
                         }
 
                         Spacer(minLength: 0)
+
+                        if m.modeBarStyle == .integrated {
+                            IslandModeCapsuleBar(m: m, detachedFloating: false)
+                                .padding(.horizontal, 14 * s)
+                        }
 
                         HStack(spacing: 8 * s) {
                             if m.showBattery {
@@ -2842,7 +3208,7 @@ public struct IslandView: View {
                         .padding(.trailing, lay.bottomTrailingForHandle)
                         .padding(.bottom, lay.bottomPadding)
                     }
-                    .frame(width: lay.innerWidth, height: expH, alignment: .top)
+                    .frame(width: lay.innerWidth, height: shellH, alignment: .top)
 
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10 * s, weight: .bold))
@@ -2869,12 +3235,19 @@ public struct IslandView: View {
                         )
                 }
                 .padding(.horizontal, 8)
-                .frame(width: expW, height: expH, alignment: .top)
+                .frame(width: expW, height: shellH, alignment: .top)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
         .frame(width: W, height: H, alignment: .top)
         .clipShape(shape)
+
+        if m.expanded && m.modeBarStyle == .floating {
+            IslandModeCapsuleBar(m: m, detachedFloating: true)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        }
+        .frame(width: m.expanded ? expW : W, height: m.expanded ? totalExpH : H, alignment: .top)
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: m.wingsVisible)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onDrop(of: [.fileURL, .plainText], isTargeted: nil) { providers in
@@ -2891,16 +3264,15 @@ public struct IslandView: View {
                         }
                         if let url = resolved {
                             DispatchQueue.main.async {
-                                if m.clipboardOn && m.activeInlineDrawer != "tray" {
+                                if m.clipboardOn {
                                     _ = ClipboardNotesService.shared.addDroppedFile(url)
-                                    if m.fileTrayOn {
-                                        FileTrayService.shared.addFileURL(url)
-                                    }
-                                    m.activeInlineDrawer = "clipboard"
-                                } else {
-                                    FileTrayService.shared.addFileURL(url)
-                                    m.activeInlineDrawer = "tray"
                                 }
+                                if m.fileTrayOn {
+                                    FileTrayService.shared.addFileURL(url)
+                                }
+                                ClipboardNotesService.shared.showSnippetsTab = false
+                                ClipboardNotesService.shared.filterKind = .shelf
+                                m.selectWorkspace(.shelf)
                             }
                         }
                     }
@@ -2911,7 +3283,9 @@ public struct IslandView: View {
                         if let s = str {
                             DispatchQueue.main.async {
                                 _ = FileTrayService.shared.addDroppedText(s)
-                                m.activeInlineDrawer = "tray"
+                                ClipboardNotesService.shared.showSnippetsTab = false
+                                ClipboardNotesService.shared.filterKind = .shelf
+                                m.selectWorkspace(.shelf)
                             }
                         }
                     }
@@ -2925,6 +3299,25 @@ public struct IslandView: View {
             Toggle("Показывать остров только по кнопке (\(m.hotKeyPreset.title))", isOn: $m.showOnlyOnHotKey)
             Toggle("Автоскрытие в играх и полном экране", isOn: $m.autoHideInGames)
             Divider()
+            Menu("Рабочее пространство (\(m.workspace.title))") {
+                ForEach(IslandWorkspace.allCases) { ws in
+                    Button((m.workspace == ws ? "✓ " : "") + ws.title) {
+                        m.selectWorkspace(ws)
+                    }
+                }
+            }
+            Menu("Панель пространств (\(m.modeBarStyle.shortTitle))") {
+                ForEach(ModeBarStyle.allCases) { st in
+                    Button((m.modeBarStyle == st ? "✓ " : "") + st.title) {
+                        m.modeBarStyleRaw = st.rawValue
+                    }
+                }
+            }
+            if m.nowPlaying != nil {
+                Button("Открыть полноэкранный Stage Mode") {
+                    MusicStageController.shared.present(model: m, screen: NSScreen.main)
+                }
+            }
             Button("Лаунчер и калькулятор (⌥Space)") { m.toggleDrawerViaHotKey("launcher") }
             Button("Буфер обмена и сниппеты (⌥⌘V)") { m.toggleDrawerViaHotKey("clipboard") }
             Button("Раскладка окон (замена Rectangle)") { m.toggleDrawerViaHotKey("windows") }
@@ -3594,6 +3987,34 @@ public struct SettingsView: View {
 
                 Toggle("Окрашивать эквалайзер и бейдж плеера в тон обложки трека (вместо акцентного цвета)", isOn: $m.autoTintWaveform)
                     .font(.system(size: 12))
+            }
+
+            Card("Рабочие пространства v1.0, Студия, Stage Mode и жесты") {
+                HStack {
+                    Text("Панель вкладок").frame(width: 145, alignment: .leading)
+                    Picker("", selection: $m.modeBarStyleRaw) {
+                        ForEach(ModeBarStyle.allCases) { st in
+                            Text(st.title).tag(st.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                HStack {
+                    Text("Стиль сцены Stage Mode").frame(width: 145, alignment: .leading)
+                    Picker("", selection: $m.stageStyleRaw) {
+                        ForEach(MusicStageStyle.allCases) { st in
+                            Text(st.title).tag(st.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Toggle("Синхронный текст песен (3 строки .lrc лирики в плеере) и кнопка полноэкранной сцены Stage", isOn: $m.lyricsOn)
+                Toggle("Интерактивные ползунки Громкости и Яркости прямо внутри вкладки «Пульт»", isOn: $m.volumeBrightnessSlidersOn)
+                Toggle("Жест Shake-to-Shelf: покачайте перетаскиваемый файл мышью влево-вправо, чтобы сама открылась Полка", isOn: $m.shakeToShelfOn)
+                Toggle("Тонкое нижнее свечение выреза в покое при активном таймере, агенте, суфлёре или загрузке", isOn: $m.edgeGlowOn)
+                Toggle("Живые рыночные тикеры BTC, ETH, SOL и USD/RUB во вкладке «Агенты» (с закреплением на крыле выреза)", isOn: $m.tickersOn)
             }
 
             Card("Живой эквалайзер в такт музыке (выбор стиля)") {

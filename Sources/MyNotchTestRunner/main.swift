@@ -1384,7 +1384,7 @@ run("Raycast Replacement Suite: SmartCalcEngine, Currency/Crypto, Snippets Vault
 
 // 30. Защита от багов реальных пользователей v0.9.1: детектор запуска из .dmg / AppTranslocation / Загрузок, автозапуск LaunchAgent, трекинг мячика под островом и быстрое сворачивание
 run("Real User Fixes v0.9.1: Volatile Launch Detection, LaunchAtLogin Plist Persistence, Pet Ball Island Exclusion & Collapse") {
-    expect(AppVersion.current == "0.9.5", "AppVersion bumped to 0.9.5")
+    expect(AppVersion.current == "1.0.0", "AppVersion bumped to 1.0.0")
 
     // 1) Классификация пути запуска MyNotch.app (чтобы приложение никогда не пропадало после перезагрузки из .dmg или карантина)
     let fakeHome = "/Users/realuser"
@@ -1792,9 +1792,9 @@ run("Color Settings v0.9.4: Themes, 7 WCAG Accents, Auto-Tint Override & Live Se
     expect(m.accent == "blue" && m.accentPreset == .blue, "selectAccent updates accent to blue")
     expect(m.autoTintWaveform == false, "selectAccent turns off album-art override so chosen accent applies immediately")
 
-    // 3) Все 4 темы поверхности уникальны и корректно переключаются через selectTheme
+    // 3) Все 5 тем поверхности (включая Liquid Glass v1.0.0) уникальны и корректно переключаются через selectTheme
     let uniqueHexBodies = Set(IslandTheme.allCases.map(\.hexBody))
-    expect(uniqueHexBodies.count == 4, "all 4 IslandTheme presets have distinct surface hex bodies")
+    expect(uniqueHexBodies.count == 5, "all 5 IslandTheme presets (including Liquid Glass) have distinct surface hex bodies")
     var changeCount = 0
     m.onChange = { changeCount += 1 }
     m.selectTheme(.midnight)
@@ -1910,6 +1910,138 @@ run("One-Click Update Check, CDN version.json Manifest Fallback & Wing/Banner St
     // 4) Валидность всех SF Symbols, используемых кнопкой и плашкой обновлений
     for sym in ["arrow.triangle.2.circlepath", "arrow.triangle.2.circlepath.circle.fill", "arrow.down.circle.fill", "checkmark.circle.fill"] {
         expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "valid macOS SF Symbol for updater UI: \(sym)")
+    }
+}
+
+// 35. Spatial Workspaces, Liquid Glass, Shake-to-Shelf, Color Clips, LRC Lyrics, Studio & Market Tickers v1.0.0
+run("Spatial Workspaces, Liquid Glass, Shake-to-Shelf, Color Clips, LRC Lyrics, Studio & Tickers v1.0.0") {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("mynotch-v100-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let suiteName = "io.github.lookforexcuses.mynotch.v100.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suiteName)!
+    defer { ud.removePersistentDomain(forName: suiteName) }
+
+    let m = Model(
+        defaults: ud,
+        subsURL: tmpDir.appendingPathComponent("subs.json"),
+        logURL: tmpDir.appendingPathComponent("log.jsonl"),
+        startTimers: false
+    )
+
+    // 1) 4 пространства + парящая/встроенная капсула навигации + тема Liquid Glass + сохранение Snowtop Height <= 60 в покое
+    expect(IslandWorkspace.allCases.count == 4 && m.workspace == .home, "4 spatial workspaces initialized on Home")
+    expect(m.modeBarStyle == .floating && m.floatingModeBarExtraHeight > 30, "floating capsule mode bar adds detached height below island")
+    m.modeBarStyleRaw = ModeBarStyle.integrated.rawValue
+    expect(m.modeBarStyle == .integrated && m.floatingModeBarExtraHeight == 0, "integrated mode bar sits inside island shell")
+    m.selectTheme(.liquidGlass)
+    expect(m.theme == .liquidGlass && m.theme.isTranslucentGlass, "Liquid Glass theme activates native NSVisualEffectView backdrop")
+    let collapsedSz = Model.collapsedPanelSize(collapsedWidth: m.collapsedWidth, notchHeight: m.notchH)
+    expect(collapsedSz.height <= 60, "collapsed panel height remains strictly <= 60pt for Snowtop compatibility")
+
+    // 2) Переключение пространств и автопереход dragHover / ⌥⌘V в Буфер 2.0
+    m.selectWorkspace(.studio)
+    expect(m.workspace == .studio && ud.string(forKey: "workspace") == "studio", "selectWorkspace persists Studio")
+    m.dragHover = true
+    expect(m.workspace == .shelf && m.expanded == true, "dragging file near notch or shaking file opens Shelf workspace")
+    m.dragHover = false
+
+    // 3) Детектор жеста горизонтального встряхивания файла (Shake-to-Shelf)
+    var shaker = DragShakeDetector()
+    expect(shaker.ingest(x: 400, timestamp: 1.00) == false, "initial drag point")
+    expect(shaker.ingest(x: 450, timestamp: 1.08) == false, "swing right +50pt")
+    expect(shaker.ingest(x: 390, timestamp: 1.18) == false, "reversal 1 left -60pt")
+    expect(shaker.ingest(x: 455, timestamp: 1.29) == false, "reversal 2 right +65pt")
+    expect(shaker.ingest(x: 385, timestamp: 1.41) == true, "reversal 3 left triggers Shake-to-Shelf!")
+    expect(shaker.ingest(x: 460, timestamp: 1.52) == false, "cooldown prevents duplicate shake trigger")
+
+    // 4) Парсер цветов #HEX и rgb() в карточках Буфера обмена 2.0
+    let cHex = ClipboardColorParser.parse("#3ae36b")
+    expect(cHex?.hex == "#3AE36B", "parsed 6-digit hex color")
+    let cShort = ClipboardColorParser.parse("#F80")
+    expect(cShort?.hex == "#FF8800", "parsed 3-digit shorthand hex color")
+    let cRGB = ClipboardColorParser.parse("rgb(102, 181, 255)")
+    expect(cRGB?.hex == "#66B5FF", "parsed CSS rgb() color into normalized hex")
+    expect(ClipboardColorParser.parse("not a color") == nil, "non-color text ignored cleanly")
+
+    // 5) Музыка 2.0: парсинг длительности/позиции Spotify (мс) и Apple Music (сек), .lrc лирика и ударное слово Poster Slam
+    let spPlayer = MusicService.PlayerDef(bundleID: "com.spotify.client", name: "Spotify")
+    let spTrack = MusicService.parseScriptOutput("playing|||Blinding Lights|||The Weeknd|||https://img.test/a.jpg|||200040|||63,5", player: spPlayer)
+    expect(spTrack != nil && abs((spTrack?.durationSeconds ?? 0) - 200.04) < 0.1, "Spotify ms duration converted to seconds")
+    expect(abs((spTrack?.positionSeconds ?? 0) - 63.5) < 0.1, "comma decimal player position parsed cleanly")
+    expect(MusicService.formatClock(205) == "3:25", "formatClock formats mm:ss")
+
+    let sampleLRC = """
+    [ar:Imagine Dragons]
+    [00:12.40] When the days are cold
+    [00:15.10] And the cards all fold
+    [00:18.05] Look into my eyes, hesitation fades
+    """
+    let parsedLRC = LyricsService.parseLRC(sampleLRC)
+    expect(parsedLRC.count == 3, "parsed 3 timestamped LRC lines skipping metadata tag")
+    let winMid = LyricsService.window(for: parsedLRC, synced: true, at: 15.2)
+    expect(winMid?.previous == "When the days are cold", "3-line lyrics window carries previous line")
+    expect(winMid?.current == "And the cards all fold", "3-line lyrics window highlights active line")
+    expect(winMid?.next == "Look into my eyes, hesitation fades", "3-line lyrics window previews next line")
+    let winLast = LyricsService.window(for: parsedLRC, synced: true, at: 19.0)
+    expect(winLast?.punchWord == "HESITATION", "Poster Slam extracts punchy keyword from active lyric line")
+
+    // 6) Студия: Телесуфлёр, позиция луча лампы Typewriter и калиброванный контраст всех 3 бумаг
+    let prompterURL = tmpDir.appendingPathComponent("teleprompter.txt")
+    let tp = TeleprompterService(storageURL: prompterURL)
+    tp.scriptText = "Первая строка\nВторая строка\nТретья строка"
+    tp.scrollProgress = 0.5
+    expect(tp.activeLineIndex == 1 && tp.scriptLines[tp.activeLineIndex] == "Вторая строка", "teleprompter selects centered active script line")
+    let leftCarriage = TypewriterSoundEngine.carriageRatio(for: "Hi")
+    let rightCarriage = TypewriterSoundEngine.carriageRatio(for: String(repeating: "A", count: 40))
+    expect(rightCarriage > leftCarriage + 0.4, "Typewriter spotlight cone advances right as characters are typed")
+    expect(TypewriterPaper.cream.isLightPaper && !TypewriterPaper.noir.isLightPaper, "Typewriter archival paper modes configured")
+    expect(TypewriterLimitPreset.telegram915.maxCharacters == 915, "Telegram photo caption preset fixed at 915 chars")
+
+    // 7) 1-клик вход в звонки Календаря, 3-строчная история шагов ИИ-агентов и парсинг тикеров рынка со спарклайном
+    let meetURL = UpcomingMeeting.extractMeetingCallURL(from: ["Созвон команды в https://meet.google.com/abc-defg-hij в 15:00"])
+    expect(meetURL?.host == "meet.google.com", "extracted Google Meet call URL from meeting location/notes")
+    let zoomURL = UpcomingMeeting.extractMeetingCallURL(from: ["https://us02web.zoom.us/j/123456789."])
+    expect(zoomURL?.host == "us02web.zoom.us", "extracted Zoom call URL stripping trailing punctuation")
+
+    let agentArr: [[String: Any]] = [[
+        "agent": "Antigravity",
+        "state": "working",
+        "prev": "Разобрал 6 Reels в Instagram",
+        "task": "Собираю MyNotch v1.0.0",
+        "next": "Запуск 35 тест-сьютов"
+    ]]
+    let parsedAgents = AgentStatusService.parseAgentStatusJSONArray(agentArr)
+    expect(parsedAgents.first?.previousStep == "Разобрал 6 Reels в Instagram" && parsedAgents.first?.nextHint == "Запуск 35 тест-сьютов", "3-line AI Agent Lyrics-Feed parses prev/current/next steps")
+
+    let klinesJSON = """
+    [
+      [1700000000000, "95000.0", "95500.0", "94800.0", "95000.0", "120.0"],
+      [1700003600000, "95000.0", "96200.0", "94900.0", "96900.0", "140.0"]
+    ]
+    """.data(using: .utf8)!
+    let btcQuote = MarketTickerService.parseBinanceKlinesJSON(klinesJSON, symbol: "BTC")
+    expect(btcQuote?.priceText == "$96900" && btcQuote?.isPositive == true && btcQuote?.sparkline.count == 2, "Binance Klines JSON parsed into BTC quote + sparkline")
+
+    let fxJSON = #"{"result":"success","rates":{"RUB":98.4}}"#.data(using: .utf8)!
+    let rubQuote = MarketTickerService.parseUSDRUBRateJSON(fxJSON)
+    expect(rubQuote?.symbol == "USD" && rubQuote?.priceText == "98.4₽", "USD/RUB exchange rate JSON parsed cleanly")
+
+    // 8) Экспорт/импорт резервной копии настроек v1.0.0 и валидность всех новых SF Symbols
+    m.wingTickerSymbol = "BTC"
+    m.stageStyleRaw = MusicStageStyle.poster.rawValue
+    let exported = m.exportDict()
+    let mImported = Model(
+        defaults: UserDefaults(suiteName: suiteName + ".imp")!,
+        subsURL: tmpDir.appendingPathComponent("subs2.json"),
+        logURL: tmpDir.appendingPathComponent("log2.jsonl"),
+        startTimers: false
+    )
+    mImported.apply(exported)
+    expect(mImported.wingTickerSymbol == "BTC" && mImported.stageStyle == .poster && mImported.theme == .liquidGlass, "backup export/import preserves all v1.0.0 settings")
+
+    for sym in ["slider.horizontal.3", "rectangle.stack.fill", "text.viewfinder", "sparkles.tv", "quote.bubble.fill", "paintbrush.pointed.fill", "hand.draw.fill", "video.fill", "chart.line.uptrend.xyaxis"] {
+        expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "valid macOS SF Symbol for v1.0.0 UI: \(sym)")
     }
 }
 

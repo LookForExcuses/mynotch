@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "0.9.5"
+    public static let current = "1.0.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -669,6 +669,7 @@ public enum QuietHours {
 
 public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     case classic = "classic"
+    case liquidGlass = "glass"
     case graphite = "graphite"
     case midnight = "midnight"
     case emerald = "emerald"
@@ -678,6 +679,7 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var title: String {
         switch self {
         case .classic: return "Чёрный (вырез)"
+        case .liquidGlass: return "Жидкое стекло"
         case .graphite: return "Графит"
         case .midnight: return "Полночь"
         case .emerald: return "Изумруд"
@@ -687,16 +689,21 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var shortTitle: String {
         switch self {
         case .classic: return "Чёрный"
+        case .liquidGlass: return "Стекло"
         case .graphite: return "Графит"
         case .midnight: return "Полночь"
         case .emerald: return "Изумруд"
         }
     }
 
+    public var isTranslucentGlass: Bool {
+        self == .liquidGlass
+    }
+
     /// Верхняя кромка у физического выреза камеры: плавно стыкуется с чёрной рамкой экрана MacBook.
     public var topFillColor: Color {
         switch self {
-        case .classic: return .black
+        case .classic, .liquidGlass: return .black
         case .graphite: return Color(red: 0.051, green: 0.059, blue: 0.078) // #0D0F14
         case .midnight: return Color(red: 0.031, green: 0.063, blue: 0.125) // #081020
         case .emerald: return Color(red: 0.027, green: 0.086, blue: 0.067)  // #071611
@@ -706,10 +713,11 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     /// Основной тон раскрытой поверхности острова (проверен через contrast-check.py со всеми текстовыми токенами >= 5.84:1).
     public var fillColor: Color {
         switch self {
-        case .classic: return .black                                        // #000000
-        case .graphite: return Color(red: 0.118, green: 0.133, blue: 0.176) // #1E222D
-        case .midnight: return Color(red: 0.071, green: 0.137, blue: 0.267) // #122344
-        case .emerald: return Color(red: 0.059, green: 0.180, blue: 0.141)  // #0F2E24
+        case .classic: return .black                                                    // #000000
+        case .liquidGlass: return Color(red: 0.039, green: 0.051, blue: 0.078).opacity(0.84) // #0A0D14 scrim over NSVisualEffectView
+        case .graphite: return Color(red: 0.118, green: 0.133, blue: 0.176)             // #1E222D
+        case .midnight: return Color(red: 0.071, green: 0.137, blue: 0.267)             // #122344
+        case .emerald: return Color(red: 0.059, green: 0.180, blue: 0.141)              // #0F2E24
         }
     }
 
@@ -717,6 +725,7 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var wingBottomColor: Color {
         switch self {
         case .classic: return .black
+        case .liquidGlass: return Color(red: 0.067, green: 0.082, blue: 0.118)
         case .graphite: return Color(red: 0.094, green: 0.106, blue: 0.141)
         case .midnight: return Color(red: 0.055, green: 0.110, blue: 0.216)
         case .emerald: return Color(red: 0.047, green: 0.145, blue: 0.114)
@@ -726,20 +735,22 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     /// Подложка двухрядного дока быстрых инструментов.
     public var dockFillColor: Color {
         switch self {
-        case .classic: return Color(red: 0.067, green: 0.071, blue: 0.086)  // #111216
-        case .graphite: return Color(red: 0.137, green: 0.157, blue: 0.208) // #232835
-        case .midnight: return Color(red: 0.086, green: 0.161, blue: 0.306) // #16294E
-        case .emerald: return Color(red: 0.075, green: 0.212, blue: 0.169)  // #13362B
+        case .classic: return Color(red: 0.067, green: 0.071, blue: 0.086)              // #111216
+        case .liquidGlass: return Color(red: 0.063, green: 0.075, blue: 0.106).opacity(0.88)
+        case .graphite: return Color(red: 0.137, green: 0.157, blue: 0.208)             // #232835
+        case .midnight: return Color(red: 0.086, green: 0.161, blue: 0.306)             // #16294E
+        case .emerald: return Color(red: 0.075, green: 0.212, blue: 0.169)              // #13362B
         }
     }
 
     /// Поверхность интерактивной ячейки инструмента / карточки сервера в покое.
     public var cellFillColor: Color {
         switch self {
-        case .classic: return Color(red: 0.094, green: 0.102, blue: 0.125)  // #181A20
-        case .graphite: return Color(red: 0.157, green: 0.176, blue: 0.231) // #282D3B
-        case .midnight: return Color(red: 0.102, green: 0.184, blue: 0.349) // #1A2F59
-        case .emerald: return Color(red: 0.090, green: 0.235, blue: 0.188)  // #173C30
+        case .classic: return Color(red: 0.094, green: 0.102, blue: 0.125)              // #181A20
+        case .liquidGlass: return Color(red: 0.086, green: 0.102, blue: 0.137).opacity(0.90) // #23252C worst-case on white (>= 5.87:1)
+        case .graphite: return Color(red: 0.157, green: 0.176, blue: 0.231)             // #282D3B
+        case .midnight: return Color(red: 0.102, green: 0.184, blue: 0.349)             // #1A2F59
+        case .emerald: return Color(red: 0.090, green: 0.235, blue: 0.188)              // #173C30
         }
     }
 
@@ -747,6 +758,7 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var cellHoverFillColor: Color {
         switch self {
         case .classic: return Color(red: 0.153, green: 0.165, blue: 0.200)
+        case .liquidGlass: return Color(red: 0.149, green: 0.173, blue: 0.227).opacity(0.92)
         case .graphite: return Color(red: 0.216, green: 0.243, blue: 0.314)
         case .midnight: return Color(red: 0.145, green: 0.251, blue: 0.455)
         case .emerald: return Color(red: 0.125, green: 0.310, blue: 0.251)
@@ -757,19 +769,21 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var drawerFillColor: Color {
         switch self {
         case .classic: return Color(red: 0.082, green: 0.086, blue: 0.106)
+        case .liquidGlass: return Color(red: 0.075, green: 0.090, blue: 0.125).opacity(0.92)
         case .graphite: return Color(red: 0.145, green: 0.165, blue: 0.220)
         case .midnight: return Color(red: 0.094, green: 0.173, blue: 0.329)
         case .emerald: return Color(red: 0.082, green: 0.224, blue: 0.176)
         }
     }
 
-    /// Тактильная грань ячеек внутри темы (WCAG 1.4.11 >= 4.41:1..5.89:1 на фоне соответствующей темы).
+    /// Тактильная грань ячеек внутри темы (WCAG 1.4.11 >= 4.41:1..6.09:1 на фоне соответствующей темы).
     public var rimColor: Color {
         switch self {
-        case .classic: return Color(red: 0.431, green: 0.451, blue: 0.490)  // #6E737D (4.41:1)
-        case .graphite: return Color(red: 0.514, green: 0.541, blue: 0.600) // #838A99 (4.58:1)
-        case .midnight: return Color(red: 0.455, green: 0.596, blue: 0.839) // #7498D6 (5.34:1)
-        case .emerald: return Color(red: 0.404, green: 0.702, blue: 0.588)  // #67B396 (5.89:1)
+        case .classic: return Color(red: 0.431, green: 0.451, blue: 0.490)     // #6E737D (4.41:1)
+        case .liquidGlass: return Color(red: 0.557, green: 0.588, blue: 0.659) // #8E96A8 (6.09:1)
+        case .graphite: return Color(red: 0.514, green: 0.541, blue: 0.600)    // #838A99 (4.58:1)
+        case .midnight: return Color(red: 0.455, green: 0.596, blue: 0.839)    // #7498D6 (5.34:1)
+        case .emerald: return Color(red: 0.404, green: 0.702, blue: 0.588)     // #67B396 (5.89:1)
         }
     }
 
@@ -777,6 +791,7 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var borderColor: Color {
         switch self {
         case .classic: return Color.white.opacity(0.18)
+        case .liquidGlass: return Color.white.opacity(0.32)
         case .graphite: return Color(red: 0.74, green: 0.78, blue: 0.86).opacity(0.42)
         case .midnight: return Color(red: 0.42, green: 0.68, blue: 1.00).opacity(0.52)
         case .emerald: return Color(red: 0.30, green: 0.88, blue: 0.66).opacity(0.48)
@@ -786,6 +801,7 @@ public enum IslandTheme: String, CaseIterable, Identifiable, Codable {
     public var hexBody: String {
         switch self {
         case .classic: return "#000000"
+        case .liquidGlass: return "#161B26"
         case .graphite: return "#1E222D"
         case .midnight: return "#122344"
         case .emerald: return "#0F2E24"
@@ -1002,5 +1018,216 @@ public enum IslandWorkspacePlanner {
             idx = end
         }
         return rows
+    }
+}
+
+// MARK: - Spatial Workspaces, Mode Bar, Studio Papers & Music Stage (v1.0.0)
+
+public enum IslandWorkspace: String, CaseIterable, Identifiable, Codable {
+    case home = "home"
+    case shelf = "shelf"
+    case studio = "studio"
+    case dev = "dev"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .home: return "Пульт"
+        case .shelf: return "Буфер"
+        case .studio: return "Студия"
+        case .dev: return "Агенты"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .home: return "slider.horizontal.3"
+        case .shelf: return "rectangle.stack.fill"
+        case .studio: return "text.viewfinder"
+        case .dev: return "terminal.fill"
+        }
+    }
+
+    public var helpText: String {
+        switch self {
+        case .home: return "Пульт: музыка с живой лирикой, ползунки звука и яркости, Bluetooth и быстрые утилиты"
+        case .shelf: return "Буфер и Полка: карточки текста, скриншотов, цветов и файлов с прямым перетаскиванием в окна"
+        case .studio: return "Студия под камерой: Телесуфлёр с автопаузой по голосу и Печатная машинка с лучом света"
+        case .dev: return "Разработка и Рынок: 3-строчная лента ИИ-агентов, котировки, порты localhost и процессы"
+        }
+    }
+}
+
+public enum ModeBarStyle: String, CaseIterable, Identifiable, Codable {
+    case floating = "floating"
+    case integrated = "integrated"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .floating: return "Парящая капсула под островом"
+        case .integrated: return "Внутри нижней кромки острова"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .floating: return "Парящая капсула"
+        case .integrated: return "Внутри острова"
+        }
+    }
+}
+
+public enum StudioSubmode: String, CaseIterable, Identifiable, Codable {
+    case teleprompter = "teleprompter"
+    case typewriter = "typewriter"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .teleprompter: return "Телесуфлёр"
+        case .typewriter: return "Машинка"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .teleprompter: return "text.viewfinder"
+        case .typewriter: return "keyboard"
+        }
+    }
+}
+
+/// Калиброванные поверхности режима «Печатная машинка» (контраст текста >= 14.63:1, приглушённых меток >= 6.31:1 по contrast-check.py).
+public enum TypewriterPaper: String, CaseIterable, Identifiable, Codable {
+    case noir = "noir"
+    case graphite = "graphite"
+    case cream = "cream"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .noir: return "Нуар"
+        case .graphite: return "Графит"
+        case .cream: return "Бумага"
+        }
+    }
+
+    public var backgroundColor: Color {
+        switch self {
+        case .noir: return Color(red: 0.055, green: 0.063, blue: 0.078)     // #0E1014
+        case .graphite: return Color(red: 0.102, green: 0.118, blue: 0.157) // #1A1E28
+        case .cream: return Color(red: 0.949, green: 0.918, blue: 0.851)    // #F2EAD9
+        }
+    }
+
+    public var inkColor: Color {
+        switch self {
+        case .noir: return Color(red: 0.925, green: 0.933, blue: 0.949)     // #ECEEF2 (16.39:1)
+        case .graphite: return Color(red: 0.941, green: 0.949, blue: 0.969) // #F0F2F7 (14.88:1)
+        case .cream: return Color(red: 0.110, green: 0.098, blue: 0.082)    // #1C1915 (14.63:1)
+        }
+    }
+
+    public var mutedColor: Color {
+        switch self {
+        case .noir: return Color(red: 0.608, green: 0.635, blue: 0.690)     // #9BA2B0 (7.42:1)
+        case .graphite: return Color(red: 0.647, green: 0.678, blue: 0.741) // #A5ADBD (7.39:1)
+        case .cream: return Color(red: 0.361, green: 0.325, blue: 0.275)    // #5C5346 (6.31:1)
+        }
+    }
+
+    public var rimColor: Color {
+        switch self {
+        case .noir: return Color(red: 0.431, green: 0.455, blue: 0.502)
+        case .graphite: return Color(red: 0.494, green: 0.525, blue: 0.592)
+        case .cream: return Color(red: 0.490, green: 0.447, blue: 0.388)    // #7D7263 (3.94:1 >= 3.0:1)
+        }
+    }
+
+    public var spotlightColor: Color {
+        switch self {
+        case .noir: return Color(red: 1.0, green: 0.86, blue: 0.58)
+        case .graphite: return Color(red: 0.68, green: 0.84, blue: 1.0)
+        case .cream: return Color(red: 0.90, green: 0.62, blue: 0.18)
+        }
+    }
+
+    public var isLightPaper: Bool { self == .cream }
+}
+
+public enum TypewriterLimitPreset: String, CaseIterable, Identifiable, Codable {
+    case telegram915 = "tg915"
+    case x280 = "x280"
+    case free2000 = "free2000"
+
+    public var id: String { rawValue }
+
+    public var maxCharacters: Int {
+        switch self {
+        case .telegram915: return 915
+        case .x280: return 280
+        case .free2000: return 2000
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .telegram915: return "ТГ с фото (915)"
+        case .x280: return "X / Пост (280)"
+        case .free2000: return "Заметка (2000)"
+        }
+    }
+}
+
+public enum MusicStageStyle: String, CaseIterable, Identifiable, Codable {
+    case pulse = "pulse"
+    case poster = "poster"
+    case wave = "wave"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .pulse: return "Импульс"
+        case .poster: return "Постер"
+        case .wave: return "Спектр"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .pulse: return "sparkles.tv"
+        case .poster: return "quote.bubble.fill"
+        case .wave: return "waveform"
+        }
+    }
+}
+
+public enum ClipboardFilterKind: String, CaseIterable, Identifiable, Codable {
+    case all = "all"
+    case pinned = "pinned"
+    case text = "text"
+    case images = "images"
+    case colors = "colors"
+    case links = "links"
+    case shelf = "shelf"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: return "Все"
+        case .pinned: return "Закреп"
+        case .text: return "Текст"
+        case .images: return "Фото"
+        case .colors: return "Цвета"
+        case .links: return "Ссылки"
+        case .shelf: return "Полка"
+        }
     }
 }

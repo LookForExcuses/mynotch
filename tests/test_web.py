@@ -21,7 +21,7 @@ class WebSiteQualityTests(unittest.TestCase):
         digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
         self.assertEqual(manifest.get("sha256"), digest, "version.json sha256 must match MyNotch.zip")
         tag = manifest.get("tag_name", "")
-        self.assertTrue(tag.startswith("v0."), f"Unexpected tag_name in version.json: {tag}")
+        self.assertRegex(tag, r"^v\d+\.\d+\.\d+$", f"Unexpected tag_name in version.json: {tag}")
         html = (WEB / "index.html").read_text(encoding="utf-8")
         self.assertIn(tag, html, "version.json tag_name must match web/index.html")
 

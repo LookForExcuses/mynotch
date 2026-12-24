@@ -1,7 +1,7 @@
 {
-  "tag_name": "v0.9.5",
-  "version": "0.9.5",
+  "tag_name": "v1.0.0",
+  "version": "1.0.0",
   "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
-  "sha256": "3e3f3c6771da97daa13ea0720b426db90f064f598440b62cdb9b6f6e2ccb6d9e",
-  "summary": "Видимая кнопка проверки актуальности и автообновления в шапке острова, Настройках и строке меню"
+  "sha256": "8cd3cc066105e8832e302fd8c1fb26895b06ec2954421e2f44f999a0b6fd6d81",
+  "summary": "MyNotch v1.0.0: 4 пространства и парящая капсула, тема Жидкое стекло, карточный Буфер с Drag & Drop и Shake-to-Shelf, синхронная лирика и Stage Mode, Телесуфлёр, Печатная машинка и тикеры"
 }

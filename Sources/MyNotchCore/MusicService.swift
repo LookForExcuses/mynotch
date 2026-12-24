@@ -72,7 +72,7 @@ public enum ArtworkColorExtractor {
 
         guard let best = binWeight.enumerated().max(by: { $0.element < $1.element }),
               best.element > 0.01 else {
-            // Монохромная обложка — мягкий серебристо-белый оттенок, как в iOS
+            // Монохромная обложка: мягкий серебристо-белый оттенок, как в iOS
             return RGBColor(r: 0.86, g: 0.86, b: 0.88)
         }
 
@@ -103,6 +103,8 @@ public struct NowPlayingTrack: Equatable {
     public var artURL: URL?
     public var artImage: NSImage?
     public var tint: RGBColor?
+    public var durationSeconds: Double
+    public var positionSeconds: Double
 
     public init(
         playerID: String,
@@ -112,7 +114,9 @@ public struct NowPlayingTrack: Equatable {
         playing: Bool,
         artURL: URL? = nil,
         artImage: NSImage? = nil,
-        tint: RGBColor? = nil
+        tint: RGBColor? = nil,
+        durationSeconds: Double = 0,
+        positionSeconds: Double = 0
     ) {
         self.playerID = playerID
         self.playerName = playerName
@@ -122,6 +126,13 @@ public struct NowPlayingTrack: Equatable {
         self.artURL = artURL
         self.artImage = artImage
         self.tint = tint
+        self.durationSeconds = max(0, durationSeconds)
+        self.positionSeconds = max(0, positionSeconds)
+    }
+
+    public var progressFraction: Double {
+        guard durationSeconds > 0.5 else { return 0 }
+        return min(1.0, max(0.0, positionSeconds / durationSeconds))
     }
 
     public static func == (lhs: NowPlayingTrack, rhs: NowPlayingTrack) -> Bool {
@@ -131,7 +142,9 @@ public struct NowPlayingTrack: Equatable {
         lhs.playing == rhs.playing &&
         lhs.artURL == rhs.artURL &&
         lhs.tint == rhs.tint &&
-        (lhs.artImage != nil) == (rhs.artImage != nil)
+        (lhs.artImage != nil) == (rhs.artImage != nil) &&
+        abs(lhs.durationSeconds - rhs.durationSeconds) < 0.5 &&
+        abs(lhs.positionSeconds - rhs.positionSeconds) < 0.45
     }
 }
 
@@ -139,6 +152,11 @@ public enum MusicService {
     public struct PlayerDef {
         public let bundleID: String
         public let name: String
+
+        public init(bundleID: String, name: String) {
+            self.bundleID = bundleID
+            self.name = name
+        }
     }
 
     public static let supportedPlayers: [PlayerDef] = [
@@ -162,14 +180,14 @@ public enum MusicService {
             return """
             tell application id "com.spotify.client"
                 if player state is stopped then return ""
-                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (artwork url of current track)
+                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & (artwork url of current track) & "|||" & ((duration of current track) as string) & "|||" & (player position as string)
             end tell
             """
         case "com.apple.Music":
             return """
             tell application id "com.apple.Music"
                 if player state is stopped then return ""
-                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||"
+                return (player state as string) & "|||" & (name of current track) & "|||" & (artist of current track) & "|||" & "" & "|||" & ((duration of current track) as string) & "|||" & (player position as string)
             end tell
             """
         case "com.coppertino.Vox":
@@ -216,12 +234,41 @@ public enum MusicService {
         return fetched
     }
 
+    private static func parseAppleScriptNumber(_ raw: String) -> Double {
+        let normalized = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        return Double(normalized) ?? 0
+    }
+
+    public static func formatClock(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        let mins = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d", mins, secs)
+    }
+
     public static func parseScriptOutput(_ raw: String, player: PlayerDef) -> NowPlayingTrack? {
         let p = raw.components(separatedBy: "|||")
         guard p.count >= 4, !p[1].isEmpty else { return nil }
         let stateLower = p[0].lowercased()
         let isPlaying = stateLower.contains("playing")
         let url = p[3].isEmpty ? nil : URL(string: p[3])
+
+        var durationSec: Double = 0
+        var positionSec: Double = 0
+        if p.count >= 6 {
+            let rawDur = parseAppleScriptNumber(p[4])
+            let rawPos = parseAppleScriptNumber(p[5])
+            // Spotify отдаёт duration в миллисекундах (например 214000), а Apple Music в секундах (214.3)
+            if player.bundleID == "com.spotify.client" && rawDur > 1200 {
+                durationSec = rawDur / 1000.0
+            } else {
+                durationSec = rawDur
+            }
+            positionSec = min(max(0, rawPos), max(durationSec, rawPos))
+        }
+
         return NowPlayingTrack(
             playerID: player.bundleID,
             playerName: player.name,
@@ -230,7 +277,9 @@ public enum MusicService {
             playing: isPlaying,
             artURL: url,
             artImage: nil,
-            tint: nil
+            tint: nil,
+            durationSeconds: durationSec,
+            positionSeconds: positionSec
         )
     }
 
@@ -293,5 +342,12 @@ public enum MusicService {
             mapped = cmd
         }
         _ = osa("tell application id \"\(bundleID)\" to \(mapped)")
+    }
+
+    public static func seek(to seconds: Double, bundleID: String) {
+        let clamped = max(0, seconds)
+        guard bundleID == "com.spotify.client" || bundleID == "com.apple.Music" else { return }
+        let secString = String(format: "%.1f", clamped)
+        _ = osa("tell application id \"\(bundleID)\" to set player position to \(secString)")
     }
 }

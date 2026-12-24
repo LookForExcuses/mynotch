@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import CoreAudio
 import AudioToolbox
 import CoreGraphics
@@ -43,6 +44,9 @@ public final class SystemHUDService: ObservableObject {
     @Published public var activeHUD: SystemHUDOverlay?
     @Published public var micInUse: Bool = false
     @Published public var callSeconds: Int = 0
+    @Published public var currentVolume: Double = 0.65
+    @Published public var isMuted: Bool = false
+    @Published public var currentBrightness: Double = 0.75
 
     public var onHUDVisibilityChange: (() -> Void)?
 
@@ -50,18 +54,29 @@ public final class SystemHUDService: ObservableObject {
     private var lastVolume: Float = -1
     private var lastMuted: Bool = false
     private var lastBrightness: Float = -1
+    private var lastHapticStepVolume: Int = -1
+    private var lastHapticStepBrightness: Int = -1
+    private var suppressHUDUntil: Date = .distantPast
     private var brightnessTimer: Timer?
     private var hideWorkItem: DispatchWorkItem?
     private var warnedLowBatteryIDs: Set<String> = []
     private var micActiveStreak: Int = 0
 
     private typealias GetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias SetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
     private lazy var displayServicesGetBrightness: GetBrightnessFn? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
               let sym = dlsym(handle, "DisplayServicesGetBrightness") else {
             return nil
         }
         return unsafeBitCast(sym, to: GetBrightnessFn.self)
+    }()
+    private lazy var displayServicesSetBrightness: SetBrightnessFn? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
+              let sym = dlsym(handle, "DisplayServicesSetBrightness") else {
+            return nil
+        }
+        return unsafeBitCast(sym, to: SetBrightnessFn.self)
     }()
 
     public init() {}
@@ -80,6 +95,7 @@ public final class SystemHUDService: ObservableObject {
         setupCoreAudioVolumeObserver()
         if let curB = readBuiltInBrightness() {
             lastBrightness = curB
+            currentBrightness = Double(curB)
         }
         brightnessTimer?.invalidate()
         brightnessTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -148,6 +164,10 @@ public final class SystemHUDService: ObservableObject {
         if initialRead {
             lastVolume = vol
             lastMuted = muted
+            if vol >= 0 {
+                currentVolume = Double(min(1, max(0, vol)))
+            }
+            isMuted = muted
         }
 
         guard changedDevice else { return }
@@ -179,6 +199,9 @@ public final class SystemHUDService: ObservableObject {
         if muted != lastMuted || abs(vol - lastVolume) >= 0.008 {
             lastVolume = vol
             lastMuted = muted
+            currentVolume = Double(min(1, max(0, vol)))
+            isMuted = muted
+            guard Date() >= suppressHUDUntil else { return }
             if muted || vol <= 0.005 {
                 presentHUD(SystemHUDOverlay(kind: .muted, level: 0, title: "Без звука"))
             } else {
@@ -229,12 +252,125 @@ public final class SystemHUDService: ObservableObject {
         guard let b = readBuiltInBrightness() else { return }
         if lastBrightness < 0 {
             lastBrightness = b
+            currentBrightness = Double(b)
             return
         }
         if abs(b - lastBrightness) >= 0.015 {
             lastBrightness = b
+            currentBrightness = Double(b)
+            guard Date() >= suppressHUDUntil else { return }
             let pct = Int(round(Double(b) * 100))
             presentHUD(SystemHUDOverlay(kind: .brightness, level: Double(b), title: "\(pct)%"))
+        }
+    }
+
+    // MARK: - Interactive Tactile Sliders (Volume & Brightness Direct Control)
+
+    public func setSystemVolume(_ level: Double, emitHaptic: Bool = true) {
+        let clamped = Float32(min(1.0, max(0.0, level)))
+        suppressHUDUntil = Date().addingTimeInterval(0.45)
+        currentVolume = Double(clamped)
+        isMuted = clamped <= 0.003
+        lastVolume = clamped
+        lastMuted = isMuted
+
+        if emitHaptic {
+            let step = Int((Double(clamped) * 20.0).rounded())
+            if step != lastHapticStepVolume {
+                lastHapticStepVolume = step
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            }
+        }
+
+        var wroteCoreAudio = false
+        if outputDeviceID != kAudioObjectUnknown {
+            var vVal = clamped
+            let vSize = UInt32(MemoryLayout<Float32>.size)
+            var vAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            if AudioObjectHasProperty(outputDeviceID, &vAddr) {
+                wroteCoreAudio = (AudioObjectSetPropertyData(outputDeviceID, &vAddr, 0, nil, vSize, &vVal) == noErr)
+            }
+            var mVal: UInt32 = isMuted ? 1 : 0
+            let mSize = UInt32(MemoryLayout<UInt32>.size)
+            var mAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            if AudioObjectHasProperty(outputDeviceID, &mAddr) {
+                _ = AudioObjectSetPropertyData(outputDeviceID, &mAddr, 0, nil, mSize, &mVal)
+            }
+        }
+
+        if !wroteCoreAudio {
+            let pct = Int((Double(clamped) * 100.0).rounded())
+            DispatchQueue.global(qos: .userInteractive).async {
+                var err: NSDictionary?
+                _ = NSAppleScript(source: "set volume output volume \(pct) without output muted")?.executeAndReturnError(&err)
+            }
+        }
+    }
+
+    public func toggleMute() {
+        let nextMute = !isMuted
+        suppressHUDUntil = Date().addingTimeInterval(0.45)
+        isMuted = nextMute
+        lastMuted = nextMute
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+
+        if outputDeviceID != kAudioObjectUnknown {
+            var mVal: UInt32 = nextMute ? 1 : 0
+            let mSize = UInt32(MemoryLayout<UInt32>.size)
+            var mAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            if AudioObjectHasProperty(outputDeviceID, &mAddr) {
+                _ = AudioObjectSetPropertyData(outputDeviceID, &mAddr, 0, nil, mSize, &mVal)
+                return
+            }
+        }
+        DispatchQueue.global(qos: .userInteractive).async {
+            var err: NSDictionary?
+            let cmd = nextMute ? "set volume with output muted" : "set volume without output muted"
+            _ = NSAppleScript(source: cmd)?.executeAndReturnError(&err)
+        }
+    }
+
+    public func setBuiltInBrightness(_ level: Double, emitHaptic: Bool = true) {
+        let clamped = Float(min(1.0, max(0.03, level)))
+        suppressHUDUntil = Date().addingTimeInterval(0.45)
+        currentBrightness = Double(clamped)
+        lastBrightness = clamped
+
+        if emitHaptic {
+            let step = Int((Double(clamped) * 20.0).rounded())
+            if step != lastHapticStepBrightness {
+                lastHapticStepBrightness = step
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            }
+        }
+
+        guard let setFn = displayServicesSetBrightness else { return }
+        var displays = [CGDirectDisplayID](repeating: 0, count: 8)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(8, &displays, &count) == .success else { return }
+        for i in 0..<Int(count) {
+            if let getFn = displayServicesGetBrightness {
+                var cur: Float = -1
+                if getFn(displays[i], &cur) == 0, cur >= 0 {
+                    _ = setFn(displays[i], clamped)
+                    return
+                }
+            }
+        }
+        if count > 0 {
+            _ = setFn(displays[0], clamped)
         }
     }
 

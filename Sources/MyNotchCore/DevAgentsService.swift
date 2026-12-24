@@ -29,12 +29,23 @@ public struct LiveAgentStatus: Codable, Equatable, Identifiable {
     public var agentName: String
     public var state: AgentRunState
     public var task: String
+    public var previousStep: String
+    public var nextHint: String
     public var updatedAt: Date
 
-    public init(agentName: String, state: AgentRunState, task: String = "", updatedAt: Date = Date()) {
+    public init(
+        agentName: String,
+        state: AgentRunState,
+        task: String = "",
+        previousStep: String = "",
+        nextHint: String = "",
+        updatedAt: Date = Date()
+    ) {
         self.agentName = agentName
         self.state = state
         self.task = task
+        self.previousStep = previousStep
+        self.nextHint = nextHint
         self.updatedAt = updatedAt
     }
 
@@ -56,6 +67,8 @@ public final class AgentStatusService: ObservableObject {
     public var onAttentionTransition: ((LiveAgentStatus) -> Void)?
 
     private var previousStates: [String: AgentRunState] = [:]
+    private var previousTasks: [String: String] = [:]
+    private var rollingPreviousSteps: [String: String] = [:]
     private var lastAutoScanAt: Date = .distantPast
     private var sawRecentLogActivity: [String: Date] = [:]
 
@@ -78,22 +91,38 @@ public final class AgentStatusService: ObservableObject {
             }
         }
 
-        // 2. Автодетектор свежих сессий Claude Code и Codex CLI на диске (раз в 5 сек)
+        // 2. Автодетектор свежих сессий Claude Code, Codex CLI и Antigravity на диске (раз в 5 сек)
         if now.timeIntervalSince(lastAutoScanAt) >= 5.0 {
             lastAutoScanAt = now
-            let claudeDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-            let codexDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/sessions")
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let claudeDir = home.appendingPathComponent(".claude/projects")
+            let codexDir = home.appendingPathComponent(".codex/sessions")
+            let agyDir = home.appendingPathComponent(".gemini/antigravity/brain")
 
-            for (name, dir) in [("Claude Code", claudeDir), ("Codex", codexDir)] {
+            for (name, dir) in [("Claude Code", claudeDir), ("Codex", codexDir), ("Antigravity", agyDir)] {
                 let key = name.lowercased()
                 guard combined[key] == nil else { continue }
                 if let freshest = Self.freshestJSONLModDate(in: dir, withinSeconds: 120, now: now) {
                     let age = now.timeIntervalSince(freshest)
                     if age <= 16 {
                         sawRecentLogActivity[key] = now
-                        combined[key] = LiveAgentStatus(agentName: name, state: .working, task: "активная сессия", updatedAt: freshest)
+                        combined[key] = LiveAgentStatus(
+                            agentName: name,
+                            state: .working,
+                            task: "Выполняет шаг в активной сессии",
+                            previousStep: rollingPreviousSteps[key] ?? "Сессия подключена к воркспейсу",
+                            nextHint: "Обновлено только что",
+                            updatedAt: freshest
+                        )
                     } else if age <= 85, sawRecentLogActivity[key] != nil {
-                        combined[key] = LiveAgentStatus(agentName: name, state: .waiting, task: "ждёт ввода", updatedAt: freshest)
+                        combined[key] = LiveAgentStatus(
+                            agentName: name,
+                            state: .waiting,
+                            task: "Ожидает подтверждения или следующего запроса",
+                            previousStep: rollingPreviousSteps[key] ?? "Завершён предыдущий шаг",
+                            nextHint: "Клик: перейти в окно IDE / терминала",
+                            updatedAt: freshest
+                        )
                     }
                 }
             }
@@ -112,17 +141,60 @@ public final class AgentStatusService: ObservableObject {
             return a.updatedAt > b.updatedAt
         }
 
-        for item in sorted {
+        var enriched: [LiveAgentStatus] = []
+        for var item in sorted {
+            if let oldTask = previousTasks[item.id], !oldTask.isEmpty, oldTask != item.task {
+                rollingPreviousSteps[item.id] = oldTask
+            }
+            if item.previousStep.isEmpty, let prevStep = rollingPreviousSteps[item.id] {
+                item.previousStep = prevStep
+            }
+            previousTasks[item.id] = item.task
+
             let prev = previousStates[item.id]
             if item.state.isAttentionState && prev != item.state {
                 onAttentionTransition?(item)
             }
             previousStates[item.id] = item.state
+            enriched.append(item)
         }
 
-        if sorted != activeAgents {
-            activeAgents = sorted
+        if enriched != activeAgents {
+            activeAgents = enriched
         }
+    }
+
+    /// Активирует окно IDE или терминала, где запущен выбранный агент (Antigravity, Cursor, Ghostty, Warp, iTerm2, Terminal).
+    @discardableResult
+    public func focusHostApplication(for agentName: String) -> Bool {
+        let lower = agentName.lowercased()
+        var preferredBundles: [String] = []
+        if lower.contains("antigravity") {
+            preferredBundles = ["com.google.antigravity", "com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode"]
+        } else if lower.contains("cursor") {
+            preferredBundles = ["com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode"]
+        } else {
+            preferredBundles = [
+                "com.mitchellh.ghostty",
+                "dev.warp.Warp-Stable",
+                "com.googlecode.iterm2",
+                "com.apple.Terminal",
+                "com.todesktop.230313mzl4w4u92",
+            ]
+        }
+        let running = NSWorkspace.shared.runningApplications
+        for bid in preferredBundles {
+            if let app = running.first(where: { $0.bundleIdentifier == bid }) {
+                return app.activate(options: [.activateIgnoringOtherApps])
+            }
+        }
+        if let byName = running.first(where: {
+            let n = ($0.localizedName ?? "").lowercased()
+            return n.contains("antigravity") || n.contains("cursor") || n.contains("iterm") || n.contains("terminal") || n.contains("warp") || n.contains("ghostty")
+        }) {
+            return byName.activate(options: [.activateIgnoringOtherApps])
+        }
+        return false
     }
 
     public func dismiss(id: String) {
@@ -144,6 +216,12 @@ public final class AgentStatusService: ObservableObject {
                   let stRaw = d["state"] as? String,
                   let st = AgentRunState(rawValue: stRaw.lowercased()) else { continue }
             let task = (d["task"] as? String) ?? ""
+            let prevStep: String = {
+                if let explicitPrev = d["prev"] as? String, !explicitPrev.isEmpty { return explicitPrev }
+                if let steps = d["steps"] as? [String], steps.count >= 2 { return steps[steps.count - 2] }
+                return ""
+            }()
+            let nextHint = (d["next"] as? String) ?? ""
             var ts = now
             if let atStr = d["at"] as? String, let parsedDate = iso.date(from: atStr) {
                 ts = parsedDate
@@ -151,7 +229,7 @@ public final class AgentStatusService: ObservableObject {
                 ts = Date(timeIntervalSince1970: unix)
             }
             if now.timeIntervalSince(ts) <= maxAge {
-                out.append(LiveAgentStatus(agentName: name, state: st, task: task, updatedAt: ts))
+                out.append(LiveAgentStatus(agentName: name, state: st, task: task, previousStep: prevStep, nextHint: nextHint, updatedAt: ts))
             }
         }
         return out

@@ -1,7 +1,73 @@
 import Foundation
 import AppKit
 
-// MARK: - 1. File Tray / Drop Shelf + Image Compression + AirDrop
+// MARK: - 1. File Tray / Drop Shelf + Shake-to-Shelf Gesture + Image Compression + AirDrop
+
+/// Чистый детектор горизонтального встряхивания перетаскиваемого файла/текста («Shake-to-Shelf»):
+/// распознаёт >= 3 быстрых разворотов по оси X с амплитудой >= 26 pt за 0.68 сек, чтобы открыть Полку острова в любой точке 4K-экрана.
+public struct DragShakeDetector {
+    private var lastX: CGFloat?
+    private var anchorX: CGFloat?
+    private var direction: Int = 0 // +1 вправо, -1 влево
+    private var reversalTimestamps: [TimeInterval] = []
+    private var lastTriggerAt: TimeInterval = -10
+
+    public var minSwingAmplitude: CGFloat = 26.0
+    public var windowSeconds: TimeInterval = 0.68
+    public var requiredReversals: Int = 3
+    public var cooldownSeconds: TimeInterval = 1.4
+
+    public init() {}
+
+    public mutating func reset() {
+        lastX = nil
+        anchorX = nil
+        direction = 0
+        reversalTimestamps.removeAll()
+    }
+
+    public mutating func ingest(x: CGFloat, timestamp: TimeInterval) -> Bool {
+        guard let prevX = lastX, let curAnchor = anchorX else {
+            lastX = x
+            anchorX = x
+            return false
+        }
+        let step = x - prevX
+        lastX = x
+        guard abs(step) >= 1.5 else { return false }
+        let newDir = step > 0 ? 1 : -1
+
+        if direction == 0 {
+            if abs(x - curAnchor) >= minSwingAmplitude {
+                direction = newDir
+                anchorX = x
+            }
+            return false
+        }
+
+        if newDir == direction {
+            if (direction > 0 && x > curAnchor) || (direction < 0 && x < curAnchor) {
+                anchorX = x
+            }
+            return false
+        }
+
+        // Смена направления: засчитываем разворот только если прошлый взмах прошёл порог амплитуды
+        if abs(x - curAnchor) >= minSwingAmplitude {
+            direction = newDir
+            anchorX = x
+            reversalTimestamps.append(timestamp)
+            reversalTimestamps.removeAll { timestamp - $0 > windowSeconds }
+
+            if reversalTimestamps.count >= requiredReversals && (timestamp - lastTriggerAt) >= cooldownSeconds {
+                lastTriggerAt = timestamp
+                reversalTimestamps.removeAll()
+                return true
+            }
+        }
+        return false
+    }
+}
 
 public struct TrayFileItem: Identifiable, Equatable, Codable {
     public var id: String { path }
@@ -35,12 +101,16 @@ public final class FileTrayService: ObservableObject {
     @Published public var items: [TrayFileItem] = []
     @Published public var isDraggingNearNotch: Bool = false
     @Published public var statusText: String = ""
+    public var shakeToShelfEnabled: Bool = true
 
     public let storageURL: URL
     private var dragMonitor: Any?
     private var upMonitor: Any?
     private var lastDragChangeCount: Int = -1
+    private var shakeDetector = DragShakeDetector()
+    private var shakeOpenedHold = false
     public var onDragNearNotchChanged: ((Bool) -> Void)?
+    public var onShakeDetected: (() -> Void)?
 
     public static let defaultStorageURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".mynotch/tray.json")
@@ -72,15 +142,30 @@ public final class FileTrayService: ObservableObject {
         stopGlobalDragMonitor()
         lastDragChangeCount = NSPasteboard(name: .drag).changeCount
 
-        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] _ in
+        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] ev in
             guard let self = self, let scr = screenProvider() else { return }
             let pb = NSPasteboard(name: .drag)
-            let hasDragPayload = pb.changeCount != self.lastDragChangeCount || (pb.types?.contains(.fileURL) == true)
+            let hasDragPayload = pb.changeCount != self.lastDragChangeCount
+                || (pb.types?.contains(.fileURL) == true)
+                || (pb.types?.contains(.string) == true)
             guard hasDragPayload else { return }
 
             let mouse = NSEvent.mouseLocation
+            if self.shakeToShelfEnabled && !self.shakeOpenedHold {
+                let ts = ev.timestamp > 0 ? ev.timestamp : ProcessInfo.processInfo.systemUptime
+                if self.shakeDetector.ingest(x: mouse.x, timestamp: ts) {
+                    self.shakeOpenedHold = true
+                    DispatchQueue.main.async {
+                        self.isDraggingNearNotch = true
+                        self.onShakeDetected?()
+                        self.onDragNearNotchChanged?(true)
+                    }
+                    return
+                }
+            }
+
             let f = scr.frame
-            let nearTopCenter = mouse.y >= (f.maxY - 96) && abs(mouse.x - f.midX) <= 300
+            let nearTopCenter = self.shakeOpenedHold || (mouse.y >= (f.maxY - 96) && abs(mouse.x - f.midX) <= 300)
             if nearTopCenter != self.isDraggingNearNotch {
                 DispatchQueue.main.async {
                     self.isDraggingNearNotch = nearTopCenter
@@ -92,8 +177,11 @@ public final class FileTrayService: ObservableObject {
         upMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
             guard let self = self else { return }
             self.lastDragChangeCount = NSPasteboard(name: .drag).changeCount
-            if self.isDraggingNearNotch {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.shakeDetector.reset()
+            let hadHold = self.isDraggingNearNotch || self.shakeOpenedHold
+            self.shakeOpenedHold = false
+            if hadHold {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     self.isDraggingNearNotch = false
                     self.onDragNearNotchChanged?(false)
                 }
@@ -214,9 +302,88 @@ public struct ClipboardFileItem: Identifiable, Equatable, Codable {
     public var url: URL { URL(fileURLWithPath: path) }
     public var name: String { url.lastPathComponent }
 
+    public var isImageFile: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["png", "jpg", "jpeg", "webp", "gif", "heic", "tiff", "bmp"].contains(ext)
+    }
+
     public var sizeText: String {
         let sz = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
         return ByteCountFormatter.string(fromByteCount: sz, countStyle: .file)
+    }
+}
+
+public struct ClipboardParsedColor: Equatable {
+    public let hex: String
+    public let r: Double
+    public let g: Double
+    public let b: Double
+
+    public init(hex: String, r: Double, g: Double, b: Double) {
+        self.hex = hex
+        self.r = min(1, max(0, r))
+        self.g = min(1, max(0, g))
+        self.b = min(1, max(0, b))
+    }
+}
+
+public enum ClipboardColorParser {
+    /// Распознаёт цветовые коды `#RGB`, `#RRGGBB`, `#RRGGBBAA` и `rgb(r, g, b)` в скопированном тексте для визуальной карточки цвета.
+    public static func parse(_ raw: String) -> ClipboardParsedColor? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.count >= 4, s.count <= 36 else { return nil }
+
+        if s.hasPrefix("#") {
+            let hexPart = String(s.dropFirst())
+            guard hexPart.allSatisfy({ $0.isHexDigit }) else { return nil }
+            if hexPart.count == 3 {
+                let chars = Array(hexPart)
+                let rHex = String([chars[0], chars[0]])
+                let gHex = String([chars[1], chars[1]])
+                let bHex = String([chars[2], chars[2]])
+                guard let rv = UInt8(rHex, radix: 16),
+                      let gv = UInt8(gHex, radix: 16),
+                      let bv = UInt8(bHex, radix: 16) else { return nil }
+                return ClipboardParsedColor(
+                    hex: "#\(rHex.uppercased())\(gHex.uppercased())\(bHex.uppercased())",
+                    r: Double(rv) / 255.0,
+                    g: Double(gv) / 255.0,
+                    b: Double(bv) / 255.0
+                )
+            } else if hexPart.count == 6 || hexPart.count == 8 {
+                let rHex = String(hexPart.prefix(2))
+                let gHex = String(hexPart.dropFirst(2).prefix(2))
+                let bHex = String(hexPart.dropFirst(4).prefix(2))
+                guard let rv = UInt8(rHex, radix: 16),
+                      let gv = UInt8(gHex, radix: 16),
+                      let bv = UInt8(bHex, radix: 16) else { return nil }
+                return ClipboardParsedColor(
+                    hex: "#\(rHex.uppercased())\(gHex.uppercased())\(bHex.uppercased())",
+                    r: Double(rv) / 255.0,
+                    g: Double(gv) / 255.0,
+                    b: Double(bv) / 255.0
+                )
+            }
+        }
+
+        let lower = s.lowercased()
+        if (lower.hasPrefix("rgb(") || lower.hasPrefix("rgba(")) && lower.hasSuffix(")") {
+            guard let openIdx = lower.firstIndex(of: "("),
+                  let closeIdx = lower.lastIndex(of: ")") else { return nil }
+            let inside = lower[lower.index(after: openIdx)..<closeIdx]
+            let parts = inside.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 3,
+                  let rv = Int(parts[0]), (0...255).contains(rv),
+                  let gv = Int(parts[1]), (0...255).contains(gv),
+                  let bv = Int(parts[2]), (0...255).contains(bv) else { return nil }
+            return ClipboardParsedColor(
+                hex: String(format: "#%02X%02X%02X", rv, gv, bv),
+                r: Double(rv) / 255.0,
+                g: Double(gv) / 255.0,
+                b: Double(bv) / 255.0
+            )
+        }
+        return nil
     }
 }
 
@@ -238,6 +405,15 @@ public struct ClipboardEntry: Identifiable, Equatable, Codable {
         return (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && !text.contains(" ")
     }
 
+    public var parsedColor: ClipboardParsedColor? {
+        ClipboardColorParser.parse(text)
+    }
+
+    public var hostLabel: String? {
+        guard isURL, let u = URL(string: text), let host = u.host else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
     public var previewLine: String {
         let single = text
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
@@ -254,7 +430,9 @@ public final class ClipboardNotesService: ObservableObject {
     @Published public var files: [ClipboardFileItem] = []
     @Published public var history: [ClipboardEntry] = []
     @Published public var searchQuery: String = ""
+    @Published public var filterKind: ClipboardFilterKind = .all
     @Published public var showSnippetsTab: Bool = false
+    private var thumbCache: [String: NSImage] = [:]
     @Published public var scratchpad: String {
         didSet {
             if !loadingNotes { saveNotes() }
@@ -308,8 +486,53 @@ public final class ClipboardNotesService: ObservableObject {
 
     public var filteredHistory: [ClipboardEntry] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return history }
-        return history.filter { $0.text.lowercased().contains(q) }
+        return history.filter { item in
+            let matchesQuery = q.isEmpty || item.text.lowercased().contains(q)
+            guard matchesQuery else { return false }
+            switch filterKind {
+            case .all:
+                return true
+            case .pinned:
+                return item.pinned
+            case .text:
+                return !item.isURL && item.parsedColor == nil
+            case .colors:
+                return item.parsedColor != nil
+            case .links:
+                return item.isURL
+            case .images, .shelf:
+                return false
+            }
+        }
+    }
+
+    public var filteredImageFiles: [ClipboardFileItem] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return files.filter { f in
+            f.isImageFile && (q.isEmpty || f.name.lowercased().contains(q))
+        }
+    }
+
+    public var filteredNonImageFiles: [ClipboardFileItem] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return files.filter { f in
+            !f.isImageFile && (q.isEmpty || f.name.lowercased().contains(q))
+        }
+    }
+
+    public func thumbnail(for path: String) -> NSImage? {
+        if let cached = thumbCache[path] { return cached }
+        guard let img = NSImage(contentsOfFile: path) else { return nil }
+        if thumbCache.count > 36 { thumbCache.removeAll() }
+        thumbCache[path] = img
+        return img
+    }
+
+    /// Принудительный захват текущего содержимого системного буфера по кнопке «+ Захват».
+    public func forceCaptureCurrentPasteboard(_ pb: NSPasteboard = .general) {
+        lastChangeCount = -1
+        lastCapturedImageSignature = 0
+        pollGeneralPasteboard(pb)
     }
 
     /// Склонение счётчика файлов для чипа и заголовка («1 файл», «2 файла», «5 файлов»).

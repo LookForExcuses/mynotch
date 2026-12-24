@@ -928,13 +928,51 @@ public struct UpcomingMeeting: Equatable, Identifiable {
     public let endDate: Date
     public let calendarTitle: String
     public let location: String
+    public let callURL: URL?
 
-    public init(title: String, startDate: Date, endDate: Date, calendarTitle: String = "", location: String = "") {
+    public init(
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        calendarTitle: String = "",
+        location: String = "",
+        callURL: URL? = nil
+    ) {
         self.title = title
         self.startDate = startDate
         self.endDate = endDate
         self.calendarTitle = calendarTitle
         self.location = location
+        self.callURL = callURL ?? Self.extractMeetingCallURL(from: [location])
+    }
+
+    /// Извлекает ссылку на видеозвонок (Zoom, Google Meet, Microsoft Teams, Telegram, Webex, Discord) из полей события Календаря.
+    public static func extractMeetingCallURL(from fields: [String?], explicitURL: URL? = nil) -> URL? {
+        let callHosts = [
+            "zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com",
+            "webex.com", "t.me", "discord.gg", "discord.com", "telemost.yandex.ru",
+            "salutejazz.ru", "whereby.com", "around.co", "cal.com",
+        ]
+        if let u = explicitURL, let h = u.host?.lowercased(), callHosts.contains(where: { h == $0 || h.hasSuffix(".\($0)") }) {
+            return u
+        }
+        let pattern = #"https?://[^\s<>\"\)\]]+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return explicitURL
+        }
+        for raw in fields {
+            guard let text = raw, !text.isEmpty else { continue }
+            let ns = text as NSString
+            let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            for m in matches {
+                let candidate = ns.substring(with: m.range).trimmingCharacters(in: CharacterSet(charactersIn: ".,;"))
+                guard let url = URL(string: candidate), let host = url.host?.lowercased() else { continue }
+                if callHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+                    return url
+                }
+            }
+        }
+        return explicitURL
     }
 
     public func badgeText(now: Date = Date()) -> String {
@@ -1111,13 +1149,14 @@ public final class CalendarService: ObservableObject {
                 .sorted { $0.startDate < $1.startDate }
         }
 
-        let mapped = Array(events.prefix(6)).map {
+        let mapped = Array(events.prefix(6)).map { ev in
             UpcomingMeeting(
-                title: ($0.title?.isEmpty == false ? $0.title! : "Встреча"),
-                startDate: $0.startDate,
-                endDate: $0.endDate,
-                calendarTitle: $0.calendar?.title ?? "",
-                location: $0.location ?? ""
+                title: (ev.title?.isEmpty == false ? ev.title! : "Встреча"),
+                startDate: ev.startDate,
+                endDate: ev.endDate,
+                calendarTitle: ev.calendar?.title ?? "",
+                location: ev.location ?? "",
+                callURL: UpcomingMeeting.extractMeetingCallURL(from: [ev.location, ev.notes], explicitURL: ev.url)
             )
         }
 

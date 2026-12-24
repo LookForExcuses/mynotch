@@ -66,3 +66,16 @@ Dial (In-App Island HUD): ENERGY 2 / RHYTHM 2 / MOTION 2
   - `emerald` (`Изумруд`): `#071611` -> `#0F2E24` body, `#173C30` cells, `#67B396` rim (`5.89:1`).
 - **7 Calibrated Accents (`IslandAccent`, R-01, R-29, R-34):** Luminous dark-surface tokens (`green #3AE36B`, `blue #66B5FF`, `orange #FFA63E`, `pink #FF78BA`, `purple #C88EFF`, `red #FF7575`, `white #F4F4F6`) pass `>= 4.67:1` AA foreground contrast on every theme cell and `>= 8.05:1` AAA contrast with `#000000` ink on filled pills, paired with Light-Mode-adaptive Settings tokens (`>= 4.95:1` on `#E6E7EC` / `#FFFFFF`).
 - **Deliberate Focal Accent Placement (One Deliberate Accent, R-13, R-31):** Accent color drives the top ambient shoulder light, bottom specular capsule catchlight, 1pt dock top hairline, hovered/active tool border & glyph, monospace `:port` dev badges, and the bottom equalizer signature mark, while resting tool and sensor glyphs remain calm monochrome (`#C4C7CE` / `#B0B6C2`).
+
+---
+
+## Spatial Workspace Capsule Architecture (v1.0.0)
+
+Design Read: Reading this as a flagship native macOS Dynamic Island workspace suite for MacBook creators and AI developers, in an anodized-obsidian and optical liquid-glass hardware language, dial ENERGY 2 / RHYTHM 2 / MOTION 2.
+
+- **4 Focused Workspaces + Floating Capsule Mode Bar (`IslandWorkspace`, `ModeBarStyle`, R-05, R-14, R-31):** Instead of stacking every module simultaneously on one tall canvas, expanded MyNotch divides into 4 single-purpose workspaces (`Пульт`, `Буфер`, `Студия`, `Агенты`) plus quick search (`⌥Space`). An active workspace icon springs open into a labeled accent pill inside a `6pt`-detached floating capsule bar below the island (or integrated inside the bottom rim via user setting).
+- **5th Surface Theme `Liquid Glass` (`NSVisualEffectView` `.hudWindow`, R-10, R-25):** Preserves a solid `#000000` top camera collar (`0..34pt`) to blend with the physical MacBook notch while refracting the desktop beneath a calibrated dark scrim (`#0A0D14` @ `0.86..0.90`, worst-case `#23252C` over a pure `#FFFFFF` wallpaper, passing `>= 5.87:1` across all 7 accents and `>= 7.52:1` muted ink).
+- **Studio Papers & Full-Screen Music Stage (`TypewriterPaper`, `MusicStageStyle`, R-13, R-19, R-25):**
+  - `Noir` (`#ECEEF2` on `#0E1014`, `16.39:1`), `Graphite` (`#F0F2F7` on `#1A1E28`, `14.88:1`), and `Warm Cream` (`#1C1915` on `#F2EAD9`, `14.63:1`) with a cursor-tracking triangular spotlight cone and mechanical bottom carriage slider.
+  - Full-screen `Music Stage` expands from the notch on explicit user click (`Stage`), driving perimeter screen glow and synchronized `.lrc` kinetic typography directly from real `CoreAudio Process Tap + Accelerate vDSP` beat/RMS levels (`Esc` dismisses immediately).
+- **Collapsed `Live Activity Edge Glow` (Snowtop-safe `Height <= 36pt`):** A single `1.5pt` bottom rim thread lights up on the collapsed notch strictly while a background timer, download, teleprompter, or AI agent is active, keeping collapsed window height `<= 36pt <= 60pt`.
