@@ -20,6 +20,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/LookForExcuses/mynotch/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.0-F59E0B?style=flat-square&labelColor=0D1117" alt="Release v1.2.0"></a>
+  <a href="https://github.com/LookForExcuses/mynotch/releases"><img src="https://img.shields.io/github/downloads/LookForExcuses/mynotch/total?style=flat-square&label=downloads&color=34D399&labelColor=0D1117" alt="GitHub Downloads"></a>
   <a href="https://labsnotes.xyz"><img src="https://img.shields.io/badge/Blog-labsnotes.xyz-F59E0B?style=flat-square&labelColor=0D1117" alt="Blog labsnotes.xyz"></a>
   <a href="https://t.me/aidevsecopsbot"><img src="https://img.shields.io/badge/Telegram-@aidevsecopsbot-38BDF8?style=flat-square&logo=telegram&logoColor=white&labelColor=0D1117" alt="Telegram @aidevsecopsbot"></a>
   <a href="https://x.com/ViceBuilder"><img src="https://img.shields.io/badge/X_(Twitter)-@ViceBuilder-F8FAFC?style=flat-square&logo=x&logoColor=white&labelColor=0D1117" alt="X @ViceBuilder"></a>
