@@ -251,13 +251,73 @@ public final class FileTrayService: ObservableObject {
     }
 
     public func shareViaAirDrop(_ item: TrayFileItem) {
+        shareURLViaAirDrop(item.url, label: item.name)
+    }
+
+    public func shareURLViaAirDrop(_ url: URL, label: String? = nil) {
+        let name = label ?? url.lastPathComponent
         if let service = NSSharingService(named: .sendViaAirDrop) {
-            service.perform(withItems: [item.url])
-            statusText = "Открыт AirDrop для \(item.name)"
+            service.perform(withItems: [url])
+            statusText = "Открыт AirDrop для \(name)"
         } else {
-            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            NSWorkspace.shared.activateFileViewerSelecting([url])
             statusText = "AirDrop недоступен, показан файл в Finder"
         }
+    }
+
+    public func shareTextViaAirDrop(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let url = URL(string: trimmed), (url.scheme == "http" || url.scheme == "https"),
+           let service = NSSharingService(named: .sendViaAirDrop) {
+            service.perform(withItems: [url])
+            statusText = "Открыт AirDrop для ссылки"
+            return
+        }
+        if let service = NSSharingService(named: .sendViaAirDrop) {
+            service.perform(withItems: [trimmed])
+            statusText = "Открыт AirDrop для текста"
+        } else if let tmp = addDroppedText(trimmed) {
+            NSWorkspace.shared.activateFileViewerSelecting([tmp])
+            statusText = "AirDrop недоступен, текст сохранён в файл"
+        }
+    }
+
+    public func pickFileAndShareViaAirDrop() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "Отправить по AirDrop"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            _ = addFileURL(url)
+            shareURLViaAirDrop(url)
+        }
+    }
+
+    public func openFinderAirDropWindow() {
+        let script = """
+        tell application "Finder"
+            activate
+        end tell
+        tell application "System Events"
+            tell process "Finder"
+                keystroke "R" using {command down, shift down}
+            end tell
+        end tell
+        """
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let appleScript = NSAppleScript(source: script) {
+                var err: NSDictionary?
+                appleScript.executeAndReturnError(&err)
+            } else {
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+                }
+            }
+        }
+        statusText = "Открыт приём AirDrop в Finder (⇧⌘R)"
     }
 
     public func revealInFinder(_ item: TrayFileItem) {
@@ -1003,8 +1063,8 @@ public final class ClipboardNotesService: ObservableObject {
             files.insert(ClipboardFileItem(path: cleanPath), at: 0)
             added += 1
         }
-        if files.count > 16 {
-            files = Array(files.prefix(16))
+        if files.count > 40 {
+            files = Array(files.prefix(40))
         }
         if added > 0 {
             saveFiles()

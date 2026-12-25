@@ -109,6 +109,11 @@ public final class AgentStatusService: ObservableObject {
     private var rollingPreviousSteps: [String: String] = [:]
     private var lastAutoScanAt: Date = .distantPast
     private var sawRecentLogActivity: [String: Date] = [:]
+    private let scanQueue = DispatchQueue(label: "io.github.lookforexcuses.mynotch.agent-poll", qos: .utility)
+    private var isAsyncScanRunning = false
+    private var cachedAutoStatuses: [String: LiveAgentStatus] = [:]
+    private var explicitStatusMTime: Date = .distantPast
+    private var cachedExplicitStatuses: [String: LiveAgentStatus] = [:]
 
     public static let defaultStatusURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".mynotch/agent_status.json")
@@ -118,66 +123,60 @@ public final class AgentStatusService: ObservableObject {
     }
 
     public func poll(now: Date = Date()) {
-        var combined: [String: LiveAgentStatus] = [:]
-
-        // 1. Явные статусы из CLI (`mynotch-sub agent set ...`), актуальные 20 минут
-        if let data = try? Data(contentsOf: statusURL),
-           let rawArr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            let parsed = Self.parseAgentStatusJSONArray(rawArr, now: now)
-            for item in parsed where item.state != .idle {
-                combined[item.id] = item
+        // 1. Явные статусы из CLI (`mynotch-sub agent set ...`) перечитываем только при изменении файла
+        let fm = FileManager.default
+        if let mt = (try? fm.attributesOfItem(atPath: statusURL.path)[.modificationDate] as? Date) {
+            if mt > explicitStatusMTime {
+                explicitStatusMTime = mt
+                if let data = try? Data(contentsOf: statusURL),
+                   let rawArr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                    var parsedMap: [String: LiveAgentStatus] = [:]
+                    for item in Self.parseAgentStatusJSONArray(rawArr, now: now) where item.state != .idle {
+                        parsedMap[item.id] = item
+                    }
+                    cachedExplicitStatuses = parsedMap
+                }
             }
+        } else if !cachedExplicitStatuses.isEmpty {
+            explicitStatusMTime = .distantPast
+            cachedExplicitStatuses = [:]
         }
 
-        // 2. Автодетектор свежих сессий Claude Code, Codex CLI и Antigravity на диске (раз в 5 сек)
-        if now.timeIntervalSince(lastAutoScanAt) >= 5.0 {
+        // 2. Автодетектор Claude Code, Codex CLI и Antigravity на фоновой очереди (раз в 4 сек, никогда не блокирует UI)
+        if now.timeIntervalSince(lastAutoScanAt) >= 4.0 && !isAsyncScanRunning {
             lastAutoScanAt = now
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let claudeDir = home.appendingPathComponent(".claude/projects")
-            let codexDir = home.appendingPathComponent(".codex/sessions")
-            let agyDir = home.appendingPathComponent(".gemini/antigravity/brain")
-
-            for (name, dir) in [("Claude Code", claudeDir), ("Codex", codexDir), ("Antigravity", agyDir)] {
-                let key = name.lowercased()
-                guard combined[key] == nil else { continue }
-                if let match = Self.freshestJSONLFile(in: dir, withinSeconds: 120, now: now) {
-                    let freshest = match.modDate
-                    let age = now.timeIntervalSince(freshest)
-                    let metrics = Self.parseSessionMetricsFromJSONL(at: match.url)
-                    if age <= 16 {
-                        sawRecentLogActivity[key] = now
-                        combined[key] = LiveAgentStatus(
-                            agentName: name,
-                            state: .working,
-                            task: "Выполняет шаг в активной сессии",
-                            previousStep: rollingPreviousSteps[key] ?? "Сессия подключена к воркспейсу",
-                            nextHint: "Обновлено только что",
-                            updatedAt: freshest,
-                            tokensUsed: metrics.tokens,
-                            estimatedCostUSD: metrics.costUSD,
-                            startedAt: metrics.startedAt
-                        )
-                    } else if age <= 85, sawRecentLogActivity[key] != nil {
-                        combined[key] = LiveAgentStatus(
-                            agentName: name,
-                            state: .waiting,
-                            task: "Ожидает подтверждения или следующего запроса",
-                            previousStep: rollingPreviousSteps[key] ?? "Завершён предыдущий шаг",
-                            nextHint: "Клик: перейти в окно IDE / терминала",
-                            updatedAt: freshest,
-                            tokensUsed: metrics.tokens,
-                            estimatedCostUSD: metrics.costUSD,
-                            startedAt: metrics.startedAt
-                        )
+            isAsyncScanRunning = true
+            let prevStepsSnapshot = rollingPreviousSteps
+            let recentSnapshot = sawRecentLogActivity
+            scanQueue.async { [weak self] in
+                guard let self = self else { return }
+                let scanNow = Date()
+                let discovered = Self.scanLocalAgentSessions(
+                    now: scanNow,
+                    previousSteps: prevStepsSnapshot,
+                    recentActivity: recentSnapshot
+                )
+                DispatchQueue.main.async {
+                    self.isAsyncScanRunning = false
+                    self.cachedAutoStatuses = discovered.statuses
+                    for key in discovered.activeKeys {
+                        self.sawRecentLogActivity[key] = scanNow
                     }
+                    self.applyCombinedStatuses(now: scanNow)
                 }
             }
         } else {
-            for existing in activeAgents where combined[existing.id] == nil {
-                if now.timeIntervalSince(existing.updatedAt) <= 85 {
-                    combined[existing.id] = existing
-                }
-            }
+            applyCombinedStatuses(now: now)
+        }
+    }
+
+    private func applyCombinedStatuses(now: Date) {
+        var combined: [String: LiveAgentStatus] = [:]
+        for (id, item) in cachedExplicitStatuses where now.timeIntervalSince(item.updatedAt) <= 1200 {
+            combined[id] = item
+        }
+        for (id, item) in cachedAutoStatuses where combined[id] == nil && now.timeIntervalSince(item.updatedAt) <= 90 {
+            combined[id] = item
         }
 
         let sorted = combined.values.sorted { a, b in
@@ -208,6 +207,65 @@ public final class AgentStatusService: ObservableObject {
         if enriched != activeAgents {
             activeAgents = enriched
         }
+    }
+
+    public static func scanLocalAgentSessions(
+        now: Date = Date(),
+        homeDir: URL = FileManager.default.homeDirectoryForCurrentUser,
+        previousSteps: [String: String] = [:],
+        recentActivity: [String: Date] = [:]
+    ) -> (statuses: [String: LiveAgentStatus], activeKeys: [String]) {
+        let claudeDir = homeDir.appendingPathComponent(".claude/projects")
+        let codexDir = homeDir.appendingPathComponent(".codex/sessions")
+        let agyBrainDir = homeDir.appendingPathComponent(".gemini/antigravity/brain")
+
+        var out: [String: LiveAgentStatus] = [:]
+        var activeKeys: [String] = []
+
+        for (name, dir, isAgy) in [
+            ("Claude Code", claudeDir, false),
+            ("Codex", codexDir, false),
+            ("Antigravity", agyBrainDir, true),
+        ] {
+            let key = name.lowercased()
+            let match: (url: URL, modDate: Date)? = isAgy
+                ? Self.freshestAntigravityTranscript(in: dir, withinSeconds: 120, now: now)
+                : Self.freshestJSONLFileFast(in: dir, withinSeconds: 120, now: now)
+
+            guard let match = match else { continue }
+            let freshest = match.modDate
+            let age = now.timeIntervalSince(freshest)
+            let metrics = Self.parseSessionMetricsFromJSONL(at: match.url)
+            let liveTask = metrics.lastStepSummary ?? "Выполняет шаг в активной сессии"
+
+            if age <= 20 || (isAgy && metrics.isInProgress) {
+                activeKeys.append(key)
+                out[key] = LiveAgentStatus(
+                    agentName: name,
+                    state: .working,
+                    task: liveTask,
+                    previousStep: previousSteps[key] ?? "Сессия подключена к воркспейсу",
+                    nextHint: "Обновлено только что",
+                    updatedAt: freshest,
+                    tokensUsed: metrics.tokens,
+                    estimatedCostUSD: metrics.costUSD,
+                    startedAt: metrics.startedAt
+                )
+            } else if age <= 85, (recentActivity[key] != nil || isAgy) {
+                out[key] = LiveAgentStatus(
+                    agentName: name,
+                    state: .waiting,
+                    task: metrics.lastStepSummary ?? "Ожидает подтверждения или следующего запроса",
+                    previousStep: previousSteps[key] ?? "Завершён предыдущий шаг",
+                    nextHint: "Клик «В IDE» переключает в \(name)",
+                    updatedAt: freshest,
+                    tokensUsed: metrics.tokens,
+                    estimatedCostUSD: metrics.costUSD,
+                    startedAt: metrics.startedAt
+                )
+            }
+        }
+        return (out, activeKeys)
     }
 
     /// Активирует окно IDE или терминала, где запущен выбранный агент (Antigravity, Cursor, Ghostty, Warp, iTerm2, Terminal).
@@ -302,25 +360,75 @@ public final class AgentStatusService: ObservableObject {
         public let tokens: Int?
         public let costUSD: Double?
         public let startedAt: Date?
+        public let lastStepSummary: String?
+        public let isInProgress: Bool
+
+        public init(
+            tokens: Int?,
+            costUSD: Double?,
+            startedAt: Date?,
+            lastStepSummary: String? = nil,
+            isInProgress: Bool = false
+        ) {
+            self.tokens = tokens
+            self.costUSD = costUSD
+            self.startedAt = startedAt
+            self.lastStepSummary = lastStepSummary
+            self.isInProgress = isInProgress
+        }
     }
 
-    /// Извлекает суммарные токены и время старта из JSONL-лога сессии Claude Code / Codex CLI / Antigravity.
+    private static func readHeadAndTailLines(at url: URL) -> (firstLine: Substring?, tailLines: [Substring]) {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return (nil, []) }
+        defer { try? fh.close() }
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
+        if fileSize <= 256_000 {
+            let full = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            let lines = full.split(separator: "\n")
+            return (lines.first, Array(lines.suffix(120)))
+        }
+
+        let headData = (try? fh.read(upToCount: 4096)) ?? Data()
+        let firstLine = String(data: headData, encoding: .utf8)?.split(separator: "\n").first
+
+        let tailOffset = fileSize - 131_072
+        try? fh.seek(toOffset: tailOffset)
+        let tailData = (try? fh.readToEnd()) ?? Data()
+        let tailStr = String(data: tailData, encoding: .utf8) ?? ""
+        var tailLines = tailStr.split(separator: "\n")
+        if tailLines.count > 1 {
+            tailLines.removeFirst() // первая строка может быть обрезана по границе байтов
+        }
+        return (firstLine, Array(tailLines.suffix(120)))
+    }
+
+    /// Извлекает суммарные токены, длительность и последний шаг из JSONL-лога Claude Code, Codex CLI или Antigravity.
     public static func parseSessionMetricsFromJSONL(at url: URL) -> SessionJSONLMetrics {
-        guard let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty else {
+        let (firstLine, tailLines) = readHeadAndTailLines(at: url)
+        guard !tailLines.isEmpty || firstLine != nil else {
             return SessionJSONLMetrics(tokens: nil, costUSD: nil, startedAt: nil)
         }
         let iso = ISO8601DateFormatter()
-        let lines = text.split(separator: "\n")
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        func parseISODate(_ str: String?) -> Date? {
+            guard let str = str, !str.isEmpty else { return nil }
+            return iso.date(from: str) ?? isoFrac.date(from: str)
+        }
+
         var startedAt: Date?
-        if let first = lines.first,
-           let obj = try? JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any],
-           let tsStr = obj["timestamp"] as? String {
-            startedAt = iso.date(from: tsStr)
+        if let first = firstLine,
+           let obj = try? JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any] {
+            startedAt = parseISODate((obj["timestamp"] as? String) ?? (obj["created_at"] as? String))
         }
 
         var totalTokens = 0
         var totalCost = 0.0
-        for line in lines.suffix(120) {
+        var lastStepSummary: String?
+        var isInProgress = false
+
+        for line in tailLines {
             guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
             if let cost = (obj["costUSD"] as? NSNumber)?.doubleValue {
                 totalCost += cost
@@ -334,32 +442,124 @@ public final class AgentStatusService: ObservableObject {
                 let totalField = (usage["total_tokens"] as? NSNumber)?.intValue ?? 0
                 let stepTokens = totalField > 0 ? totalField : (input + output + cacheRead)
                 totalTokens += stepTokens
+            } else if obj["input_tokens"] != nil || obj["output_tokens"] != nil || obj["cache_read_tokens"] != nil {
+                // Формат Antigravity transcript.jsonl (поля токенов на верхнем уровне)
+                let input = (obj["input_tokens"] as? NSNumber)?.intValue ?? 0
+                let output = (obj["output_tokens"] as? NSNumber)?.intValue ?? 0
+                let cacheRead = (obj["cache_read_tokens"] as? NSNumber)?.intValue ?? 0
+                totalTokens += (input + output + cacheRead)
+            }
+
+            if let tCalls = obj["tool_calls"] as? [[String: Any]], let lastTool = tCalls.last,
+               let toolName = lastTool["name"] as? String, !toolName.isEmpty {
+                lastStepSummary = "Инструмент: \(toolName)"
+            } else if let typ = obj["type"] as? String, typ == "PLANNER_RESPONSE" {
+                lastStepSummary = "Генерирует решение"
+            }
+
+            if let status = (obj["status"] as? String)?.uppercased() {
+                isInProgress = (status == "RUNNING" || status == "PENDING" || status == "IN_PROGRESS")
             }
         }
 
         return SessionJSONLMetrics(
             tokens: totalTokens > 0 ? totalTokens : nil,
             costUSD: totalCost >= 0.01 ? totalCost : nil,
-            startedAt: startedAt
+            startedAt: startedAt,
+            lastStepSummary: lastStepSummary,
+            isInProgress: isInProgress
         )
     }
 
-    private static func freshestJSONLFile(in dir: URL, withinSeconds: TimeInterval, now: Date) -> (url: URL, modDate: Date)? {
+    /// Быстрый прямой поиск живого лога Antigravity в `brain/<id>/.system_generated/logs/transcript.jsonl`
+    /// (не пропускает скрытую папку `.system_generated` и не обходит 22K картинок/артефактов!).
+    public static func freshestAntigravityTranscript(in brainDir: URL, withinSeconds: TimeInterval, now: Date) -> (url: URL, modDate: Date)? {
+        let fm = FileManager.default
+        guard let sessionDirs = try? fm.contentsOfDirectory(
+            at: brainDir,
+            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+
+        // Проверяем только свежие директории (до 18 штук), чтобы не тратить IO на сотни старых чатов
+        let sortedDirs = sessionDirs.sorted { a, b in
+            let ma = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let mb = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return ma > mb
+        }.prefix(18)
+
+        var best: (URL, Date)?
+        for dir in sortedDirs {
+            let logURL = dir
+                .appendingPathComponent(".system_generated", isDirectory: true)
+                .appendingPathComponent("logs", isDirectory: true)
+                .appendingPathComponent("transcript.jsonl", isDirectory: false)
+            guard let mt = (try? fm.attributesOfItem(atPath: logURL.path)[.modificationDate] as? Date) else { continue }
+            if now.timeIntervalSince(mt) <= withinSeconds {
+                if best == nil || mt > best!.1 {
+                    best = (logURL, mt)
+                }
+            }
+        }
+        return best
+    }
+
+    /// Быстрый поиск свежего JSONL в `.claude/projects` / `.codex/sessions` без обхода тысяч старых файлов.
+    private static func freshestJSONLFileFast(in dir: URL, withinSeconds: TimeInterval, now: Date) -> (url: URL, modDate: Date)? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: dir.path),
-              let enumerator = fm.enumerator(
+              let topItems = try? fm.contentsOfDirectory(
                 at: dir,
-                includingPropertiesForKeys: [.contentModificationDateKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
                 options: [.skipsHiddenFiles]
               ) else {
             return nil
         }
+        let sortedTop = topItems.sorted { a, b in
+            let ma = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let mb = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return ma > mb
+        }.prefix(8)
+
         var best: (URL, Date)?
-        for case let url as URL in enumerator where url.pathExtension == "jsonl" {
-            guard let mt = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
-            if now.timeIntervalSince(mt) <= withinSeconds {
-                if best == nil || mt > best!.1 {
-                    best = (url, mt)
+        for item in sortedTop {
+            let rv = try? item.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            if rv?.isDirectory != true {
+                if item.pathExtension == "jsonl", let mt = rv?.contentModificationDate, now.timeIntervalSince(mt) <= withinSeconds {
+                    if best == nil || mt > best!.1 { best = (item, mt) }
+                }
+                continue
+            }
+            if let subItems = try? fm.contentsOfDirectory(
+                at: item,
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                let sortedSub = subItems.sorted { a, b in
+                    let ma = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let mb = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    return ma > mb
+                }.prefix(8)
+                for sub in sortedSub {
+                    if sub.pathExtension == "jsonl" {
+                        if let mt = (try? sub.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+                           now.timeIntervalSince(mt) <= withinSeconds {
+                            if best == nil || mt > best!.1 { best = (sub, mt) }
+                        }
+                    } else if let leafItems = try? fm.contentsOfDirectory(
+                        at: sub,
+                        includingPropertiesForKeys: [.contentModificationDateKey],
+                        options: [.skipsHiddenFiles]
+                    ) {
+                        for leaf in leafItems where leaf.pathExtension == "jsonl" {
+                            if let mt = (try? leaf.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+                               now.timeIntervalSince(mt) <= withinSeconds {
+                                if best == nil || mt > best!.1 { best = (leaf, mt) }
+                            }
+                        }
+                    }
                 }
             }
         }

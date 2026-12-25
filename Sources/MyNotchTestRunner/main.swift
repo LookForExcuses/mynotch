@@ -1678,7 +1678,7 @@ run("Anti-Slop Native Island Design System v0.9.3: 2-Row Tool Dock, Valid SF Sym
 
     let m = Model(defaults: ud, subsURL: tmpDir.appendingPathComponent("s.json"), logURL: tmpDir.appendingPathComponent("l.jsonl"), startTimers: false)
 
-    // 1) Двухрядная панель с короткими подписями: 7 инструментов -> сбалансированные 4 + 3
+    // 1) Двухрядная панель с короткими подписями: 10 инструментов -> сбалансированные 5 + 5
     let toolsIdle = m.buildToolDescriptors(
         accessibilityTrusted: false,
         trayCount: 2,
@@ -1686,11 +1686,12 @@ run("Anti-Slop Native Island Design System v0.9.3: 2-Row Tool Dock, Valid SF Sym
         caffeinateActive: true,
         caffeinateBadge: "Кофеин · 45м"
     )
-    expect(toolsIdle.count == 7, "all 7 default tools generated")
+    expect(toolsIdle.count == 10, "all 10 default tools generated")
     let twoRows = IslandWorkspacePlanner.twoRowToolGrid(from: toolsIdle)
-    expect(twoRows.count == 2 && twoRows[0].count == 4 && twoRows[1].count == 3, "7 tools split into balanced 4 + 3 two-row grid")
-    expect(twoRows[0].map(\.shortTitle) == ["Поиск", "Окна", "Полка", "Буфер"], "row 1 short Russian labels")
-    expect(twoRows[1].map(\.shortTitle) == ["Зеркало", "Система", "Процессы"], "row 2 short Russian labels")
+    expect(twoRows.count == 2 && twoRows[0].count == 5 && twoRows[1].count == 5, "10 tools split into balanced 5 + 5 two-row grid")
+    expect(twoRows[0].map(\.shortTitle) == ["Поиск", "Окна", "Полка", "Буфер", "Зеркало"], "row 1 short Russian labels")
+    expect(twoRows[1].map(\.shortTitle) == ["Система", "Процессы", "Аудио", "С iPhone", "Ожидание"], "row 2 short Russian labels")
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: Array(toolsIdle.prefix(7))).map(\.count) == [4, 3], "7 tools split into 4 + 3")
     expect(IslandWorkspacePlanner.twoRowToolGrid(from: Array(toolsIdle.prefix(6))).map(\.count) == [3, 3], "6 tools split into 3 + 3")
     expect(IslandWorkspacePlanner.twoRowToolGrid(from: Array(toolsIdle.prefix(3))).map(\.count) == [3], "3 tools stay in 1 clean row")
 
@@ -2124,7 +2125,7 @@ run("Canopy & Ambient Refinements: Word Lyrics, Haptic Pomodoro, Agent Metrics, 
     expect(Model.collapsedPanelSize(collapsedWidth: m.collapsedWidth, notchHeight: m.notchH).height <= 60, "collapsed height stays Snowtop-safe (<= 60pt)")
 
     // 7) Конвертер файлов на Полке (JPEG -> PNG, очистка EXIF/GPS, склейка PDF) и мини-док быстрого пуска
-    expect(AppVersion.current == "1.1.1", "AppVersion bumped to 1.1.1")
+    expect(AppVersion.current == "1.2.0", "AppVersion bumped to 1.2.0")
     let exifJPG = tmpDir.appendingPathComponent("camera-shot.jpg")
     let testImg = NSImage(size: NSSize(width: 40, height: 30))
     testImg.lockFocus()
@@ -2245,6 +2246,167 @@ run("Canopy & Ambient Refinements: Word Lyrics, Haptic Pomodoro, Agent Metrics, 
     QuickLauncherService.shared.query = "блог"
     expect(QuickLauncherService.shared.results.contains(where: { $0.id == "cmd-open_blog" }), "Launcher finds author labsnotes.xyz blog command")
     QuickLauncherService.shared.query = ""
+}
+
+// 37. WebDrop QR, Lock Desk Idle & Touch ID, Motion Video, Audio Mixer & Side-by-Side Live Wings
+run("WebDrop QR, Lock Desk, Motion Loop Video, Per-App Audio Mixer & Live Wings") {
+    let suite = "mynotch.v12.\(UUID().uuidString)"
+    let ud = UserDefaults(suiteName: suite)!
+    defer { ud.removePersistentDomain(forName: suite) }
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+    // 1) WebDrop HTTP/Multipart parser + QR generation
+    let rawReq = Data("POST /upload?token=AB12CD HTTP/1.1\r\nHost: 192.168.1.10\r\nContent-Type: multipart/form-data; boundary=----MyBoundary\r\nContent-Length: 148\r\n\r\n------MyBoundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../shot 1.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n------MyBoundary--\r\n".utf8)
+    let head = WebDropHTTPParser.parseRequestHead(from: rawReq)
+    expect(head?.method == "POST" && head?.path == "/upload" && head?.queryToken == "AB12CD", "WebDrop parses HTTP method, path and query token")
+    let boundary = WebDropHTTPParser.extractBoundary(from: head?.contentType ?? "")
+    expect(boundary == "----MyBoundary", "WebDrop extracts multipart boundary")
+    if let head = head, let boundary = boundary {
+        let body = rawReq.subdata(in: head.headerEndOffset..<rawReq.count)
+        let files = WebDropHTTPParser.parseMultipartFiles(body: body, boundary: boundary)
+        expect(files.count == 1 && files[0].filename == "shot 1.png" && files[0].data == Data("PNGDATA".utf8), "WebDrop parses multipart file and sanitizes path traversal")
+    }
+    let webQR = WebDropService.makeQRCode(from: "http://192.168.1.10:54321/?token=AB12CD")
+    expect(webQR != nil && webQR!.size.width > 20, "WebDrop generates non-empty CoreImage QR code")
+
+    // 2) Lock Desk Idle logic
+    expect(!LockDeskIdleLogic.shouldAutoEngage(idleSeconds: 600, thresholdMinutes: 5, enabled: false, alreadyPresented: false, blockedByGameOrStage: false), "LockDesk stays off when auto-engage disabled")
+    expect(!LockDeskIdleLogic.shouldAutoEngage(idleSeconds: 299, thresholdMinutes: 5, enabled: true, alreadyPresented: false, blockedByGameOrStage: false), "LockDesk waits until idle threshold reached")
+    expect(LockDeskIdleLogic.shouldAutoEngage(idleSeconds: 300, thresholdMinutes: 5, enabled: true, alreadyPresented: false, blockedByGameOrStage: false), "LockDesk engages at exact idle threshold")
+    expect(!LockDeskIdleLogic.shouldAutoEngage(idleSeconds: 600, thresholdMinutes: 5, enabled: true, alreadyPresented: false, blockedByGameOrStage: true), "LockDesk skips when blocked by game or Stage Mode")
+
+    // 3) Per-App Audio Mixer channels & output symbols
+    let channels = PerAppAudioService.buildChannels(fromRunningBundleIDs: ["com.spotify.client", "com.google.Chrome"]) { _ in 64.0 }
+    expect(channels.count == 2, "PerAppAudioService detects running media & browser channels")
+    expect(channels.first(where: { $0.bundleID == "com.spotify.client" })?.supportsDirectVolume == true, "Spotify supports direct volume")
+    expect(channels.first(where: { $0.bundleID == "com.google.Chrome" })?.supportsDirectVolume == false, "Chrome marked as non-direct active channel")
+    let btDev = AudioOutputDevice(id: 1, name: "AirPods Pro", uid: "ap-1", isDefault: true, isBluetooth: true)
+    expect(btDev.symbolName == "airpodspro", "AirPods Pro mapped to airpodspro SF Symbol")
+
+    // 4) Motion video persistence in StageDepthMaskService
+    let depthDir = tmpDir.appendingPathComponent("stage-depth")
+    let depthSvc = StageDepthMaskService(depthDirectoryURL: depthDir)
+    let fakeMP4 = tmpDir.appendingPathComponent("loop.mp4")
+    try Data("MP4BYTES".utf8).write(to: fakeMP4)
+    depthSvc.applyMotionVideo(from: fakeMP4)
+    let reloadedDepth = StageDepthMaskService(depthDirectoryURL: depthDir)
+    expect(reloadedDepth.motionVideoURL != nil && FileManager.default.fileExists(atPath: reloadedDepth.motionVideoURL!.path), "StageDepthMaskService persists and reloads motion loop video")
+    reloadedDepth.clearMotionVideo()
+    expect(reloadedDepth.motionVideoURL == nil, "StageDepthMaskService clears motion loop video")
+
+    // 5) Model v1.2 settings round-trip, tool descriptors & valid SF Symbols
+    let m = Model(defaults: ud, subsURL: tmpDir.appendingPathComponent("subs.json"), logURL: tmpDir.appendingPathComponent("log.jsonl"), startTimers: false)
+    m.webDropArrivalStyleRaw = WebDropArrivalStyle.rainbow.rawValue
+    m.lockDeskAutoOn = true
+    m.lockDeskIdleMinutes = 12
+    m.lockDeskRequireAuth = false
+    m.sideBySideLiveWingsOn = false
+    m.menuBarPopoverOn = false
+    m.perAppMixerOn = true
+
+    let tools = m.buildToolDescriptors(accessibilityTrusted: true, trayCount: 0, clipboardFileCount: 0, caffeinateActive: false, caffeinateBadge: "")
+    expect(tools.contains(where: { $0.id == "audio" }), "Tool grid includes audio mixer")
+    expect(tools.contains(where: { $0.id == "webdrop" }), "Tool grid includes WebDrop QR")
+    expect(tools.contains(where: { $0.id == "lockdesk" }), "Tool grid includes Lock Desk")
+
+    let exported = m.exportDict()
+    let m2 = Model(defaults: UserDefaults(suiteName: suite + ".imp")!, subsURL: tmpDir.appendingPathComponent("subs2.json"), logURL: tmpDir.appendingPathComponent("log2.jsonl"), startTimers: false)
+    m2.apply(exported)
+    expect(
+        m2.webDropArrivalStyle == .rainbow
+        && m2.lockDeskAutoOn
+        && m2.lockDeskIdleMinutes == 12
+        && !m2.lockDeskRequireAuth
+        && !m2.sideBySideLiveWingsOn
+        && !m2.menuBarPopoverOn,
+        "v1.2 settings survive export/import round-trip"
+    )
+
+    for sym in ["speaker.wave.3.fill", "qrcode", "moon.stars.fill", "touchid", "paperplane.fill", "iphone.and.arrow.forward", "airplayaudio"] {
+        expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "valid macOS SF Symbol: \(sym)")
+    }
+}
+
+// 38. Live Antigravity Session Detection (.system_generated/logs/transcript.jsonl) & AirDrop Helpers
+run("Live Antigravity Transcript Detector & Session Metrics") {
+    let tmpHome = FileManager.default.temporaryDirectory.appendingPathComponent("agy-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmpHome) }
+    let logsDir = tmpHome
+        .appendingPathComponent(".gemini/antigravity/brain/conv-123/.system_generated/logs", isDirectory: true)
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let transcriptURL = logsDir.appendingPathComponent("transcript.jsonl")
+    let sample = """
+    {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-25T07:50:00Z","input_tokens":4200,"cache_read_tokens":18000,"output_tokens":310,"tool_calls":[{"name":"run_command"}]}
+    {"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-12-25T07:54:50Z","input_tokens":1200,"cache_read_tokens":2000,"output_tokens":150,"tool_calls":[{"name":"edit_file"}]}
+    """
+    try sample.write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+    let now = Date()
+    let found = AgentStatusService.freshestAntigravityTranscript(
+        in: tmpHome.appendingPathComponent(".gemini/antigravity/brain"),
+        withinSeconds: 120,
+        now: now
+    )
+    expect(
+        found?.url.resolvingSymlinksInPath().path == transcriptURL.resolvingSymlinksInPath().path,
+        "detects Antigravity transcript inside hidden .system_generated dir"
+    )
+
+    let parsed = AgentStatusService.parseSessionMetricsFromJSONL(at: transcriptURL)
+    expect(parsed.tokens == (4200 + 18000 + 310 + 1200 + 2000 + 150), "parses Antigravity top-level token fields")
+    expect(parsed.startedAt != nil, "parses Antigravity created_at timestamp")
+    expect(parsed.lastStepSummary == "Инструмент: edit_file", "extracts last tool_calls step name")
+    expect(parsed.isInProgress == true, "recognizes RUNNING step status")
+
+    let scan = AgentStatusService.scanLocalAgentSessions(now: now, homeDir: tmpHome)
+    expect(scan.statuses["antigravity"]?.state == .working, "scanLocalAgentSessions reports Antigravity as working")
+    expect(scan.statuses["antigravity"]?.task == "Инструмент: edit_file", "Antigravity live task shows tool name")
+
+    // QuotaService + Antigravity local tokens + manual quota adjust + presets + SettingsTab.modes
+    let agyQ = QuotaService.scanLocalAntigravityTokens(
+        brainDir: tmpHome.appendingPathComponent(".gemini/antigravity/brain"),
+        since: Date().addingTimeInterval(-3600)
+    )
+    expect(agyQ.tokens == Double(4200 + 18000 + 310 + 1200 + 2000 + 150) && agyQ.sessions == 1, "QuotaService sums Antigravity local transcript tokens")
+
+    let qURL = tmpHome.appendingPathComponent("quotas.json")
+    let qs = QuotaService(quotasURL: qURL, autoStart: false)
+    qs.connect(provider: .antigravityLocal, customTitle: "", apiKey: "", limit: 0)
+    expect(qs.accounts.count == 1 && qs.accounts[0].provider == .antigravityLocal, "QuotaService connects Antigravity local provider")
+    qs.connect(provider: .antigravityLocal, customTitle: "", apiKey: "", limit: 0)
+    expect(qs.accounts.count == 1, "QuotaService deduplicates default local provider on repeated connect")
+
+    qs.connect(provider: .agentManual, customTitle: "Cursor Pro", apiKey: "", limit: 500, initialUsed: 100)
+    if let manualID = qs.accounts.last?.id {
+        qs.adjustManualQuota(id: manualID, delta: 25)
+        expect(qs.accounts.last?.used == 125, "adjustManualQuota updates manual quota usage cleanly")
+    }
+    expect(AISubscriptionPreset.allPresets.count >= 5, "AI subscription presets available")
+    expect(SettingsTab.allCases.contains(.modes) && SettingsTab.modes.symbolName == "square.grid.2x2.fill", "SettingsTab includes redesigned Modes tab")
+
+    // Narrow-width adaptive tool wrapping, atomic resize (zero UserDefaults thrashing) & clipboard archive selection
+    let dummyTools = (1...10).map { i in
+        IslandToolDescriptor(id: "t\(i)", shortTitle: "T\(i)", symbolName: "circle")
+    }
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: dummyTools, logicalWidth: 520).map(\.count) == [5, 5], "wide width keeps 5+5 layout")
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: dummyTools, logicalWidth: 440).map(\.count) == [4, 3, 3], "medium-narrow width wraps to 4+3+3 without squishing")
+    expect(IslandWorkspacePlanner.twoRowToolGrid(from: dummyTools, logicalWidth: 365).map(\.count) == [3, 3, 2, 2], "ultra-narrow width wraps to max 3 per row")
+
+    let suiteR = "mynotch.resize.\(UUID().uuidString)"
+    let udR = UserDefaults(suiteName: suiteR)!
+    defer { udR.removePersistentDomain(forName: suiteR) }
+    let mr = Model(defaults: udR, subsURL: tmpHome.appendingPathComponent("sr.json"), logURL: tmpHome.appendingPathComponent("lr.jsonl"), startTimers: false)
+    mr.resizing = true
+    var notifyCount = 0
+    mr.onChange = { notifyCount += 1 }
+    mr.updateSize(width: 420, height: 240)
+    mr.resizing = false
+    mr.commitSize()
+    expect(mr.width == 420 && mr.height == 240 && udR.double(forKey: "width") == 420 && notifyCount == 2, "atomic updateSize batches drag resize and commits once")
+    expect(ClipboardNotesService.maxHistoryItems >= 200, "Clipboard history supports >= 200 entries")
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

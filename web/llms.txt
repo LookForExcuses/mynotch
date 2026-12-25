@@ -12,8 +12,8 @@
 - X (Twitter): https://x.com/ViceBuilder
 - YouTube (SYNAPSE // AI & Web3): https://www.youtube.com/@SynapseAIBlog
 
-## Flagship Product on This Domain: MyNotch (v1.1.1)
-- Summary: Native macOS Dynamic Island for the MacBook notch (Apple Silicon M1/M2/M3/M4, macOS 13+). Features 4 spatial workspaces (Control, Clipboard & Shelf 2.0, Studio Teleprompter & Typewriter, AI Agents), Liquid Glass theme, CoreAudio + Accelerate vDSP real-time beat equalizer, word-by-word .lrc lyrics and full-screen Stage Mode with Vision foreground depth mask, HEIC/WebP to PNG converter, EXIF/GPS scrubber, PDF merger, Bluetooth & Apple Watch battery HUD, AI API quota tracker, and ⌥Space Quick Launcher.
+## Flagship Product on This Domain: MyNotch (v1.2.0)
+- Summary: Native macOS Dynamic Island for the MacBook notch (Apple Silicon M1/M2/M3/M4, macOS 13+). Features 4 spatial workspaces (Control, Clipboard & Shelf 2.0, Studio Teleprompter & Typewriter, AI Agents), Liquid Glass theme, CoreAudio + Accelerate vDSP real-time beat equalizer, word-by-word .lrc lyrics and full-screen Stage Mode with Vision foreground depth mask, HEIC/WebP to PNG converter, EXIF/GPS scrubber, PDF merger, WebDrop local Wi-Fi QR file receiver, Lock Desk with Touch ID, per-app audio mixer, side-by-side Live Wings, Bluetooth & Apple Watch battery HUD, AI API quota tracker (including Antigravity, Claude Code & Codex CLI), and ⌥Space Quick Launcher.
 - Website: https://mynotch.vercel.app
 - Repository: https://github.com/LookForExcuses/mynotch
 - Agent Specification: https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md

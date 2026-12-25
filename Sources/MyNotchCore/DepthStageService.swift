@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AppKit
 import CoreImage
+import AVFoundation
 #if canImport(Vision)
 import Vision
 #endif
@@ -28,6 +29,7 @@ public final class StageDepthMaskService: ObservableObject {
 
     @Published public var backgroundImage: NSImage?
     @Published public var foregroundMaskImage: NSImage?
+    @Published public var motionVideoURL: URL?
     @Published public var activePresetTitle: String = ""
     @Published public var isProcessing: Bool = false
 
@@ -49,11 +51,45 @@ public final class StageDepthMaskService: ObservableObject {
     public func loadSavedDepthPairIfAvailable() {
         let bgURL = depthDirectoryURL.appendingPathComponent("current.png")
         let maskURL = depthDirectoryURL.appendingPathComponent("current.depth-mask.png")
+        let videoURL = depthDirectoryURL.appendingPathComponent("current-motion.mp4")
         if let bg = NSImage(contentsOf: bgURL), let mask = NSImage(contentsOf: maskURL) {
             backgroundImage = bg
             foregroundMaskImage = mask
             activePresetTitle = "macwalls / Свой фон"
         }
+        if FileManager.default.fileExists(atPath: videoURL.path) {
+            motionVideoURL = videoURL
+            if activePresetTitle.isEmpty {
+                activePresetTitle = "Motion Video"
+            }
+        }
+    }
+
+    public func applyMotionVideo(from sourceURL: URL) {
+        try? FileManager.default.createDirectory(at: depthDirectoryURL, withIntermediateDirectories: true)
+        let target = depthDirectoryURL.appendingPathComponent("current-motion.mp4")
+        try? FileManager.default.removeItem(at: target)
+        try? FileManager.default.copyItem(at: sourceURL, to: target)
+        if FileManager.default.fileExists(atPath: target.path) {
+            motionVideoURL = target
+        }
+    }
+
+    public func clearMotionVideo() {
+        motionVideoURL = nil
+        try? FileManager.default.removeItem(at: depthDirectoryURL.appendingPathComponent("current-motion.mp4"))
+    }
+
+    public func pickMotionVideo() {
+        let panel = NSOpenPanel()
+        panel.title = "Выберите видео-обои (MP4 / MOV) для Stage Mode и Lock Desk"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        applyMotionVideo(from: url)
     }
 
     /// Применяет пару (обои + маска переднего плана) и сохраняет её для повторного запуска Stage Mode.
@@ -282,5 +318,73 @@ public final class RoundBottomCornersController {
         panel.contentView = view
         slot = panel
         return panel
+    }
+}
+
+// MARK: - Looping Motion Wallpaper View (AVQueuePlayer + AVPlayerLooper)
+
+private final class PlayerLayerHostView: NSView {
+    let playerLayer = AVPlayerLayer()
+    var looper: AVPlayerLooper?
+    var queuePlayer: AVQueuePlayer?
+    var currentURL: URL?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        playerLayer.videoGravity = .resizeAspectFill
+        layer?.addSublayer(playerLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func layout() {
+        super.layout()
+        playerLayer.frame = bounds
+    }
+
+    func configure(url: URL, isPlaying: Bool, slowWhenPaused: Bool) {
+        if currentURL != url {
+            currentURL = url
+            let item = AVPlayerItem(url: url)
+            let qp = AVQueuePlayer()
+            qp.isMuted = true
+            let lp = AVPlayerLooper(player: qp, templateItem: item)
+            queuePlayer = qp
+            looper = lp
+            playerLayer.player = qp
+        }
+        guard let qp = queuePlayer else { return }
+        if isPlaying {
+            if qp.rate != 1.0 { qp.rate = 1.0 }
+        } else if slowWhenPaused {
+            if qp.rate != 0.0 { qp.pause() }
+        } else {
+            qp.pause()
+        }
+    }
+}
+
+public struct StageVideoLoopView: NSViewRepresentable {
+    public let url: URL
+    public let isPlaying: Bool
+    public var slowWhenPaused: Bool = true
+
+    public init(url: URL, isPlaying: Bool, slowWhenPaused: Bool = true) {
+        self.url = url
+        self.isPlaying = isPlaying
+        self.slowWhenPaused = slowWhenPaused
+    }
+
+    public func makeNSView(context: Context) -> NSView {
+        let host = PlayerLayerHostView()
+        host.configure(url: url, isPlaying: isPlaying, slowWhenPaused: slowWhenPaused)
+        return host
+    }
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? PlayerLayerHostView)?.configure(url: url, isPlaying: isPlaying, slowWhenPaused: slowWhenPaused)
     }
 }

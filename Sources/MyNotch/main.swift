@@ -23,7 +23,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -33,11 +33,6 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        onPointerEvent?()
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
         onPointerEvent?()
     }
 
@@ -69,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     var panel: IslandPanel!
     var petPanel: NSPanel!
     var statusItem: NSStatusItem?
+    var statusPopover: NSPopover?
     var settingsWindow: NSWindow?
     let model = Model()
     var screen: NSScreen!
@@ -210,7 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             collapseShrinkWorkItem?.cancel()
             let targetRect = rectFor(expandedPanelSize)
             if frameDiffers(panel.frame, targetRect) {
-                panel.setFrame(targetRect, display: model.resizing)
+                // Никогда не передаём display: true на каждом пикселе перетаскивания, чтобы не блокировать ресайз
+                panel.setFrame(targetRect, display: false)
             }
         } else {
             let collapsedRect = rectFor(collapsedPanelSize)
@@ -225,16 +222,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !panel.isVisible {
             panel.orderFrontRegardless()
         }
-        if wantsKey {
+        if wantsKey && !model.resizing {
             panel.makeKey()
         }
-        syncPetOverlay()
-        RoundBottomCornersController.shared.sync(
-            enabled: model.roundBottomCornersOn,
-            screen: screen,
-            radius: 14,
-            autoHideInGames: model.autoHideInGames
-        )
+        if !model.resizing {
+            syncPetOverlay()
+            RoundBottomCornersController.shared.sync(
+                enabled: model.roundBottomCornersOn,
+                screen: screen,
+                radius: 14,
+                autoHideInGames: model.autoHideInGames
+            )
+        }
     }
 
     private func evaluateMouseHover() {
@@ -338,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func showSettings() {
         if settingsWindow == nil {
             let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 700, height: 650),
+                contentRect: .init(x: 0, y: 0, width: 780, height: 650),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -481,17 +480,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                         ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "MyNotch")
                     img?.isTemplate = true
                     btn.image = img
-                    btn.toolTip = "MyNotch: управление динамическим островом, настройки и выход"
+                    btn.toolTip = "MyNotch: клик — пульт Control Center, правый клик — меню"
+                    btn.target = self
+                    btn.action = #selector(handleStatusItemClick(_:))
+                    btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
                 }
-                let menu = NSMenu(title: "MyNotch")
-                menu.delegate = self
-                item.menu = menu
                 statusItem = item
             }
-        } else if let existing = statusItem {
-            NSStatusBar.system.removeStatusItem(existing)
-            statusItem = nil
+        } else {
+            statusPopover?.performClose(nil)
+            if let existing = statusItem {
+                NSStatusBar.system.removeStatusItem(existing)
+                statusItem = nil
+            }
         }
+    }
+
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let ev = NSApp.currentEvent
+        let isRightClick = ev?.type == .rightMouseUp || (ev?.modifierFlags.contains(.control) == true)
+        if !isRightClick && model.menuBarPopoverOn {
+            toggleStatusPopover(relativeTo: sender)
+        } else {
+            showClassicStatusMenu()
+        }
+    }
+
+    private func toggleStatusPopover(relativeTo button: NSStatusBarButton) {
+        if let pop = statusPopover, pop.isShown {
+            pop.performClose(nil)
+            return
+        }
+        let pop = statusPopover ?? {
+            let p = NSPopover()
+            p.behavior = .transient
+            p.animates = true
+            statusPopover = p
+            return p
+        }()
+        pop.contentViewController = NSHostingController(
+            rootView: MenuBarPopoverView(
+                m: model,
+                onOpenSettings: { [weak self] in self?.showSettings() },
+                onShowClassicMenu: { [weak self] in self?.showClassicStatusMenu() },
+                onClosePopover: { [weak pop] in pop?.performClose(nil) }
+            )
+        )
+        NSApp.activate(ignoringOtherApps: true)
+        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func showClassicStatusMenu() {
+        guard let item = statusItem, let btn = item.button else { return }
+        let menu = NSMenu(title: "MyNotch")
+        menuNeedsUpdate(menu)
+        item.menu = menu
+        btn.performClick(nil)
+        item.menu = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -562,6 +607,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let clipItem = NSMenuItem(title: "Буфер обмена и сниппеты (⌥⌘V)", action: #selector(openClipboardFromMenu), keyEquivalent: "")
         clipItem.target = self
         menu.addItem(clipItem)
+
+        let archiveItem = NSMenuItem(title: "Весь архив буфера обмена…", action: #selector(openClipboardArchiveFromMenu), keyEquivalent: "")
+        archiveItem.target = self
+        menu.addItem(archiveItem)
+
+        let webDropItem = NSMenuItem(title: WebDropService.shared.isRunning ? "WebDrop с iPhone (QR · ON)" : "WebDrop с iPhone (QR)…", action: #selector(openWebDropFromMenu), keyEquivalent: "")
+        webDropItem.target = self
+        menu.addItem(webDropItem)
+
+        let lockDeskItem = NSMenuItem(title: "Экран ожидания Lock Desk…", action: #selector(openLockDeskFromMenu), keyEquivalent: "")
+        lockDeskItem.target = self
+        menu.addItem(lockDeskItem)
 
         let petsTitle = model.petSelection.isEnabled ? "Отключить питомцев вокруг выреза" : "Включить питомцев вокруг выреза"
         let petsItem = NSMenuItem(title: petsTitle, action: #selector(togglePetsFromMenu), keyEquivalent: "")
@@ -661,6 +718,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    @objc private func openClipboardArchiveFromMenu() {
+        ClipboardArchiveWindowController.shared.present(model: model)
+    }
+
     @objc private func togglePetsFromMenu() {
         model.petModeRaw = model.petSelection.isEnabled ? PetSelection.off.rawValue : PetSelection.both.rawValue
     }
@@ -721,6 +782,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func quitFromMenu() {
         NSApp.terminate(nil)
+    }
+
+    @objc private func openWebDropFromMenu() {
+        model.selectWorkspace(.shelf)
+        model.toggleDrawer("webdrop")
+        model.pinned = true
+        applyFrame()
+    }
+
+    @objc private func openLockDeskFromMenu() {
+        LockDeskController.shared.present(model: model, screen: screen)
     }
 
     private func showIslandQuickPowerMenu() {
@@ -789,7 +861,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
-        panel.acceptsMouseMovedEvents = true
+        panel.acceptsMouseMovedEvents = false
         panel.collectionBehavior = model.autoHideInGames
             ? [.canJoinAllSpaces, .stationary, .fullScreenNone]
             : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -851,6 +923,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             self?.model.dragHover = near
         }
         FileTrayService.shared.startGlobalDragMonitor { [weak self] in self?.screen }
+
+        WebDropService.shared.onFileReceived = { url in
+            FileTrayService.shared.addFileURL(url)
+        }
+        WebDropService.shared.onTextReceived = { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            ClipboardNotesService.shared.forceCaptureCurrentPasteboard()
+        }
+        LockDeskController.shared.startIdleMonitor(model: model) { [weak self] in self?.screen }
 
         AgentStatusService.shared.onAttentionTransition = { [weak self] st in
             guard let self = self, self.model.agentStatusOn else { return }

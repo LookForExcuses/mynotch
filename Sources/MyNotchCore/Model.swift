@@ -24,7 +24,6 @@ public final class Model: ObservableObject {
             }
             if oldValue != expanded {
                 onChange?()
-                onVisibilityChange?()
             }
         }
     }
@@ -42,9 +41,27 @@ public final class Model: ObservableObject {
         }
     }
     @Published public var pinned: Bool { didSet { ud.set(pinned, forKey: "pinned"); refresh() } }
-    @Published public var width: Double { didSet { ud.set(width, forKey: "width"); onChange?() } }
-    @Published public var height: Double { didSet { ud.set(height, forKey: "height"); onChange?() } }
+    @Published public var width: Double { didSet { if !resizing && !suppressLayoutSync { ud.set(width, forKey: "width"); onChange?() } } }
+    @Published public var height: Double { didSet { if !resizing && !suppressLayoutSync { ud.set(height, forKey: "height"); onChange?() } } }
     @Published public var resizing = false
+    private var suppressLayoutSync = false
+
+    public func updateSize(width newW: Double, height newH: Double) {
+        let clampedW = min(1150, max(360, newW)).rounded()
+        let clampedH = min(650, max(160, newH)).rounded()
+        guard abs(clampedW - width) >= 1.0 || abs(clampedH - height) >= 1.0 else { return }
+        suppressLayoutSync = true
+        width = clampedW
+        height = clampedH
+        suppressLayoutSync = false
+        onChange?()
+    }
+
+    public func commitSize() {
+        ud.set(width, forKey: "width")
+        ud.set(height, forKey: "height")
+        onChange?()
+    }
     @Published public var hotkeyOpenHold = false { didSet { refresh() } }
     @Published public var activeInlineDrawer: String = "" {
         didSet {
@@ -62,6 +79,12 @@ public final class Model: ObservableObject {
             }
             if activeInlineDrawer == "windows" {
                 _ = WindowManagerService.shared.refreshTrustStatus()
+            }
+            if activeInlineDrawer == "audio" {
+                PerAppAudioService.shared.refresh()
+            }
+            if activeInlineDrawer == "webdrop" && !WebDropService.shared.isRunning {
+                WebDropService.shared.start()
             }
             if activeInlineDrawer.isEmpty && hotkeyOpenHold {
                 hotkeyOpenHold = false
@@ -178,10 +201,25 @@ public final class Model: ObservableObject {
         didSet {
             ud.set(hapticStrengthRaw, forKey: "hapticStrength")
             PomodoroService.shared.hapticStrengthRaw = hapticStrengthRaw
+            WebDropService.shared.hapticStrength = hapticStrength
         }
     }
     @Published public var onboardingCompleted: Bool { didSet { ud.set(onboardingCompleted, forKey: "onboardingCompleted"); onChange?() } }
     @Published public var onboardingStep: Int = 0 { didSet { onChange?() } }
+
+    // v1.2.0: WebDrop QR, Lock Desk, Audio Mixer, Side-by-side Live Wings & Menu Bar Popover
+    @Published public var webDropArrivalStyleRaw: String {
+        didSet {
+            ud.set(webDropArrivalStyleRaw, forKey: "webDropArrivalStyle")
+            WebDropService.shared.arrivalStyle = webDropArrivalStyle
+        }
+    }
+    @Published public var lockDeskAutoOn: Bool { didSet { ud.set(lockDeskAutoOn, forKey: "lockDeskAutoOn") } }
+    @Published public var lockDeskIdleMinutes: Int { didSet { ud.set(lockDeskIdleMinutes, forKey: "lockDeskIdleMinutes") } }
+    @Published public var lockDeskRequireAuth: Bool { didSet { ud.set(lockDeskRequireAuth, forKey: "lockDeskRequireAuth") } }
+    @Published public var sideBySideLiveWingsOn: Bool { didSet { ud.set(sideBySideLiveWingsOn, forKey: "sideBySideLiveWingsOn"); onChange?() } }
+    @Published public var menuBarPopoverOn: Bool { didSet { ud.set(menuBarPopoverOn, forKey: "menuBarPopoverOn"); onMenuBarChange?() } }
+    @Published public var perAppMixerOn: Bool { didSet { ud.set(perAppMixerOn, forKey: "perAppMixerOn"); onChange?() } }
 
     // Бюджет и уведомления
     @Published public var budget: Double { didSet { ud.set(budget, forKey: "budget") } }
@@ -391,8 +429,19 @@ public final class Model: ObservableObject {
         let initialHaptic = defaults.string(forKey: "hapticStrength") ?? HapticStrength.light.rawValue
         self.hapticStrengthRaw = initialHaptic
         PomodoroService.shared.hapticStrengthRaw = initialHaptic
+        WebDropService.shared.hapticStrength = HapticStrength(rawValue: initialHaptic) ?? .light
         let hasExistingSetup = defaults.object(forKey: "width") != nil || defaults.object(forKey: "theme") != nil
         self.onboardingCompleted = defaults.object(forKey: "onboardingCompleted") as? Bool ?? hasExistingSetup
+
+        let initialArrival = defaults.string(forKey: "webDropArrivalStyle") ?? WebDropArrivalStyle.slide.rawValue
+        self.webDropArrivalStyleRaw = initialArrival
+        WebDropService.shared.arrivalStyle = WebDropArrivalStyle(rawValue: initialArrival) ?? .slide
+        self.lockDeskAutoOn = defaults.object(forKey: "lockDeskAutoOn") as? Bool ?? false
+        self.lockDeskIdleMinutes = max(1, min(60, defaults.object(forKey: "lockDeskIdleMinutes") as? Int ?? 5))
+        self.lockDeskRequireAuth = defaults.object(forKey: "lockDeskRequireAuth") as? Bool ?? true
+        self.sideBySideLiveWingsOn = defaults.object(forKey: "sideBySideLiveWingsOn") as? Bool ?? true
+        self.menuBarPopoverOn = defaults.object(forKey: "menuBarPopoverOn") as? Bool ?? true
+        self.perAppMixerOn = defaults.object(forKey: "perAppMixerOn") as? Bool ?? true
 
         self.budget = defaults.double(forKey: "budget")
         self.budgetCurrency = defaults.string(forKey: "budgetCur") ?? "RUB"
@@ -441,6 +490,7 @@ public final class Model: ObservableObject {
     public var typewriterLimitPreset: TypewriterLimitPreset { TypewriterLimitPreset(rawValue: typewriterLimitRaw) ?? .telegram915 }
     public var stageStyle: MusicStageStyle { MusicStageStyle(rawValue: stageStyleRaw) ?? .pulse }
     public var hapticStrength: HapticStrength { HapticStrength(rawValue: hapticStrengthRaw) ?? .light }
+    public var webDropArrivalStyle: WebDropArrivalStyle { WebDropArrivalStyle(rawValue: webDropArrivalStyleRaw) ?? .slide }
 
     public func restartOnboardingInNotch() {
         onboardingStep = 0
@@ -500,25 +550,30 @@ public final class Model: ObservableObject {
     }
 
     public var agentWingVisible: Bool {
-        agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty && nowPlaying == nil && !hudWingVisible && !pomodoroWingVisible
+        agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty && nowPlaying == nil && !hudWingVisible
+    }
+
+    public var webDropWingVisible: Bool {
+        WebDropService.shared.isRunning && nowPlaying == nil && !hudWingVisible && !pomodoroWingVisible && !agentWingVisible
     }
 
     /// Есть ли активная фоновая задача для кромкового свечения свёрнутого выреза (`Live Activity Edge Glow`, Height <= 36 pt).
     public var hasLiveBackgroundActivity: Bool {
         if PomodoroService.shared.running || PomodoroService.shared.alertRinging { return true }
         if TeleprompterService.shared.isScrolling { return true }
+        if WebDropService.shared.isRunning { return true }
         if agentStatusOn && !AgentStatusService.shared.activeAgents.isEmpty { return true }
         if showDownloads, let dl = DownloadsService.shared.active, !dl.finished { return true }
         return false
     }
 
     public var wingsVisible: Bool {
-        (showWings && nowPlaying != nil) || hudWingVisible || pomodoroWingVisible || agentWingVisible || Updater.shared.shouldShowWingBadge || activeWingTicker != nil
+        (showWings && nowPlaying != nil) || hudWingVisible || pomodoroWingVisible || agentWingVisible || webDropWingVisible || Updater.shared.shouldShowWingBadge || activeWingTicker != nil
     }
 
     public var activeWingWidth: CGFloat {
         let wingScale = CGFloat(min(1.4, max(1.0, uiScale)))
-        let wideWing = hudWingVisible || pomodoroWingVisible || agentWingVisible || activeWingTicker != nil
+        let wideWing = hudWingVisible || pomodoroWingVisible || agentWingVisible || webDropWingVisible || activeWingTicker != nil
         return (wideWing ? Model.hudWingWidth : Model.wingWidth) * wingScale
     }
 
@@ -588,6 +643,8 @@ public final class Model: ObservableObject {
             switch activeInlineDrawer {
             case "launcher": return 212 * s
             case "clipboard": return 206 * s
+            case "webdrop": return 208 * s
+            case "audio": return 196 * s
             case "processes": return 194 * s
             case "windows": return 138 * s
             case "system": return 120 * s
@@ -612,8 +669,9 @@ public final class Model: ObservableObject {
             let ringsH: CGFloat = ringsVisible ? (58 * s) : 0
             let chipsH = max(28 * s, wrappedChipsHeight)
             bodyH = musicBaseH + slidersH + quickDockH + ringsH + chipsH + drawerH
-        case .shelf:
-            bodyH = 166 * s + (activeInlineDrawer == "launcher" ? drawerH : 0)
+            case .shelf:
+            let shelfExtra: CGFloat = (activeInlineDrawer == "launcher" || activeInlineDrawer == "webdrop") ? drawerH : 0
+            bodyH = 194 * s + shelfExtra
         case .studio:
             bodyH = 152 * s + (activeInlineDrawer == "launcher" ? drawerH : 0)
         case .dev:
@@ -718,6 +776,11 @@ public final class Model: ObservableObject {
     }
 
     public func toggleDrawer(_ name: String) {
+        if name == "lockdesk" {
+            collapseIslandNow()
+            LockDeskController.shared.present(model: self, screen: NSScreen.main)
+            return
+        }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
             if name == "clipboard" || name == "tray" {
                 ClipboardNotesService.shared.showSnippetsTab = false
@@ -833,6 +896,33 @@ public final class Model: ObservableObject {
                 helpText: "Диспетчер процессов по памяти и CPU с мгновенным завершением зависших программ"
             ))
         }
+        if perAppMixerOn {
+            items.append(IslandToolDescriptor(
+                id: "audio",
+                shortTitle: "Аудио",
+                symbolName: "speaker.wave.3.fill",
+                isSelected: activeInlineDrawer == "audio",
+                helpText: "Выбор устройства вывода (AirPods / MacBook) и громкость плееров по приложениям"
+            ))
+        }
+        if fileTrayOn {
+            items.append(IslandToolDescriptor(
+                id: "webdrop",
+                shortTitle: "С iPhone",
+                symbolName: "qrcode",
+                badgeText: WebDropService.shared.isRunning ? "ON" : "",
+                isSelected: activeInlineDrawer == "webdrop",
+                hasLivePositiveState: WebDropService.shared.isRunning,
+                helpText: "QR-приёмник фото, файлов и текста с iPhone по локальному Wi-Fi без AirDrop"
+            ))
+        }
+        items.append(IslandToolDescriptor(
+            id: "lockdesk",
+            shortTitle: "Ожидание",
+            symbolName: "moon.stars.fill",
+            isSelected: false,
+            helpText: "Красивый экран ожидания Lock Desk с Depth-часами, видео-фоном и разблокировкой Touch ID"
+        ))
         return items
     }
 
@@ -932,22 +1022,18 @@ public final class Model: ObservableObject {
             if hover { return }
             let item = DispatchWorkItem { [weak self] in
                 guard let self = self, !self.hover else { return }
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    self.hover = true
-                }
+                self.hover = true
             }
             hoverWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: item)
         } else {
             if !hover { return }
             // Если открыта интерактивная панель с вводом текста, даём спокойно печатать без мгновенного схлопывания
-            let interactive = workspace == .shelf || workspace == .studio || ["clipboard", "launcher", "processes", "mirror"].contains(activeInlineDrawer)
-            let delay = interactive ? 0.95 : 0.20
+            let interactive = workspace == .shelf || workspace == .studio || ["clipboard", "launcher", "processes", "mirror", "webdrop"].contains(activeInlineDrawer)
+            let delay = interactive ? 0.95 : 0.18
             let item = DispatchWorkItem { [weak self] in
                 guard let self = self, self.hover else { return }
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                    self.hover = false
-                }
+                self.hover = false
             }
             hoverWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
@@ -960,7 +1046,7 @@ public final class Model: ObservableObject {
             if resizing || !timersActive {
                 expanded = next
             } else {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                     expanded = next
                 }
             }
@@ -1095,6 +1181,13 @@ public final class Model: ObservableObject {
                 "depthStageClockOn": depthStageClockOn,
                 "hapticStrength": hapticStrengthRaw,
                 "onboardingCompleted": onboardingCompleted,
+                "webDropArrivalStyle": webDropArrivalStyleRaw,
+                "lockDeskAutoOn": lockDeskAutoOn,
+                "lockDeskIdleMinutes": lockDeskIdleMinutes,
+                "lockDeskRequireAuth": lockDeskRequireAuth,
+                "sideBySideLiveWingsOn": sideBySideLiveWingsOn,
+                "menuBarPopoverOn": menuBarPopoverOn,
+                "perAppMixerOn": perAppMixerOn,
                 "theme": themeRaw,
                 "accent": accent,
                 "budget": budget,
@@ -1181,6 +1274,13 @@ public final class Model: ObservableObject {
             if let v = st["depthStageClockOn"] as? Bool { depthStageClockOn = v }
             if let v = st["hapticStrength"] as? String { hapticStrengthRaw = v }
             if let v = st["onboardingCompleted"] as? Bool { onboardingCompleted = v }
+            if let v = st["webDropArrivalStyle"] as? String { webDropArrivalStyleRaw = v }
+            if let v = st["lockDeskAutoOn"] as? Bool { lockDeskAutoOn = v }
+            if let v = st["lockDeskIdleMinutes"] as? Int { lockDeskIdleMinutes = max(1, min(60, v)) }
+            if let v = st["lockDeskRequireAuth"] as? Bool { lockDeskRequireAuth = v }
+            if let v = st["sideBySideLiveWingsOn"] as? Bool { sideBySideLiveWingsOn = v }
+            if let v = st["menuBarPopoverOn"] as? Bool { menuBarPopoverOn = v }
+            if let v = st["perAppMixerOn"] as? Bool { perAppMixerOn = v }
             if let v = st["theme"] as? String { themeRaw = v }
             if let v = st["accent"] as? String { accent = v }
             if let v = st["budget"] as? Double { budget = v }
@@ -1219,15 +1319,15 @@ public final class Model: ObservableObject {
 
     private static let clockFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
+        f.dateFormat = "HH:mm"
         return f
     }()
 
     public func update() {
-        let nextTime = Self.clockFormatter.string(from: Date())
-        if (expanded && showClock) || time.isEmpty {
-            if time != nextTime { time = nextTime }
-        }
+        // Обновляем Model.time только раз в минуту (для LockDesk / MusicStage), чтобы не перерисовывать весь IslandView каждую секунду;
+        // живой счётчик секунд в футере острова работает изолированно внутри IslandLiveClockText.
+        let nextMinute = Self.clockFormatter.string(from: Date())
+        if time != nextMinute { time = nextMinute }
         updateMusic()
         loadSubs()
         if clipboardOn {
@@ -1236,7 +1336,7 @@ public final class Model: ObservableObject {
         if agentStatusOn && tick % 2 == 0 {
             AgentStatusService.shared.poll()
         }
-        if timersActive && autoHideInGames {
+        if timersActive && autoHideInGames && tick % 2 == 0 {
             FullscreenGameDetector.shared.refreshNow()
         }
         SystemHUDService.shared.tickMicrophoneAndBatteryAlerts(
@@ -1256,7 +1356,7 @@ public final class Model: ObservableObject {
             QuotaService.shared.reloadFromDiskIfChanged()
             loadLog()
         }
-        if showDownloads { DownloadsService.shared.poll() }
+        if showDownloads { DownloadsService.shared.pollAsync() }
         tick += 1
         if tick % 60 == 2 { checkNotifications() }
         if tick == 3 && telemetryOn { TelemetryService.shared.pingLaunchIfNeeded() }

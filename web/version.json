@@ -1,7 +1,7 @@
 {
-  "tag_name": "v1.1.1",
-  "version": "1.1.1",
+  "tag_name": "v1.2.0",
+  "version": "1.2.0",
   "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
-  "sha256": "676bc89f1068c48d88aac825abdea0b5038713171179787a175300fa616201bb",
-  "summary": "MyNotch v1.1.1: прямые ссылки на блог labsnotes.xyz и Telegram @aidevsecopsbot в меню, настройках и лаунчере ⌥Space, крипто-донаты (TON, USDT TRC-20, ETH/Base, SOL, BTC) с QR-кодами и Telegram Stars, каталог llms.txt для ИИ-агентов"
+  "sha256": "2b1212d8a1437c9425b1ced0be76e51f354476bfa1842afcc3580bc27b78eba9",
+  "summary": "MyNotch v1.2.0: WebDrop QR приём файлов с телефона по Wi-Fi, Lock Desk с Touch ID, Per-App Audio Mixer, двусторонние Live Wings, меню в строке статуса macOS и детектор сессий Antigravity"
 }

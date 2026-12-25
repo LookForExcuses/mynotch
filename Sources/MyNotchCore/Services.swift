@@ -1330,6 +1330,46 @@ public final class DownloadsService: ObservableObject {
     public static let tempSuffixes = [".crdownload", ".download", ".part"]
     public init() {}
 
+    private var isScanningDownloads = false
+
+    public func pollAsync(directory: URL? = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first) {
+        guard let dir = directory, !isScanningDownloads else { return }
+        isScanningDownloads = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fm = FileManager.default
+            let items = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.fileSizeKey, .totalFileAllocatedSizeKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            )
+            let inProgress = (items ?? []).filter { url in
+                let lower = url.lastPathComponent.lowercased()
+                return Self.tempSuffixes.contains { lower.hasSuffix($0) }
+            }
+            let firstItem = inProgress.first
+            let progress: (Int64, Double?)? = firstItem.map { Self.inspectProgress(of: $0) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isScanningDownloads = false
+                if let item = firstItem, let (bytes, frac) = progress {
+                    let cleanName = Self.cleanDownloadName(item.lastPathComponent)
+                    let text = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                    self.lastActiveName = cleanName
+                    self.finishedClearAt = nil
+                    let next = DownloadStatus(name: cleanName, fraction: frac, bytesText: text, finished: false)
+                    if self.active != next { self.active = next }
+                } else if let prev = self.lastActiveName {
+                    self.lastActiveName = nil
+                    self.finishedClearAt = Date().addingTimeInterval(6)
+                    self.active = DownloadStatus(name: prev, fraction: 1.0, bytesText: "Готово", finished: true)
+                } else if let clearAt = self.finishedClearAt, Date() >= clearAt {
+                    self.finishedClearAt = nil
+                    if self.active != nil { self.active = nil }
+                }
+            }
+        }
+    }
+
     public func poll(directory: URL? = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first) {
         guard let dir = directory else { return }
         let fm = FileManager.default

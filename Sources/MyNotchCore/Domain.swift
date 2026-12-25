@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "1.1.1"
+    public static let current = "1.2.0"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {
@@ -384,6 +384,7 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
     case openai = "openai"
     case anthropic = "anthropic"
     case deepseek = "deepseek"
+    case antigravityLocal = "antigravity_local"
     case claudeCodeLocal = "claude_code_local"
     case codexLocal = "codex_local"
     case agentManual = "agent_manual"
@@ -396,6 +397,7 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
         case .openai: return "OpenAI API (Admin Key)"
         case .anthropic: return "Anthropic API (Admin Key)"
         case .deepseek: return "DeepSeek API (Баланс)"
+        case .antigravityLocal: return "Antigravity (локально, без ключа)"
         case .claudeCodeLocal: return "Claude Code (локально, без ключа)"
         case .codexLocal: return "Codex CLI (локально, без ключа)"
         case .agentManual: return "Агент / Своя квота"
@@ -408,6 +410,7 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
         case .openai: return "OpenAI"
         case .anthropic: return "Anthropic"
         case .deepseek: return "DeepSeek"
+        case .antigravityLocal: return "Antigravity"
         case .claudeCodeLocal: return "Claude Code"
         case .codexLocal: return "Codex"
         case .agentManual: return "Квота"
@@ -417,7 +420,7 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
     public var requiresAPIKey: Bool {
         switch self {
         case .openrouter, .openai, .anthropic, .deepseek: return true
-        case .claudeCodeLocal, .codexLocal, .agentManual: return false
+        case .antigravityLocal, .claudeCodeLocal, .codexLocal, .agentManual: return false
         }
     }
 
@@ -434,7 +437,7 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
     public var defaultUnit: String {
         switch self {
         case .openrouter, .openai, .anthropic, .deepseek: return "$"
-        case .claudeCodeLocal, .codexLocal: return "ток."
+        case .antigravityLocal, .claudeCodeLocal, .codexLocal: return "ток."
         case .agentManual: return "запр."
         }
     }
@@ -442,21 +445,40 @@ public enum QuotaProviderKind: String, CaseIterable, Identifiable, Codable {
     public var setupHint: String {
         switch self {
         case .openrouter:
-            return "Обычный ключ с openrouter.ai/settings/keys сразу показывает точный расход и лимит в $."
+            return "Ключ с openrouter.ai/settings/keys показывает расход и лимит в $."
         case .openai:
             return "Для чтения расходов организации нужен Admin Key с platform.openai.com/settings/organization/admin-keys."
         case .anthropic:
-            return "Для чтения отчёта о расходах нужен Admin Key с console.anthropic.com/settings/admin-keys."
+            return "Для отчёта о расходах нужен Admin Key с console.anthropic.com/settings/admin-keys."
         case .deepseek:
-            return "Обычный ключ с platform.deepseek.com/api_keys показывает текущий остаток баланса."
+            return "Ключ с platform.deepseek.com/api_keys показывает текущий остаток баланса."
+        case .antigravityLocal:
+            return "Ключ не нужен: считывает токены из локальных сессий ~/.gemini/antigravity/brain за 30 дней."
         case .claudeCodeLocal:
-            return "Ключ не нужен: MyNotch сам считает реальные токены из локальных сессий ~/.claude/projects за 30 дней."
+            return "Ключ не нужен: считывает токены из локальных сессий ~/.claude/projects за 30 дней."
         case .codexLocal:
-            return "Ключ не нужен: MyNotch считает реальные токены из локальных логов ~/.codex/sessions за 30 дней."
+            return "Ключ не нужен: считывает токены из локальных логов ~/.codex/sessions за 30 дней."
         case .agentManual:
-            return "Для веб-тарифов (ChatGPT Plus, Claude Pro, Cursor): задайте лимит или обновляйте через ИИ-агента командой `mynotch-sub quota set`."
+            return "Для веб-тарифов (ChatGPT Plus, Claude Pro, Cursor): задайте лимит и меняйте счётчик вручную или через mynotch-sub."
         }
     }
+}
+
+public struct AISubscriptionPreset: Identifiable, Equatable {
+    public var id: String { name }
+    public let name: String
+    public let price: Double
+    public let currency: String
+    public let cycle: String
+    public let note: String
+
+    public static let allPresets: [AISubscriptionPreset] = [
+        AISubscriptionPreset(name: "ChatGPT Plus", price: 20, currency: "USD", cycle: "month", note: "OpenAI"),
+        AISubscriptionPreset(name: "Claude Pro", price: 20, currency: "USD", cycle: "month", note: "Anthropic"),
+        AISubscriptionPreset(name: "Cursor Pro", price: 20, currency: "USD", cycle: "month", note: "Cursor IDE"),
+        AISubscriptionPreset(name: "Gemini AI Pro", price: 20, currency: "USD", cycle: "month", note: "Google One AI"),
+        AISubscriptionPreset(name: "Perplexity Pro", price: 20, currency: "USD", cycle: "month", note: "Perplexity"),
+    ]
 }
 
 public struct QuotaAccount: Codable, Identifiable, Equatable {
@@ -991,16 +1013,32 @@ public struct IslandToolDescriptor: Identifiable, Equatable {
 }
 
 public enum IslandWorkspacePlanner {
-    /// Раскладывает включённые быстрые инструменты в сбалансированную двухрядную сетку (например, 4 + 3 для 7 инструментов, 3 + 3 для 6, либо 1 ряд для <= 3).
-    public static func twoRowToolGrid(from tools: [IslandToolDescriptor]) -> [[IslandToolDescriptor]] {
+    /// Раскладывает включённые быстрые инструменты в сбалансированную сетку под ширину острова (5+5 на >=485pt, <=4 на 415..484pt, <=3 на узкой ширине <415pt).
+    public static func twoRowToolGrid(from tools: [IslandToolDescriptor], logicalWidth: CGFloat = 500) -> [[IslandToolDescriptor]] {
         guard !tools.isEmpty else { return [] }
-        if tools.count <= 3 {
+        let maxCols: Int
+        if logicalWidth < 415 {
+            maxCols = 3
+        } else if logicalWidth < 485 {
+            maxCols = 4
+        } else {
+            maxCols = max(3, (tools.count + 1) / 2)
+        }
+        let rowCount = max(1, Int(ceil(Double(tools.count) / Double(maxCols))))
+        if rowCount == 1 {
             return [tools]
         }
-        let firstRowCount = (tools.count + 1) / 2
-        let row1 = Array(tools.prefix(firstRowCount))
-        let row2 = Array(tools.dropFirst(firstRowCount))
-        return row2.isEmpty ? [row1] : [row1, row2]
+        var rows: [[IslandToolDescriptor]] = []
+        var idx = 0
+        var remainingRows = rowCount
+        while idx < tools.count {
+            let remainingItems = tools.count - idx
+            let take = Int(ceil(Double(remainingItems) / Double(remainingRows)))
+            rows.append(Array(tools[idx..<(idx + take)]))
+            idx += take
+            remainingRows -= 1
+        }
+        return rows
     }
 
     /// Группирует локальные серверы по 2 колонки на обычной/широкой панели (>= 445 pt) и по 1 колонке на узкой.

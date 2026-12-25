@@ -189,9 +189,11 @@ public struct SpatialShelfWorkspaceView: View {
 
     public var body: some View {
         let s = CGFloat(m.uiScale)
+        let compactHeader = (m.effectiveExpandedWidth / max(0.85, s)) < 430
+        let totalArchivedCount = clip.history.count + clip.files.count
 
-        VStack(alignment: .leading, spacing: 6 * s) {
-            // Шапка поиска, фильтров типов и кнопки принудительного захвата
+        VStack(alignment: .leading, spacing: 5.5 * s) {
+            // Строка 1: Поиск и быстрые действия (не сжимаются на узкой ширине)
             HStack(spacing: 5 * s) {
                 HStack(spacing: 4 * s) {
                     Image(systemName: "magnifyingglass")
@@ -215,7 +217,7 @@ public struct SpatialShelfWorkspaceView: View {
                 }
                 .padding(.horizontal, 7 * s)
                 .padding(.vertical, 3.8 * s)
-                .frame(maxWidth: 168 * s)
+                .frame(maxWidth: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 6.5 * s, style: .continuous)
                         .fill(m.theme.cellFillColor)
@@ -225,62 +227,21 @@ public struct SpatialShelfWorkspaceView: View {
                         )
                 )
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 3.5 * s) {
-                        ForEach(ClipboardFilterKind.allCases) { kind in
-                            let active = !clip.showSnippetsTab && clip.filterKind == kind
-                            Button {
-                                clip.showSnippetsTab = false
-                                clip.filterKind = kind
-                            } label: {
-                                HStack(spacing: 3 * s) {
-                                    Text(kind.title)
-                                    if kind == .shelf && !tray.items.isEmpty {
-                                        Text(verbatim: String(tray.items.count))
-                                            .font(.system(size: 8.5 * s, weight: .bold, design: .monospaced))
-                                    }
-                                }
-                                .font(.system(size: 9.4 * s, weight: active ? .bold : .medium))
-                                .foregroundColor(active ? .black : IslandPalette.inkSecondary)
-                                .padding(.horizontal, 7 * s)
-                                .padding(.vertical, 3.2 * s)
-                                .background(
-                                    Capsule()
-                                        .fill(active ? m.accentColor : m.theme.cellFillColor)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .background(PointerCursorArea(.pointingHand))
-                        }
-
-                        Button {
-                            clip.showSnippetsTab.toggle()
-                        } label: {
-                            Text(";Сниппеты")
-                                .font(.system(size: 9.4 * s, weight: clip.showSnippetsTab ? .bold : .medium))
-                                .foregroundColor(clip.showSnippetsTab ? .black : IslandPalette.inkSecondary)
-                                .padding(.horizontal, 7 * s)
-                                .padding(.vertical, 3.2 * s)
-                                .background(
-                                    Capsule().fill(clip.showSnippetsTab ? m.accentColor : m.theme.cellFillColor)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .background(PointerCursorArea(.pointingHand))
-                    }
-                }
-
                 Button {
-                    clip.forceCaptureCurrentPasteboard()
+                    ClipboardArchiveWindowController.shared.present(model: m)
                 } label: {
-                    HStack(spacing: 2.5 * s) {
-                        Image(systemName: "plus")
-                        Text("Захват")
+                    HStack(spacing: 3 * s) {
+                        Image(systemName: "rectangle.grid.2x2.fill")
+                        if !compactHeader {
+                            Text("Весь (\(totalArchivedCount))")
+                        } else {
+                            Text("\(totalArchivedCount)")
+                        }
                     }
-                    .font(.system(size: 9.2 * s, weight: .semibold))
+                    .font(.system(size: 9.1 * s, weight: .bold))
                     .foregroundColor(IslandPalette.inkPrimary)
                     .padding(.horizontal, 6.5 * s)
-                    .padding(.vertical, 3.4 * s)
+                    .padding(.vertical, 3.5 * s)
                     .background(
                         RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
                             .fill(m.theme.cellFillColor)
@@ -292,7 +253,108 @@ public struct SpatialShelfWorkspaceView: View {
                 }
                 .buttonStyle(.plain)
                 .background(PointerCursorArea(.pointingHand))
+                .fixedSize()
+                .help("Открыть весь буфер обмена списком (\(totalArchivedCount) записей и файлов)")
+
+                Button {
+                    m.toggleDrawer("webdrop")
+                } label: {
+                    HStack(spacing: 2.5 * s) {
+                        Image(systemName: "qrcode")
+                        if !compactHeader {
+                            Text("С iPhone")
+                        }
+                    }
+                    .font(.system(size: 9.1 * s, weight: .bold))
+                    .foregroundColor(m.activeInlineDrawer == "webdrop" ? .black : m.accentColor)
+                    .padding(.horizontal, 6.5 * s)
+                    .padding(.vertical, 3.5 * s)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
+                            .fill(m.activeInlineDrawer == "webdrop" ? m.accentColor : m.theme.cellFillColor)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
+                                    .stroke(m.accentColor.opacity(0.55), lineWidth: 0.75)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .fixedSize()
+                .help("Приём фото, видео и текста с iPhone по локальному Wi-Fi (QR-код)")
+
+                Button {
+                    clip.forceCaptureCurrentPasteboard()
+                } label: {
+                    HStack(spacing: 2.5 * s) {
+                        Image(systemName: "plus")
+                        if !compactHeader {
+                            Text("Захват")
+                        }
+                    }
+                    .font(.system(size: 9.1 * s, weight: .semibold))
+                    .foregroundColor(IslandPalette.inkPrimary)
+                    .padding(.horizontal, 6.5 * s)
+                    .padding(.vertical, 3.5 * s)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
+                            .fill(m.theme.cellFillColor)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6 * s, style: .continuous)
+                                    .stroke(m.theme.rimColor.opacity(0.55), lineWidth: 0.75)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .fixedSize()
                 .help("Захватить текущий системный буфер обмена прямо сейчас")
+            }
+
+            // Строка 2: Полоса категорий без урезания на узком острове
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4 * s) {
+                    ForEach(ClipboardFilterKind.allCases) { kind in
+                        let active = !clip.showSnippetsTab && clip.filterKind == kind
+                        Button {
+                            clip.showSnippetsTab = false
+                            clip.filterKind = kind
+                        } label: {
+                            HStack(spacing: 3 * s) {
+                                Text(kind.title)
+                                if kind == .shelf && !tray.items.isEmpty {
+                                    Text(verbatim: String(tray.items.count))
+                                        .font(.system(size: 8.5 * s, weight: .bold, design: .monospaced))
+                                }
+                            }
+                            .font(.system(size: 9.4 * s, weight: active ? .bold : .medium))
+                            .foregroundColor(active ? .black : IslandPalette.inkSecondary)
+                            .padding(.horizontal, 7.5 * s)
+                            .padding(.vertical, 3.2 * s)
+                            .background(
+                                Capsule()
+                                    .fill(active ? m.accentColor : m.theme.cellFillColor)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .background(PointerCursorArea(.pointingHand))
+                    }
+
+                    Button {
+                        clip.showSnippetsTab.toggle()
+                    } label: {
+                        Text("Сниппеты")
+                            .font(.system(size: 9.4 * s, weight: clip.showSnippetsTab ? .bold : .medium))
+                            .foregroundColor(clip.showSnippetsTab ? .black : IslandPalette.inkSecondary)
+                            .padding(.horizontal, 7.5 * s)
+                            .padding(.vertical, 3.2 * s)
+                            .background(
+                                Capsule().fill(clip.showSnippetsTab ? m.accentColor : m.theme.cellFillColor)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .background(PointerCursorArea(.pointingHand))
+                }
             }
 
             if clip.showSnippetsTab {
@@ -467,25 +529,46 @@ public struct SpatialShelfWorkspaceView: View {
                     clip.copyFileToPasteboard(item)
                 }
             )
-
-            Button {
-                clip.removeFile(path: item.path)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 11 * s))
-                    .foregroundColor(IslandPalette.inkPrimary)
-                    .background(Circle().fill(Color.black.opacity(0.65)))
+            .contextMenu {
+                Button("Отправить через AirDrop") { tray.shareURLViaAirDrop(item.url, label: item.name) }
+                Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                Divider()
+                Button("Удалить снимок") { clip.removeFile(path: item.path) }
             }
-            .buttonStyle(.plain)
-            .background(PointerCursorArea(.pointingHand))
+
+            HStack(spacing: 4 * s) {
+                Button {
+                    tray.shareURLViaAirDrop(item.url, label: item.name)
+                } label: {
+                    Image(systemName: "airplayaudio")
+                        .font(.system(size: 8.8 * s, weight: .bold))
+                        .foregroundColor(m.accentColor)
+                        .padding(3.5 * s)
+                        .background(Circle().fill(Color.black.opacity(0.72)))
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help("Отправить снимок через AirDrop")
+
+                Button {
+                    clip.removeFile(path: item.path)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11 * s))
+                        .foregroundColor(IslandPalette.inkPrimary)
+                        .background(Circle().fill(Color.black.opacity(0.65)))
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help("Удалить снимок из буфера")
+            }
             .padding(5 * s)
-            .help("Удалить снимок из буфера")
         }
     }
 
     private func fileClipCard(_ item: ClipboardFileItem, scale s: CGFloat) -> some View {
         let flashed = clip.copiedFilePathFlash == item.path
-        let icon = NSWorkspace.shared.icon(forFile: item.path)
+        let icon = AppIconCache.icon(forPath: item.path)
         return ZStack(alignment: .topTrailing) {
             VStack(alignment: .leading, spacing: 5 * s) {
                 HStack(spacing: 6 * s) {
@@ -523,16 +606,35 @@ public struct SpatialShelfWorkspaceView: View {
                     clip.copyFileToPasteboard(item)
                 }
             )
-
-            Button {
-                clip.removeFile(path: item.path)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 10.5 * s))
-                    .foregroundColor(IslandPalette.inkMuted)
+            .contextMenu {
+                Button("Отправить через AirDrop") { tray.shareURLViaAirDrop(item.url, label: item.name) }
+                Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                Divider()
+                Button("Удалить файл") { clip.removeFile(path: item.path) }
             }
-            .buttonStyle(.plain)
-            .background(PointerCursorArea(.pointingHand))
+
+            HStack(spacing: 3.5 * s) {
+                Button {
+                    tray.shareURLViaAirDrop(item.url, label: item.name)
+                } label: {
+                    Image(systemName: "airplayaudio")
+                        .font(.system(size: 8.8 * s, weight: .bold))
+                        .foregroundColor(m.accentColor)
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help("Отправить файл через AirDrop")
+
+                Button {
+                    clip.removeFile(path: item.path)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10.5 * s))
+                        .foregroundColor(IslandPalette.inkMuted)
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+            }
             .padding(5 * s)
         }
     }
@@ -606,6 +708,17 @@ public struct SpatialShelfWorkspaceView: View {
 
             HStack(spacing: 3 * s) {
                 Button {
+                    tray.shareTextViaAirDrop(entry.text)
+                } label: {
+                    Image(systemName: "airplayaudio")
+                        .font(.system(size: 8.8 * s, weight: .semibold))
+                        .foregroundColor(IslandPalette.inkMuted)
+                }
+                .buttonStyle(.plain)
+                .background(PointerCursorArea(.pointingHand))
+                .help("Отправить через AirDrop")
+
+                Button {
                     clip.togglePin(id: entry.id)
                 } label: {
                     Image(systemName: entry.pinned ? "pin.fill" : "pin")
@@ -629,6 +742,12 @@ public struct SpatialShelfWorkspaceView: View {
             }
             .padding(6 * s)
         }
+        .contextMenu {
+            Button("Отправить через AirDrop") { tray.shareTextViaAirDrop(entry.text) }
+            Button(entry.pinned ? "Открепить" : "Закрепить") { clip.togglePin(id: entry.id) }
+            Divider()
+            Button("Удалить запись") { clip.removeEntry(id: entry.id) }
+        }
     }
 
     @ViewBuilder
@@ -639,18 +758,41 @@ public struct SpatialShelfWorkspaceView: View {
                     .font(.system(size: 15 * s))
                     .foregroundColor(m.accentColor)
                 VStack(alignment: .leading, spacing: 2 * s) {
-                    Text("Полка файлов свободна")
+                    Text("Полка файлов и быстрый AirDrop")
                         .font(.system(size: 10.2 * s, weight: .semibold))
                         .foregroundColor(IslandPalette.inkPrimary)
-                    Text("Перетащите сюда файл или покачайте его курсором влево-вправо (Shake-to-Shelf) для AirDrop, конвертации в PNG, очистки EXIF и склейки PDF")
+                    Text("Перетащите файл сюда или выберите его вручную — отсюда он в 1 клик уходит по AirDrop, в PNG/JPG или PDF.")
                         .font(.system(size: 8.9 * s))
                         .foregroundColor(IslandPalette.inkMuted)
                         .lineLimit(2)
                 }
-                Spacer()
+                Spacer(minLength: 4 * s)
+                VStack(spacing: 4 * s) {
+                    Button("Отправить по AirDrop…") {
+                        tray.pickFileAndShareViaAirDrop()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 8.7 * s, weight: .bold))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 8 * s)
+                    .padding(.vertical, 3.5 * s)
+                    .background(Capsule().fill(m.accentColor))
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Button("Приём AirDrop (Finder)") {
+                        tray.openFinderAirDropWindow()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 8.4 * s, weight: .semibold))
+                    .foregroundColor(IslandPalette.inkSecondary)
+                    .padding(.horizontal, 7 * s)
+                    .padding(.vertical, 2.5 * s)
+                    .background(Capsule().fill(Color.white.opacity(0.11)))
+                    .background(PointerCursorArea(.pointingHand))
+                }
             }
             .padding(.horizontal, 12 * s)
-            .padding(.vertical, 12 * s)
+            .padding(.vertical, 10 * s)
             .frame(height: 92 * s)
             .background(
                 RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
@@ -664,7 +806,7 @@ public struct SpatialShelfWorkspaceView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7 * s) {
                     ForEach(tray.items) { item in
-                        let icon = NSWorkspace.shared.icon(forFile: item.path)
+                        let icon = AppIconCache.icon(forPath: item.path)
                         ZStack(alignment: .topTrailing) {
                             VStack(alignment: .leading, spacing: 4 * s) {
                                 HStack(spacing: 5 * s) {
@@ -845,5 +987,434 @@ public struct SpatialShelfWorkspaceView: View {
                 snippets.copyToPasteboard(sn)
             }
         )
+    }
+}
+
+// MARK: - Full Clipboard Archive Window (All 200+ History Items, Images & Files)
+
+public enum ClipboardArchiveSelection: Equatable {
+    case text(UUID)
+    case file(String)
+}
+
+public final class ClipboardArchiveState: ObservableObject {
+    @Published public var selection: ClipboardArchiveSelection?
+}
+
+public final class ClipboardArchiveWindowController {
+    public static let shared = ClipboardArchiveWindowController()
+
+    private var window: NSWindow?
+    private let archiveState = ClipboardArchiveState()
+
+    public init() {}
+
+    public func present(model: Model) {
+        if let firstFile = ClipboardNotesService.shared.filteredImageFiles.first ?? ClipboardNotesService.shared.filteredNonImageFiles.first {
+            if archiveState.selection == nil {
+                archiveState.selection = .file(firstFile.path)
+            }
+        } else if let firstText = ClipboardNotesService.shared.filteredHistory.first {
+            if archiveState.selection == nil {
+                archiveState.selection = .text(firstText.id)
+            }
+        }
+
+        if let existing = window {
+            existing.contentView = NSHostingView(rootView: ClipboardArchiveView(m: model, state: archiveState, onClose: { [weak self] in
+                self?.close()
+            }))
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "Весь буфер обмена MyNotch"
+        w.minSize = NSSize(width: 600, height: 420)
+        w.isReleasedWhenClosed = false
+        w.center()
+        w.contentView = NSHostingView(rootView: ClipboardArchiveView(m: model, state: archiveState, onClose: { [weak self] in
+            self?.close()
+        }))
+        window = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    public func close() {
+        window?.orderOut(nil)
+    }
+}
+
+public struct ClipboardArchiveView: View {
+    @ObservedObject var m: Model
+    @ObservedObject var state: ClipboardArchiveState
+    @ObservedObject var clip = ClipboardNotesService.shared
+    @ObservedObject var tray = FileTrayService.shared
+    public let onClose: () -> Void
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd.MM HH:mm"
+        return f
+    }()
+
+    public init(m: Model, state: ClipboardArchiveState, onClose: @escaping () -> Void) {
+        self.m = m
+        self.state = state
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        let showImages = (clip.filterKind == .all || clip.filterKind == .images)
+        let showOtherFiles = (clip.filterKind == .all)
+        let images = showImages ? clip.filteredImageFiles : []
+        let otherFiles = showOtherFiles ? clip.filteredNonImageFiles : []
+        let texts = (clip.filterKind == .shelf) ? [] : clip.filteredHistory
+        let allFiles = images + otherFiles
+        let totalShown = allFiles.count + texts.count
+
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("Поиск по всему буферу обмена (до 200 записей и файлов)…", text: $clip.searchQuery)
+                        .textFieldStyle(.plain)
+                    if !clip.searchQuery.isEmpty {
+                        Button {
+                            clip.searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .background(PointerCursorArea(.pointingHand))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.8))
+                )
+
+                Button("Захватить буфер") {
+                    clip.forceCaptureCurrentPasteboard()
+                }
+                .background(PointerCursorArea(.pointingHand))
+
+                Button("Очистить кроме закреп") {
+                    clip.clearHistory(includePinned: false)
+                    clip.clearFiles()
+                }
+                .background(PointerCursorArea(.pointingHand))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            HStack(spacing: 6) {
+                ForEach(ClipboardFilterKind.allCases.filter { $0 != .shelf }) { kind in
+                    let active = clip.filterKind == kind
+                    Button {
+                        clip.filterKind = kind
+                    } label: {
+                        Text(kind.title)
+                            .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                            .foregroundColor(active ? .white : .primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(active ? m.settingsAccentColor : Color.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .background(PointerCursorArea(.pointingHand))
+                }
+                Spacer()
+                Text("Показано: \(totalShown)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            if totalShown == 0 {
+                VStack(spacing: 8) {
+                    Spacer()
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 28))
+                        .foregroundColor(.secondary)
+                    Text("В выбранной категории записей нет")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Скопируйте текст, ссылку, цвет #HEX или скриншот, чтобы они появились в архиве.")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: 0) {
+                    ScrollView {
+                        LazyVStack(spacing: 5) {
+                            ForEach(allFiles) { fileItem in
+                                archiveFileRow(fileItem)
+                            }
+                            ForEach(texts) { entry in
+                                archiveTextRow(entry)
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(width: 340)
+
+                    Divider()
+
+                    inspectorPane(texts: texts, files: allFiles)
+                }
+            }
+        }
+        .frame(minWidth: 640, minHeight: 440)
+    }
+
+    private func archiveFileRow(_ item: ClipboardFileItem) -> some View {
+        let selected = state.selection == .file(item.path)
+        let isImg = item.isImageFile
+        let icon = isImg ? (clip.thumbnail(for: item.path) ?? AppIconCache.icon(forPath: item.path)) : AppIconCache.icon(forPath: item.path)
+        return HStack(spacing: 8) {
+            Image(nsImage: icon)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                Text("\(isImg ? "ФОТО" : "ФАЙЛ") · \(item.sizeText) · \(Self.dateFormatter.string(from: item.capturedAt))")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? m.settingsAccentColor.opacity(0.15) : Color.primary.opacity(0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(selected ? m.settingsAccentColor : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7)
+                )
+        )
+        .overlay(
+            UniversalClipDragOverlay(
+                payload: isImg ? .imageFile(item.url) : .files([item.url]),
+                previewBadge: isImg ? "ФОТО" : "ФАЙЛ"
+            ) {
+                state.selection = .file(item.path)
+                clip.copyFileToPasteboard(item)
+            }
+        )
+    }
+
+    private func archiveTextRow(_ entry: ClipboardEntry) -> some View {
+        let selected = state.selection == .text(entry.id)
+        let colorMatch = entry.parsedColor
+        let tag = colorMatch != nil ? "ЦВЕТ" : (entry.isURL ? (entry.hostLabel ?? "ССЫЛКА") : "ТЕКСТ")
+        return HStack(spacing: 8) {
+            if let c = colorMatch {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color(red: c.r, green: c.g, blue: c.b))
+                    .frame(width: 24, height: 24)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.25), lineWidth: 0.7))
+            } else {
+                Image(systemName: entry.isURL ? "link" : "doc.text")
+                    .font(.system(size: 12))
+                    .foregroundColor(entry.pinned ? m.settingsAccentColor : .secondary)
+                    .frame(width: 24, height: 24)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    if entry.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundColor(m.settingsAccentColor)
+                    }
+                    Text(entry.previewLine)
+                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                        .lineLimit(2)
+                }
+                Text("\(tag) · \(Self.dateFormatter.string(from: entry.capturedAt)) · \(entry.text.count) симв.")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? m.settingsAccentColor.opacity(0.15) : Color.primary.opacity(0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(selected ? m.settingsAccentColor : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7)
+                )
+        )
+        .overlay(
+            UniversalClipDragOverlay(payload: .text(entry.text), previewBadge: tag) {
+                state.selection = .text(entry.id)
+                clip.copyEntry(entry)
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func inspectorPane(texts: [ClipboardEntry], files: [ClipboardFileItem]) -> some View {
+        let selectedFile: ClipboardFileItem? = {
+            if case .file(let p) = state.selection { return files.first(where: { $0.path == p }) }
+            return nil
+        }()
+        let selectedText: ClipboardEntry? = {
+            if case .text(let id) = state.selection { return texts.first(where: { $0.id == id }) }
+            return nil
+        }()
+
+        if let f = selectedFile {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(f.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Spacer()
+                    Text(f.sizeText).font(.system(size: 11.5, design: .monospaced)).foregroundColor(.secondary)
+                }
+
+                if f.isImageFile, let img = clip.thumbnail(for: f.path) ?? NSImage(contentsOfFile: f.path) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Text(f.path)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .textSelection(.enabled)
+                }
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Button(clip.copiedFilePathFlash == f.path ? "Скопировано" : "Копировать") {
+                        clip.copyFileToPasteboard(f)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Button("AirDrop") {
+                        tray.shareURLViaAirDrop(f.url, label: f.name)
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Button("Показать в Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([f.url])
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Spacer()
+
+                    Button("Удалить") {
+                        clip.removeFile(path: f.path)
+                        state.selection = nil
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if let entry = selectedText ?? texts.first {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Запись от \(Self.dateFormatter.string(from: entry.capturedAt))")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(entry.text.count) симв.")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+
+                if let c = entry.parsedColor {
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color(red: c.r, green: c.g, blue: c.b))
+                            .frame(width: 44, height: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.25), lineWidth: 1))
+                        Text(c.hex)
+                            .font(.system(size: 16, weight: .bold, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                }
+
+                ScrollView {
+                    Text(verbatim: entry.text)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.primary.opacity(0.045))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.11), lineWidth: 0.8))
+                )
+
+                HStack(spacing: 8) {
+                    Button(clip.copiedFlashID == entry.id ? "Скопировано" : "Копировать") {
+                        clip.copyEntry(entry)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Button(entry.pinned ? "Открепить" : "Закрепить") {
+                        clip.togglePin(id: entry.id)
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Button("AirDrop") {
+                        tray.shareTextViaAirDrop(entry.text)
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+
+                    Spacer()
+
+                    Button("Удалить") {
+                        clip.removeEntry(id: entry.id)
+                        state.selection = nil
+                    }
+                    .background(PointerCursorArea(.pointingHand))
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            VStack {
+                Spacer()
+                Text("Выберите запись слева, чтобы увидеть полный текст и действия")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

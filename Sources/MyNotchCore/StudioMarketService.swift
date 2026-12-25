@@ -1069,8 +1069,8 @@ public struct DevMarketsWorkspaceView: View {
                 marketTickersRow(scale: s)
             }
 
-            // 3) Быстрые инструменты разработчика и запущенные порты localhost
-            HStack(spacing: 4.5 * s) {
+            // 3) Быстрые инструменты разработчика и запущенные порты localhost (перенос строк при сужении)
+            AdaptiveFlowLayout(hSpacing: 5 * s, vSpacing: 5 * s) {
                 devQuickPill(id: "windows", icon: "rectangle.split.2x1", title: "Окна", scale: s)
                 devQuickPill(id: "processes", icon: "cpu", title: "Процессы", scale: s)
                 devQuickPill(id: "system", icon: "cup.and.saucer.fill", title: "Система", scale: s)
@@ -1094,8 +1094,6 @@ public struct DevMarketsWorkspaceView: View {
                     .background(PointerCursorArea(.pointingHand))
                     .help("Войти в видеозвонок по ссылке из встречи: \(ev.title)")
                 }
-
-                Spacer(minLength: 2)
 
                 ForEach(servers.servers.prefix(2)) { srv in
                     Button {
@@ -1227,11 +1225,11 @@ public struct DevMarketsWorkspaceView: View {
                     .font(.system(size: 11 * s))
                     .foregroundColor(IslandPalette.inkMuted)
                 VStack(alignment: .leading, spacing: 1.5 * s) {
-                    Text("Claude Code, Codex и Antigravity сейчас свободны")
+                    Text("ИИ-агенты сейчас в покое (Antigravity, Claude Code, Codex)")
                         .font(.system(size: 9.5 * s, weight: .semibold))
                         .foregroundColor(IslandPalette.inkSecondary)
                         .lineLimit(1)
-                    Text(m.log.first ?? "Фоновые шаги агентов и запросы ввода появятся здесь автоматически")
+                    Text(m.log.first ?? "Как только агент начнёт шаг или запросит ответ, здесь появятся статус, токены и кнопка «В IDE»")
                         .font(.system(size: 8.5 * s))
                         .foregroundColor(IslandPalette.inkMuted)
                         .lineLimit(1)

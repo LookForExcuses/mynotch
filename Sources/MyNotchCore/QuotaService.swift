@@ -132,9 +132,22 @@ public final class QuotaService: ObservableObject {
             return
         }
 
+        // Не создаём дублей локальных детекторов без пользовательского имени
+        if (provider == .antigravityLocal || provider == .claudeCodeLocal || provider == .codexLocal),
+           trimmedTitle.isEmpty,
+           let existing = accounts.first(where: { $0.provider == provider }) {
+            statusMessage = "\(existing.title): обновляю статистику"
+            refreshAccount(id: existing.id)
+            return
+        }
+
         let accID = "\(provider.rawValue)-\(UUID().uuidString.prefix(8))"
         if provider.requiresAPIKey {
-            _ = QuotaKeychain.save(key: cleanKey, accountID: accID)
+            let saved = QuotaKeychain.save(key: cleanKey, accountID: accID)
+            if !saved {
+                statusMessage = "Не удалось сохранить ключ в Связку ключей macOS"
+                return
+            }
         }
 
         let nowStr = Self.nowTimestamp()
@@ -157,10 +170,28 @@ public final class QuotaService: ObservableObject {
         refreshAccount(id: accID)
     }
 
+    public func adjustManualQuota(id: String, delta: Double) {
+        guard let idx = accounts.firstIndex(where: { $0.id == id }) else { return }
+        accounts[idx].used = max(0, accounts[idx].used + delta)
+        accounts[idx].updatedAt = Self.nowTimestamp()
+        accounts[idx].status = "Обновлено вручную (\(accounts[idx].updatedAt))"
+        saveToDisk()
+        statusMessage = "\(accounts[idx].title): \(accounts[idx].chipText)"
+    }
+
+    public func updateLimit(id: String, newLimit: Double) {
+        guard let idx = accounts.firstIndex(where: { $0.id == id }) else { return }
+        accounts[idx].limit = max(0, newLimit)
+        accounts[idx].updatedAt = Self.nowTimestamp()
+        saveToDisk()
+        statusMessage = "\(accounts[idx].title): лимит обновлён"
+    }
+
     public func remove(id: String) {
         QuotaKeychain.delete(accountID: id)
         accounts.removeAll { $0.id == id }
         saveToDisk()
+        statusMessage = "Аккаунт квоты удалён"
     }
 
     public func refreshAll() {
@@ -196,6 +227,16 @@ public final class QuotaService: ObservableObject {
         let stamp = Self.nowTimestamp()
 
         switch account.provider {
+        case .antigravityLocal:
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity/brain")
+            let since = Date().addingTimeInterval(-30 * 86400)
+            let stats = Self.scanLocalAntigravityTokens(brainDir: dir, since: since)
+            next.used = stats.tokens
+            next.unit = "ток."
+            next.updatedAt = stamp
+            next.status = stats.sessions > 0 ? "30 дн.: \(stats.sessions) сессий" : "Логи ~/.gemini/antigravity/brain готовы"
+            completion(next)
+
         case .claudeCodeLocal:
             let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
             let since = Date().addingTimeInterval(-30 * 86400)
@@ -396,6 +437,47 @@ public final class QuotaService: ObservableObject {
             return (n, cur)
         }
         return nil
+    }
+
+    /// Суммирует реальные токены из локальных сессий Antigravity (`~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`).
+    public static func scanLocalAntigravityTokens(brainDir: URL, since: Date) -> (tokens: Double, sessions: Int) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: brainDir.path),
+              let dirs = try? fm.contentsOfDirectory(
+                at: brainDir,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return (0, 0)
+        }
+
+        var totalTokens: Double = 0
+        var sessionCount = 0
+
+        for sessionDir in dirs {
+            let logURL = sessionDir
+                .appendingPathComponent(".system_generated", isDirectory: true)
+                .appendingPathComponent("logs", isDirectory: true)
+                .appendingPathComponent("transcript.jsonl", isDirectory: false)
+            guard let mtime = (try? fm.attributesOfItem(atPath: logURL.path)[.modificationDate] as? Date),
+                  mtime >= since else {
+                continue
+            }
+            guard let text = try? String(contentsOf: logURL, encoding: .utf8), !text.isEmpty else { continue }
+            var sessionTokens: Double = 0
+            for line in text.split(separator: "\n") where line.contains("_tokens") {
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+                let inp = (obj["input_tokens"] as? NSNumber)?.doubleValue ?? 0
+                let out = (obj["output_tokens"] as? NSNumber)?.doubleValue ?? 0
+                let cache = (obj["cache_read_tokens"] as? NSNumber)?.doubleValue ?? 0
+                sessionTokens += (inp + out + cache)
+            }
+            if sessionTokens > 0 {
+                totalTokens += sessionTokens
+                sessionCount += 1
+            }
+        }
+        return (totalTokens, sessionCount)
     }
 
     /// Суммирует реальные токены из локальных сессий Claude Code (`~/.claude/projects/**/*.jsonl`).

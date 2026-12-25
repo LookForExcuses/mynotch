@@ -642,7 +642,15 @@ public struct MusicStageFullScreenView: View {
                 Color(red: 0.024, green: 0.027, blue: 0.039)
                     .ignoresSafeArea()
 
-                if hasDepthClock, let bg = depth.backgroundImage {
+                if let videoURL = depth.motionVideoURL, !hasDepthClock {
+                    StageVideoLoopView(
+                        url: videoURL,
+                        isPlaying: activePlaying || m.nowPlaying == nil,
+                        slowWhenPaused: true
+                    )
+                    .ignoresSafeArea()
+                    .overlay(Color.black.opacity(0.38).ignoresSafeArea())
+                } else if hasDepthClock, let bg = depth.backgroundImage {
                     Image(nsImage: bg)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
