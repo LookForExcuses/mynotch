@@ -447,6 +447,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: "MyNotch")
         appMenu.addItem(withTitle: "Проверить обновления…", action: #selector(checkUpdatesFromMenu), keyEquivalent: "u")
+        appMenu.addItem(withTitle: "Поддержать разработку (Крипта и Stars)…", action: #selector(openDonateFromMenu), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Telegram автора (@aidevsecopsbot)", action: #selector(openAuthorTelegramFromMenu), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Сайт и блог автора (labsnotes.xyz)", action: #selector(openAuthorBlogFromMenu), keyEquivalent: "")
         appMenu.addItem(withTitle: "Настройки MyNotch…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         appMenu.addItem(withTitle: "Свернуть остров", action: #selector(collapseIslandFromMenu), keyEquivalent: "w")
         appMenu.addItem(.separator())
@@ -583,6 +586,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let donateItem = NSMenuItem(title: "Поддержать проект (Крипта и Stars)…", action: #selector(openDonateFromMenu), keyEquivalent: "")
+        donateItem.target = self
+        menu.addItem(donateItem)
+
+        let linksParent = NSMenuItem(title: "Сайт и соцсети автора", action: nil, keyEquivalent: "")
+        let linksSub = NSMenu(title: "Сайт и соцсети автора")
+        let siteMyNotch = NSMenuItem(title: "Сайт MyNotch (mynotch.vercel.app)", action: #selector(openMyNotchSiteFromMenu), keyEquivalent: "")
+        siteMyNotch.target = self
+        linksSub.addItem(siteMyNotch)
+        let siteBlog = NSMenuItem(title: "Инженерный блог (labsnotes.xyz)", action: #selector(openAuthorBlogFromMenu), keyEquivalent: "")
+        siteBlog.target = self
+        linksSub.addItem(siteBlog)
+        let siteWorkshop = NSMenuItem(title: "Мастерская SYNAPSE (workshop.labsnotes.xyz)", action: #selector(openWorkshopFromMenu), keyEquivalent: "")
+        siteWorkshop.target = self
+        linksSub.addItem(siteWorkshop)
+        linksSub.addItem(.separator())
+        let tgItem = NSMenuItem(title: "Telegram: @aidevsecopsbot", action: #selector(openAuthorTelegramFromMenu), keyEquivalent: "")
+        tgItem.target = self
+        linksSub.addItem(tgItem)
+        let xItem = NSMenuItem(title: "X (Twitter): @ViceBuilder", action: #selector(openAuthorXFromMenu), keyEquivalent: "")
+        xItem.target = self
+        linksSub.addItem(xItem)
+        let ghItem = NSMenuItem(title: "GitHub: @LookForExcuses", action: #selector(openAuthorGitHubFromMenu), keyEquivalent: "")
+        ghItem.target = self
+        linksSub.addItem(ghItem)
+        linksParent.submenu = linksSub
+        menu.addItem(linksParent)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "Выйти из MyNotch", action: #selector(quitFromMenu), keyEquivalent: "q")
@@ -657,6 +688,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func openSettingsFromMenu() {
         showSettings()
+    }
+
+    @objc private func openDonateFromMenu() {
+        SettingsFormState.shared.openSupportSection()
+        showSettings()
+    }
+
+    @objc private func openMyNotchSiteFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.mynotchSite)
+    }
+
+    @objc private func openAuthorBlogFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.blogSite)
+    }
+
+    @objc private func openWorkshopFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.workshopSite)
+    }
+
+    @objc private func openAuthorTelegramFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.telegramFunnel)
+    }
+
+    @objc private func openAuthorXFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.xProfile)
+    }
+
+    @objc private func openAuthorGitHubFromMenu() {
+        NSWorkspace.shared.open(AuthorLinks.githubProfile)
     }
 
     @objc private func quitFromMenu() {
@@ -821,6 +881,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         syncStatusBarItem()
 
         Notifier.setup()
+        QuickLauncherService.shared.onOpenDonateSettings = { [weak self] in
+            self?.openDonateFromMenu()
+        }
         WindowManagerService.shared.startTrackingActiveApps()
         registerHotKey()
         if model.calendarOn { CalendarService.shared.enable() }

@@ -2124,7 +2124,7 @@ run("Canopy & Ambient Refinements: Word Lyrics, Haptic Pomodoro, Agent Metrics, 
     expect(Model.collapsedPanelSize(collapsedWidth: m.collapsedWidth, notchHeight: m.notchH).height <= 60, "collapsed height stays Snowtop-safe (<= 60pt)")
 
     // 7) Конвертер файлов на Полке (JPEG -> PNG, очистка EXIF/GPS, склейка PDF) и мини-док быстрого пуска
-    expect(AppVersion.current == "1.1.0", "AppVersion bumped to 1.1.0")
+    expect(AppVersion.current == "1.1.1", "AppVersion bumped to 1.1.1")
     let exifJPG = tmpDir.appendingPathComponent("camera-shot.jpg")
     let testImg = NSImage(size: NSSize(width: 40, height: 30))
     testImg.lockFocus()
@@ -2180,6 +2180,71 @@ run("Canopy & Ambient Refinements: Word Lyrics, Haptic Pomodoro, Agent Metrics, 
     expect(qlReloaded.apps.first?.name == "DemoTool", "QuickLaunchService persists pinned apps to JSON")
     qlReloaded.removeApp(path: fakeAppBundle.path)
     expect(qlReloaded.apps.isEmpty, "QuickLaunchService removes unpinned app")
+
+    // v1.1.1 Author Links, Crypto Donation Service, QR Generator & Launcher Integration
+    expect(AuthorLinks.telegramFunnel.absoluteString == "https://t.me/aidevsecopsbot", "AuthorLinks exposes Telegram funnel URL")
+    expect(AuthorLinks.blogSite.absoluteString == "https://labsnotes.xyz", "AuthorLinks exposes labsnotes.xyz blog URL")
+    expect(AuthorLinks.mynotchSite.absoluteString == "https://mynotch.vercel.app", "AuthorLinks exposes MyNotch product site URL")
+    expect(AuthorLinks.telegramDonate.absoluteString == "https://t.me/aidevsecopsbot?start=donate_mynotch", "AuthorLinks exposes Telegram donate deep-link")
+
+    for sym in ["heart.fill", "paperplane.fill", "book.closed.fill", "graduationcap.fill", "star.fill", "globe", "arrow.up.right.square"] {
+        expect(NSImage(systemSymbolName: sym, accessibilityDescription: nil) != nil, "SF Symbol \(sym) exists on macOS")
+    }
+
+    let donateCacheDir = tmpDir.appendingPathComponent("donate-cache")
+    let donateSvc = DonationService(cacheDirectory: donateCacheDir)
+    let sampleDonateJSON = """
+    {
+      "ok": true,
+      "telegramStars": {
+        "enabled": true,
+        "botDeepLink": "https://t.me/aidevsecopsbot?start=donate_mynotch"
+      },
+      "wallets": [
+        {
+          "network": "TON",
+          "symbol": "TON / USDT (TON)",
+          "shortTitle": "TON + USDT",
+          "label": "The Open Network",
+          "address": "UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJKZ",
+          "deepLink": "ton://transfer/UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJKZ",
+          "explorerUrl": "https://tonviewer.com/UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJKZ"
+        },
+        {
+          "network": "TRC20",
+          "symbol": "USDT (TRC-20)",
+          "shortTitle": "USDT TRC-20",
+          "label": "TRON",
+          "address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+        }
+      ],
+      "links": [
+        {
+          "provider": "tribute",
+          "title": "Карта РФ (Tribute)",
+          "url": "https://t.me/tribute/app?startapp=synapse"
+        }
+      ],
+      "stats": { "donationsCount": 7 }
+    }
+    """.data(using: .utf8)!
+    expect(donateSvc.applyJSONData(sampleDonateJSON), "DonationService parses live /api/donate JSON")
+    expect(donateSvc.wallets.count == 2 && donateSvc.activeWallet?.network == "TON", "DonationService selects first wallet by default")
+    expect(donateSvc.activeWallet?.qrPayload == "ton://transfer/UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJKZ", "TON wallet prefers ton:// deep-link for QR payload")
+    donateSvc.selectNetwork("TRC20")
+    expect(donateSvc.activeWallet?.network == "TRC20" && donateSvc.activeWallet?.qrPayload == "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "DonationService switches selected network")
+    expect(donateSvc.links.count == 1 && donateSvc.donationsCount == 7, "DonationService parses external links and donation count")
+
+    let qrImage = DonationService.generateQRCodeImage(for: "ton://transfer/UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJKZ", size: 96)
+    expect(qrImage != nil && qrImage!.size.width == 96 && qrImage!.size.height == 96, "DonationService generates crisp 96x96 CoreImage QR code")
+
+    QuickLauncherService.shared.query = "телеграм"
+    expect(QuickLauncherService.shared.results.contains(where: { $0.id == "cmd-open_telegram" }), "Launcher finds author Telegram command")
+    QuickLauncherService.shared.query = "донат"
+    expect(QuickLauncherService.shared.results.contains(where: { $0.id == "cmd-open_donate" }), "Launcher finds crypto donation command")
+    QuickLauncherService.shared.query = "блог"
+    expect(QuickLauncherService.shared.results.contains(where: { $0.id == "cmd-open_blog" }), "Launcher finds author labsnotes.xyz blog command")
+    QuickLauncherService.shared.query = ""
 }
 
 print("\nИтого: \(passed) проверок пройдено, ошибок: \(failed)")

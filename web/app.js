@@ -1256,6 +1256,10 @@
     {
       caption: "Живая сводка входов на сайт, скачиваний и реальных установок на Mac",
       code: "tools/mynotch-stats"
+    },
+    {
+      caption: "Просмотр привязанных крипто-кошельков и сводки донатов из терминала",
+      code: "tools/mynotch-donate config --project mynotch"
     }
   ];
 
@@ -1292,6 +1296,358 @@
     morphLabel(cliCopyLabel, "Скопировано");
     setTimeout(() => morphLabel(cliCopyLabel, "Копировать"), 1800);
   });
+
+  // 6b. Интерактивная панель донатов (ISO-18004 QR SVG V1..V5-L + живой /api/donate)
+  function encodeIsoQrSvg(text, labelText) {
+    const bytes = Array.from(new TextEncoder().encode(String(text || "")));
+    const VERSIONS = [
+      { v: 1, size: 21, dataCw: 19, ecCw: 7, align: [] },
+      { v: 2, size: 25, dataCw: 34, ecCw: 10, align: [6, 18] },
+      { v: 3, size: 29, dataCw: 55, ecCw: 15, align: [6, 22] },
+      { v: 4, size: 33, dataCw: 80, ecCw: 20, align: [6, 26] },
+      { v: 5, size: 37, dataCw: 108, ecCw: 26, align: [6, 30] }
+    ];
+    const spec = VERSIONS.find((s) => bytes.length + 2 <= s.dataCw) || VERSIONS[VERSIONS.length - 1];
+    const payload = bytes.slice(0, spec.dataCw - 2);
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i -= 1) bits.push((val >>> i) & 1);
+    };
+    pushBits(0b0100, 4);
+    pushBits(payload.length, 8);
+    payload.forEach((b) => pushBits(b, 8));
+    const maxBits = spec.dataCw * 8;
+    pushBits(0, Math.min(4, maxBits - bits.length));
+    while (bits.length % 8 !== 0) bits.push(0);
+    const pads = [0xec, 0x11];
+    let pIdx = 0;
+    while (bits.length < maxBits) {
+      pushBits(pads[pIdx % 2], 8);
+      pIdx += 1;
+    }
+    const dataWords = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let w = 0;
+      for (let b = 0; b < 8; b += 1) w = (w << 1) | bits[i + b];
+      dataWords.push(w);
+    }
+
+    // GF(256) poly 0x11d Reed-Solomon EC codewords
+    const gfExp = new Uint8Array(512);
+    const gfLog = new Uint8Array(256);
+    let x = 1;
+    for (let i = 0; i < 255; i += 1) {
+      gfExp[i] = x;
+      gfLog[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (let i = 255; i < 512; i += 1) gfExp[i] = gfExp[i - 255];
+    const gfMul = (a, b) => (a === 0 || b === 0 ? 0 : gfExp[gfLog[a] + gfLog[b]]);
+
+    let gen = [1];
+    for (let i = 0; i < spec.ecCw; i += 1) {
+      const next = new Array(gen.length + 1).fill(0);
+      const factor = gfExp[i];
+      for (let j = 0; j < gen.length; j += 1) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= gfMul(gen[j], factor);
+      }
+      gen = next;
+    }
+    const ec = new Array(spec.ecCw).fill(0);
+    for (const d of dataWords) {
+      const lead = d ^ ec[0];
+      ec.shift();
+      ec.push(0);
+      for (let j = 0; j < spec.ecCw; j += 1) {
+        ec[j] ^= gfMul(gen[j + 1], lead);
+      }
+    }
+    const allWords = dataWords.concat(ec);
+
+    const N = spec.size;
+    const grid = Array.from({ length: N }, () => new Array(N).fill(0));
+    const used = Array.from({ length: N }, () => new Array(N).fill(false));
+    const setMod = (r, c, val) => {
+      if (r >= 0 && r < N && c >= 0 && c < N) {
+        grid[r][c] = val ? 1 : 0;
+        used[r][c] = true;
+      }
+    };
+    const placeFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr += 1) {
+        for (let dc = -1; dc <= 7; dc += 1) {
+          const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const onRing = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const inCore = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          setMod(r0 + dr, c0 + dc, inOuter && (onRing || inCore));
+        }
+      }
+    };
+    placeFinder(0, 0);
+    placeFinder(0, N - 7);
+    placeFinder(N - 7, 0);
+
+    if (spec.align.length === 2) {
+      const ar = spec.align[1];
+      const ac = spec.align[1];
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          const onEdge = Math.abs(dr) === 2 || Math.abs(dc) === 2;
+          setMod(ar + dr, ac + dc, onEdge || (dr === 0 && dc === 0));
+        }
+      }
+    }
+
+    for (let i = 8; i < N - 8; i += 1) {
+      if (!used[6][i]) setMod(6, i, i % 2 === 0);
+      if (!used[i][6]) setMod(i, 6, i % 2 === 0);
+    }
+    setMod(N - 8, 8, 1);
+
+    // Резервируем биты формата (EC Level L = 01, Mask 0 = 000 -> BCH 0x77c4)
+    const fmt = 0x77c4;
+    const fmtBit = (i) => (fmt >>> i) & 1;
+    const fmtCoordsA = [
+      [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+      [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+    ];
+    fmtCoordsA.forEach(([r, c], idx) => setMod(r, c, fmtBit(14 - idx)));
+    for (let i = 0; i < 7; i += 1) setMod(N - 1 - i, 8, fmtBit(14 - i));
+    for (let i = 7; i < 15; i += 1) setMod(8, N - 15 + i, fmtBit(14 - i));
+
+    let bitPtr = 0;
+    const totalStreamBits = allWords.length * 8;
+    let upward = true;
+    for (let col = N - 1; col >= 1; col -= 2) {
+      if (col === 6) col -= 1;
+      for (let step = 0; step < N; step += 1) {
+        const r = upward ? N - 1 - step : step;
+        for (let dc = 0; dc < 2; dc += 1) {
+          const c = col - dc;
+          if (!used[r][c]) {
+            let bit = 0;
+            if (bitPtr < totalStreamBits) {
+              const w = allWords[bitPtr >>> 3];
+              bit = (w >>> (7 - (bitPtr & 7))) & 1;
+              bitPtr += 1;
+            }
+            if ((r + c) % 2 === 0) bit ^= 1;
+            grid[r][c] = bit;
+          }
+        }
+      }
+      upward = !upward;
+    }
+
+    const pad = 2;
+    const dim = N + pad * 2;
+    let dPath = "";
+    for (let r = 0; r < N; r += 1) {
+      for (let c = 0; c < N; c += 1) {
+        if (grid[r][c]) dPath += `M${c + pad} ${r + pad}h1v1h-1z`;
+      }
+    }
+    const safeLabel = String(labelText || "QR-код доната").replace(/"/g, "");
+    return `<svg viewBox="0 0 ${dim} ${dim}" width="108" height="108" role="img" aria-label="${safeLabel}" shape-rendering="crispEdges"><rect width="${dim}" height="${dim}" fill="#ffffff"/><path d="${dPath}" fill="#0b0d10"/></svg>`;
+  }
+
+  const donateNetTabs = Array.from(document.querySelectorAll(".donate-net-tab"));
+  const donateQrWrap = document.getElementById("donate-qr-wrap");
+  const donateHeading = document.getElementById("donate-method-heading");
+  const donateNote = document.getElementById("donate-method-note");
+  const donateAddrCode = document.getElementById("donate-address-code");
+  const donateCopyBtn = document.getElementById("donate-copy-btn");
+  const donateOpenLink = document.getElementById("donate-open-link");
+  const donateExplorerLink = document.getElementById("donate-explorer-link");
+  const donateRefreshBtn = document.getElementById("donate-refresh-btn");
+  const donateStatusLine = document.getElementById("donate-status-line");
+  const donateTgPrimary = document.getElementById("donate-tg-primary");
+  const donateExtLinks = document.getElementById("donate-external-links");
+
+  const NET_DESCRIPTIONS = {
+    TON: "The Open Network: нативный TON и Jetton USDT (0% комиссии, авто-трекинг каждые 2 минуты).",
+    TRC20: "Сеть TRON: переводы в USDT (TRC-20) и TRX с автоматическим уведомлением автора.",
+    ERC20: "EVM-сети (Ethereum, Base, Arbitrum): переводы в ETH, USDT и USDC.",
+    SOL: "Сеть Solana Mainnet: быстрые переводы в SOL с авто-трекингом транзакций.",
+    BTC: "Сеть Bitcoin Mainnet: прямые переводы в BTC без посредников."
+  };
+
+  let donateState = {
+    botDeepLink: "https://t.me/aidevsecopsbot?start=donate_mynotch",
+    selectedNet: "STARS",
+    walletsByNet: {},
+    links: [],
+    loading: false,
+    errorText: ""
+  };
+
+  function findConfiguredWallet(netKey) {
+    if (donateState.walletsByNet[netKey]) return donateState.walletsByNet[netKey];
+    if (netKey === "ERC20") {
+      return donateState.walletsByNet.BASE || donateState.walletsByNet.ARB || null;
+    }
+    return null;
+  }
+
+  function renderDonatePanel() {
+    if (!donateQrWrap) return;
+    const net = donateState.selectedNet;
+    donateNetTabs.forEach((btn) => {
+      const sel = btn.dataset.net === net;
+      btn.classList.toggle("is-active", sel);
+      btn.setAttribute("aria-selected", String(sel));
+      btn.setAttribute("tabindex", sel ? "0" : "-1");
+    });
+
+    if (donateTgPrimary) {
+      donateTgPrimary.href = donateState.botDeepLink;
+    }
+
+    if (donateExtLinks) {
+      donateExtLinks.innerHTML = "";
+      if (donateState.links.length > 0) {
+        donateState.links.forEach((lnk) => {
+          const a = document.createElement("a");
+          a.className = "ghost-btn author-link-pill";
+          a.href = lnk.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = lnk.title;
+          donateExtLinks.appendChild(a);
+        });
+        donateExtLinks.hidden = false;
+      } else {
+        donateExtLinks.hidden = true;
+      }
+    }
+
+    if (net === "STARS") {
+      donateHeading.textContent = "Telegram Stars и бот донатов (@aidevsecopsbot)";
+      donateNote.textContent = "Оплата 50, 150, 500 или 1500 Stars в 1 тап внутри Telegram, а также выдача крипто-реквизитов с автоматическим отслеживанием транзакций каждые 2 минуты.";
+      donateAddrCode.textContent = donateState.botDeepLink;
+      donateCopyBtn.textContent = "Скопировать ссылку";
+      donateCopyBtn.dataset.copyValue = donateState.botDeepLink;
+      donateOpenLink.textContent = "Открыть в Telegram";
+      donateOpenLink.href = donateState.botDeepLink;
+      donateExplorerLink.hidden = true;
+      donateQrWrap.innerHTML = encodeIsoQrSvg(donateState.botDeepLink, "QR-код Telegram донат-бота");
+      return;
+    }
+
+    const wallet = findConfiguredWallet(net);
+    if (wallet) {
+      donateHeading.textContent = `${wallet.label} · ${wallet.symbol}`;
+      donateNote.textContent = NET_DESCRIPTIONS[net] || "Прямой крипто-перевод с автоматическим отслеживанием входящей транзакции.";
+      donateAddrCode.textContent = wallet.address;
+      donateCopyBtn.textContent = "Скопировать адрес";
+      donateCopyBtn.dataset.copyValue = wallet.address;
+      if (wallet.deepLink) {
+        donateOpenLink.textContent = "Открыть в кошельке";
+        donateOpenLink.href = wallet.deepLink;
+      } else {
+        donateOpenLink.textContent = "Открыть в боте";
+        donateOpenLink.href = donateState.botDeepLink;
+      }
+      if (wallet.explorerUrl) {
+        donateExplorerLink.href = wallet.explorerUrl;
+        donateExplorerLink.hidden = false;
+      } else {
+        donateExplorerLink.hidden = true;
+      }
+      donateQrWrap.innerHTML = encodeIsoQrSvg(wallet.deepLink || wallet.address, `QR-код кошелька ${wallet.network}`);
+    } else {
+      donateHeading.textContent = `Сеть ${net}: выдача адреса через @aidevsecopsbot`;
+      donateNote.textContent = donateState.loading
+        ? "Загружаю актуальные крипто-реквизиты с сервера..."
+        : (donateState.errorText || `${NET_DESCRIPTIONS[net] || ""} Откройте @aidevsecopsbot для мгновенной оплаты Stars или получения актуального адреса сети.`);
+      donateAddrCode.textContent = donateState.botDeepLink;
+      donateCopyBtn.textContent = "Скопировать ссылку бота";
+      donateCopyBtn.dataset.copyValue = donateState.botDeepLink;
+      donateOpenLink.textContent = "Открыть @aidevsecopsbot";
+      donateOpenLink.href = donateState.botDeepLink;
+      donateExplorerLink.hidden = true;
+      donateQrWrap.innerHTML = encodeIsoQrSvg(donateState.botDeepLink, "QR-код донат-бота в Telegram");
+    }
+  }
+
+  async function fetchDonateConfig(manual = false) {
+    if (!donateQrWrap) return;
+    donateState.loading = true;
+    donateState.errorText = "";
+    if (manual && donateStatusLine) donateStatusLine.textContent = "Обновляю реквизиты...";
+    renderDonatePanel();
+    try {
+      const res = await fetch("/api/donate?project=mynotch", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.ok) {
+        const map = {};
+        (data.wallets || []).forEach((w) => {
+          if (w && w.network && w.address) map[w.network] = w;
+        });
+        donateState.walletsByNet = map;
+        donateState.links = Array.isArray(data.links) ? data.links : [];
+        if (data.telegramStars && data.telegramStars.botDeepLink) {
+          donateState.botDeepLink = data.telegramStars.botDeepLink;
+        }
+        if (manual && donateStatusLine) {
+          const cnt = Object.keys(map).length;
+          donateStatusLine.textContent = cnt > 0 ? `Загружено сетей: ${cnt}` : "Активен приём через @aidevsecopsbot";
+        }
+      }
+    } catch (_) {
+      donateState.errorText = "Локальный стенд или сервер реквизитов недоступен: используйте прямую кнопку @aidevsecopsbot.";
+      if (manual && donateStatusLine) {
+        donateStatusLine.textContent = "Доступен прямой переход в @aidevsecopsbot";
+      }
+    } finally {
+      donateState.loading = false;
+      renderDonatePanel();
+    }
+  }
+
+  if (donateQrWrap) {
+    donateNetTabs.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        donateState.selectedNet = btn.dataset.net || "STARS";
+        if (donateStatusLine) donateStatusLine.textContent = "";
+        renderDonatePanel();
+      });
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const delta = e.key === "ArrowRight" ? 1 : -1;
+          const nextIdx = (idx + delta + donateNetTabs.length) % donateNetTabs.length;
+          const nextBtn = donateNetTabs[nextIdx];
+          donateState.selectedNet = nextBtn.dataset.net || "STARS";
+          renderDonatePanel();
+          nextBtn.focus();
+        }
+      });
+    });
+
+    if (donateCopyBtn) {
+      donateCopyBtn.addEventListener("click", async () => {
+        const val = donateCopyBtn.dataset.copyValue || donateState.botDeepLink;
+        await copyToClipboard(val);
+        if (donateStatusLine) donateStatusLine.textContent = "Скопировано в буфер обмена";
+        setTimeout(() => {
+          if (donateStatusLine && donateStatusLine.textContent === "Скопировано в буфер обмена") {
+            donateStatusLine.textContent = "";
+          }
+        }, 2000);
+      });
+    }
+
+    if (donateRefreshBtn) {
+      donateRefreshBtn.addEventListener("click", () => fetchDonateConfig(true));
+    }
+
+    renderDonatePanel();
+    fetchDonateConfig(false);
+  }
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {

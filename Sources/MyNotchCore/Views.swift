@@ -3625,7 +3625,14 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 public final class SettingsFormState: ObservableObject {
+    public static let shared = SettingsFormState()
+
     @Published public var tab: SettingsTab = .appearance
+
+    public func openSupportSection() {
+        tab = .system
+        DonationService.shared.refreshIfNeeded(force: false)
+    }
 
     // Подписки
     @Published public var name = ""
@@ -3678,7 +3685,7 @@ public struct Card<Content: View>: View {
 
 public struct SettingsView: View {
     @ObservedObject var m: Model
-    @StateObject var d = SettingsFormState()
+    @ObservedObject var d = SettingsFormState.shared
     @ObservedObject var devices = DevicesService.shared
     @ObservedObject var calendar = CalendarService.shared
     @ObservedObject var pomo = PomodoroService.shared
@@ -3691,6 +3698,7 @@ public struct SettingsView: View {
     @ObservedObject var winMgr = WindowManagerService.shared
     @ObservedObject var gameDetector = FullscreenGameDetector.shared
     @ObservedObject var depth = StageDepthMaskService.shared
+    @ObservedObject var donations = DonationService.shared
 
     public init(m: Model) { self.m = m }
 
@@ -3754,6 +3762,13 @@ public struct SettingsView: View {
                     .disabled(updater.installing || updater.checking)
                     .help("Проверить выход новой сборки на GitHub и CDN и автоматически обновить MyNotch.app в 1 клик")
 
+                    Button {
+                        d.openSupportSection()
+                    } label: {
+                        Label("Поддержать", systemImage: "heart.fill")
+                    }
+                    .help("Поддержать открытую разработку MyNotch (крипта TON, USDT, SOL, BTC и Telegram Stars)")
+
                     Button(m.islandHidden ? "Вернуть остров" : (m.pinned ? "Открепить остров" : "Показать остров")) {
                         m.handlePrimaryIslandButton(fullscreenOrGameActive: gameDetector.isFullscreenOrGameActive)
                     }
@@ -3761,6 +3776,19 @@ public struct SettingsView: View {
                         NSApp.terminate(nil)
                     }
                     .help("Полностью закрыть MyNotch (⌘Q)")
+                }
+
+                HStack(spacing: 10) {
+                    Text("Олег Гапонов:")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+
+                    authorQuickLinkButton(title: "Сайт MyNotch", icon: "globe", url: AuthorLinks.mynotchSite)
+                    authorQuickLinkButton(title: "Блог labsnotes.xyz", icon: "book.closed.fill", url: AuthorLinks.blogSite)
+                    authorQuickLinkButton(title: "Telegram", icon: "paperplane.fill", url: AuthorLinks.telegramFunnel)
+                    authorQuickLinkButton(title: "X (@ViceBuilder)", icon: "arrow.up.right.square", url: AuthorLinks.xProfile)
+                    authorQuickLinkButton(title: "GitHub", icon: "chevron.left.forwardslash.chevron.right", url: AuthorLinks.githubProfile)
+                    Spacer()
                 }
 
                 Picker("", selection: $d.tab) {
@@ -4861,8 +4889,247 @@ public struct SettingsView: View {
 
     // MARK: Tab 4 - System & Agents
 
+    private func authorQuickLinkButton(title: String, icon: String, url: URL) -> some View {
+        Button {
+            NSWorkspace.shared.open(url)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    )
+            )
+            .background(PointerCursorArea(.pointingHand))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var authorAndSupportCard: some View {
+        Card("Автор, сайты, Telegram и поддержка проекта (Донаты и Крипта)") {
+            Text("MyNotch выходит бесплатно с открытым кодом (MIT) и без платных подписок. Здесь собраны прямые ссылки автора и способы поддержать дальнейшую разработку.")
+                .font(.system(size: 11.5))
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.telegramFunnel)
+                } label: {
+                    Label("Telegram (@aidevsecopsbot)", systemImage: "paperplane.fill")
+                }
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.mynotchSite)
+                } label: {
+                    Label("Сайт MyNotch", systemImage: "globe")
+                }
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.blogSite)
+                } label: {
+                    Label("Блог labsnotes.xyz", systemImage: "book.closed.fill")
+                }
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.workshopSite)
+                } label: {
+                    Label("Мастерская SYNAPSE", systemImage: "graduationcap.fill")
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.xProfile)
+                } label: {
+                    Label("X (@ViceBuilder)", systemImage: "arrow.up.right.square")
+                }
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.youtubeChannel)
+                } label: {
+                    Label("YouTube: SYNAPSE", systemImage: "play.rectangle.fill")
+                }
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.githubProfile)
+                } label: {
+                    Label("GitHub (@LookForExcuses)", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(donations.botDonateURL)
+                } label: {
+                    Label("Поддержать в Telegram (Stars и Крипта)", systemImage: "star.fill")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    NSWorkspace.shared.open(AuthorLinks.supportPage)
+                } label: {
+                    Label("Страница донатов на сайте", systemImage: "heart.fill")
+                }
+
+                Button(donations.loadState == .loading ? "Обновляю…" : "Обновить реквизиты") {
+                    donations.refreshIfNeeded(force: true)
+                }
+                .disabled(donations.loadState == .loading)
+
+                Spacer()
+                if donations.donationsCount > 0 {
+                    Text("Поддержали: \(donations.donationsCount)")
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if !donations.links.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(donations.links) { item in
+                        if let u = URL(string: item.url) {
+                            Button(item.title) {
+                                NSWorkspace.shared.open(u)
+                            }
+                        }
+                    }
+                }
+            }
+
+            switch donations.loadState {
+            case .loading where donations.wallets.isEmpty:
+                Text("Загружаю актуальные крипто-реквизиты (TON, USDT TRC-20, ETH/Base, SOL, BTC)…")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+
+            case .error(let msg) where donations.wallets.isEmpty:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(msg)
+                        .font(.footnote)
+                        .foregroundColor(.orange)
+                    HStack(spacing: 8) {
+                        Button("Повторить загрузку") {
+                            donations.refreshIfNeeded(force: true)
+                        }
+                        Button("Открыть донат-бота в Telegram") {
+                            NSWorkspace.shared.open(donations.botDonateURL)
+                        }
+                    }
+                }
+
+            default:
+                if !donations.wallets.isEmpty, let active = donations.activeWallet {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            ForEach(donations.wallets) { w in
+                                let isSel = w.network == active.network
+                                Button {
+                                    donations.selectNetwork(w.network)
+                                } label: {
+                                    Text(w.shortTitle)
+                                        .font(.system(size: 11, weight: isSel ? .semibold : .regular))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(isSel ? m.settingsAccentColor.opacity(0.16) : Color.primary.opacity(0.05))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                        .stroke(isSel ? m.settingsAccentColor : Color.primary.opacity(0.13), lineWidth: isSel ? 1.3 : 0.75)
+                                                )
+                                        )
+                                        .background(PointerCursorArea(.pointingHand))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        HStack(alignment: .top, spacing: 12) {
+                            if let qr = DonationService.generateQRCodeImage(for: active.qrPayload, size: 96) {
+                                Image(nsImage: qr)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .frame(width: 96, height: 96)
+                                    .padding(6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.white)
+                                    )
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(active.label) · \(active.symbol)")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(verbatim: active.address)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.primary.opacity(0.06))
+                                    )
+                                HStack(spacing: 8) {
+                                    let copied = donations.copiedFeedbackNetwork == active.network
+                                    Button(copied ? "✓ Адрес скопирован" : "Скопировать адрес") {
+                                        donations.copyAddress(active)
+                                    }
+                                    if let dl = active.deepLink, let dlURL = URL(string: dl) {
+                                        Button("Открыть в кошельке") {
+                                            NSWorkspace.shared.open(dlURL)
+                                        }
+                                    }
+                                    if let exp = active.explorerUrl, let expURL = URL(string: exp) {
+                                        Button("Эксплорер") {
+                                            NSWorkspace.shared.open(expURL)
+                                        }
+                                    }
+                                }
+                                Text("Бот-трекер проверяет поступления каждые 2 минуты и автоматически уведомляет автора.")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: 12) {
+                        if let qr = DonationService.generateQRCodeImage(for: donations.botDonateURL.absoluteString, size: 84) {
+                            Image(nsImage: qr)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: 84, height: 84)
+                                .padding(5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.white)
+                                )
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Крипта (TON, USDT TRC-20, ETH / Base, SOL, BTC) и Telegram Stars")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("Нажмите «Поддержать в Telegram» или наведите камеру телефона на QR: в @aidevsecopsbot доступна оплата Telegram Stars в 1 тап и актуальные крипто-реквизиты с авто-трекингом.")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            donations.refreshIfNeeded(force: false)
+        }
+    }
+
     private var systemTab: some View {
         Group {
+            authorAndSupportCard
+
             Card("Резервная копия и обновления") {
                 HStack {
                     Button("Экспорт настроек в JSON…") { exportBackup() }

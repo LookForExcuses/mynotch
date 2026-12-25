@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 public enum AppVersion {
-    public static let current = "1.1.0"
+    public static let current = "1.1.1"
 
     /// Сравнивает семантические версии вида "v0.3.0" / "0.2.1". Возвращает true, если `remote` новее `local`.
     public static func isNewer(remote: String, than local: String) -> Bool {

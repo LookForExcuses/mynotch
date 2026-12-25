@@ -12,6 +12,10 @@
     {
       "source": "/api/stats",
       "destination": "https://mynotch-telemetry.dertyrkchannel.workers.dev/stats"
+    },
+    {
+      "source": "/api/donate",
+      "destination": "https://tg-donation-tracker.dertyrkchannel.workers.dev/api/donate"
     }
   ],
   "headers": [
@@ -35,6 +39,13 @@
       "headers": [
         { "key": "Content-Type", "value": "application/json; charset=utf-8" },
         { "key": "Cache-Control", "value": "public, max-age=60" }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=300" }
       ]
     }
   ]

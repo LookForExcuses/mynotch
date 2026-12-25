@@ -1,7 +1,7 @@
 {
-  "tag_name": "v1.1.0",
-  "version": "1.1.0",
+  "tag_name": "v1.1.1",
+  "version": "1.1.1",
   "zip_url": "https://mynotch.vercel.app/downloads/MyNotch.zip",
-  "sha256": "419eddfeca1c5d408dbb25be7a9196e1923f38f56cdf46abba490cd5b022c264",
-  "summary": "MyNotch v1.1.0: конвертер HEIC/WebP в PNG, очистка EXIF/GPS и склейка PDF на Полке, мини-док программ в Пульте, пословная лирика и Stage Mode с эффектом глубины Vision, метрики токенов ИИ-агентов, скругление углов экрана и новое видео 60 FPS"
+  "sha256": "676bc89f1068c48d88aac825abdea0b5038713171179787a175300fa616201bb",
+  "summary": "MyNotch v1.1.1: прямые ссылки на блог labsnotes.xyz и Telegram @aidevsecopsbot в меню, настройках и лаунчере ⌥Space, крипто-донаты (TON, USDT TRC-20, ETH/Base, SOL, BTC) с QR-кодами и Telegram Stars, каталог llms.txt для ИИ-агентов"
 }

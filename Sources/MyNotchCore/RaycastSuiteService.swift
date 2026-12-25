@@ -943,6 +943,7 @@ public final class QuickLauncherService: ObservableObject {
     @Published public var results: [LauncherResultItem] = []
     @Published public var selectedIndex: Int = 0
     @Published public var lastFeedback: String = ""
+    public var onOpenDonateSettings: (() -> Void)?
 
     private struct IndexedApp: Equatable {
         let name: String
@@ -1055,6 +1056,10 @@ public final class QuickLauncherService: ObservableObject {
         ("eject_disks", "Извлечь все внешние диски и флешки", "извлечь диски флешка eject unmount volumes", "eject.fill"),
         ("copy_ip", "Скопировать мой локальный IP-адрес", "ip адрес сеть wifi local network", "network"),
         ("lock_screen", "Заблокировать экран Mac", "блок экран lock screen sleep", "lock.fill"),
+        ("open_telegram", "Открыть Telegram автора (@aidevsecopsbot)", "telegram тг телеграм канал бот олег synapse aidevsecopsbot", "paperplane.fill"),
+        ("open_blog", "Открыть инженерный блог автора (labsnotes.xyz)", "сайт блог labsnotes labnotes статьи олег web", "book.closed.fill"),
+        ("open_mynotch_site", "Открыть сайт MyNotch (mynotch.vercel.app)", "mynotch сайт обзор документация web", "globe"),
+        ("open_donate", "Поддержать разработку (Крипта TON / USDT / BTC / SOL и Stars)", "донат donate поддержать крипта пожертвование ton usdt sol btc stars", "heart.fill"),
     ]
 
     public func recomputeResults() {
@@ -1232,18 +1237,48 @@ public final class QuickLauncherService: ObservableObject {
         case .systemCommand(let cmdID):
             let sys = SystemCommandsService.shared
             switch cmdID {
-            case "caffeinate": sys.toggleCaffeinateQuick()
-            case "empty_trash": _ = sys.emptyTrash()
-            case "desktop_icons": sys.toggleDesktopIcons()
-            case "dark_mode": sys.toggleSystemAppearance()
-            case "eject_disks": sys.ejectExternalDisks()
-            case "copy_ip": _ = sys.copyLocalIP()
-            case "lock_screen": sys.lockScreen()
-            default: break
+            case "caffeinate":
+                sys.toggleCaffeinateQuick()
+                lastFeedback = sys.lastCommandFeedback
+            case "empty_trash":
+                _ = sys.emptyTrash()
+                lastFeedback = sys.lastCommandFeedback
+            case "desktop_icons":
+                sys.toggleDesktopIcons()
+                lastFeedback = sys.lastCommandFeedback
+            case "dark_mode":
+                sys.toggleSystemAppearance()
+                lastFeedback = sys.lastCommandFeedback
+            case "eject_disks":
+                sys.ejectExternalDisks()
+                lastFeedback = sys.lastCommandFeedback
+            case "copy_ip":
+                _ = sys.copyLocalIP()
+                lastFeedback = sys.lastCommandFeedback
+            case "lock_screen":
+                sys.lockScreen()
+                lastFeedback = sys.lastCommandFeedback
+            case "open_telegram":
+                NSWorkspace.shared.open(AuthorLinks.telegramFunnel)
+                lastFeedback = "Открыт Telegram (@aidevsecopsbot)"
+            case "open_blog":
+                NSWorkspace.shared.open(AuthorLinks.blogSite)
+                lastFeedback = "Открыт блог labsnotes.xyz"
+            case "open_mynotch_site":
+                NSWorkspace.shared.open(AuthorLinks.mynotchSite)
+                lastFeedback = "Открыт сайт mynotch.vercel.app"
+            case "open_donate":
+                if let cb = onOpenDonateSettings {
+                    cb()
+                } else {
+                    NSWorkspace.shared.open(AuthorLinks.telegramDonate)
+                }
+                lastFeedback = "Открыто окно поддержки проекта"
+            default:
+                break
             }
-            lastFeedback = sys.lastCommandFeedback
             query = ""
-            return cmdID == "lock_screen"
+            return ["lock_screen", "open_telegram", "open_blog", "open_mynotch_site", "open_donate"].contains(cmdID)
         }
     }
 

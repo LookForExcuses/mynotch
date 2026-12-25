@@ -9,9 +9,20 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 
 class WebSiteQualityTests(unittest.TestCase):
     def test_no_em_dashes_in_web_assets(self):
-        for name in ("index.html", "styles.css", "app.js", "version.json"):
+        for name in ("index.html", "styles.css", "app.js", "version.json", "llms.txt"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("\u2014", text, f"Found forbidden em dash in {name}")
+
+    def test_support_section_author_links_and_llms_txt(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="support"', html)
+        self.assertIn("https://labsnotes.xyz", html)
+        self.assertIn("https://t.me/aidevsecopsbot?start=donate_mynotch", html)
+        llms = (WEB / "llms.txt").read_text(encoding="utf-8")
+        self.assertIn("LookForExcuses/mynotch", llms)
+        self.assertIn("LookForExcuses/snowtop", llms)
+        self.assertIn("LookForExcuses/macwalls", llms)
+        self.assertIn("LookForExcuses/siliconfit", llms)
 
     def test_version_json_manifest_matches_zip_and_html(self):
         manifest_path = WEB / "version.json"

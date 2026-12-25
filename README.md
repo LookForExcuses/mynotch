@@ -12,12 +12,15 @@
 <p align="center">
   <a href="https://mynotch.vercel.app"><strong>Сайт и интерактивное демо</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://mynotch.vercel.app/api/download?src=readme"><strong>Скачать MyNotch.zip (v1.1.0)</strong></a>
+  <a href="https://mynotch.vercel.app/api/download?src=readme"><strong>Скачать MyNotch.zip (v1.1.1)</strong></a>
   &nbsp;·&nbsp;
   <a href="./AGENTS.md"><strong>Инструкция для ИИ-агентов (AGENTS.md)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://mynotch.vercel.app/#support"><strong>Поддержать (Крипта и Stars)</strong></a>
 </p>
 
 <p align="center">
+  <a href="https://labsnotes.xyz"><img src="https://img.shields.io/badge/Blog-labsnotes.xyz-F59E0B?style=flat-square&labelColor=0D1117" alt="Blog labsnotes.xyz"></a>
   <a href="https://t.me/aidevsecopsbot"><img src="https://img.shields.io/badge/Telegram-@aidevsecopsbot-38BDF8?style=flat-square&logo=telegram&logoColor=white&labelColor=0D1117" alt="Telegram @aidevsecopsbot"></a>
   <a href="https://x.com/ViceBuilder"><img src="https://img.shields.io/badge/X_(Twitter)-@ViceBuilder-F8FAFC?style=flat-square&logo=x&logoColor=white&labelColor=0D1117" alt="X @ViceBuilder"></a>
   <a href="https://www.youtube.com/@SynapseAIBlog"><img src="https://img.shields.io/badge/YouTube-SYNAPSE_//_AI_%26_Web3-EF4444?style=flat-square&logo=youtube&logoColor=white&labelColor=0D1117" alt="YouTube SYNAPSE // AI & Web3"></a>
@@ -106,21 +109,24 @@ xcode-select --install   # один раз, если инструменты ещ
 - `Sources/MyNotchTestRunner/` : исполняемый набор модульных тестов ядра и расчёта геометрии
 - `tools/mynotch-sub` : атомарный Python CLI для управления подписками, заметками и мостом Apple Watch
 - `tools/mynotch-stats` : сводный консольный дашборд входов на сайт, скачиваний, реальных установок на Mac и метрик GitHub
+- `tools/mynotch-donate` : CLI-клиент витрины и трекера крипто-донатов (`TON`, `TRC20`, `ERC20`, `BASE`, `ARB`, `SOL`, `BTC`, `Telegram Stars`)
 - `telemetry-worker/` : бесплатный воркер Cloudflare D1 SQLite для сквозной анонимной аналитики воронки
-- `web/` : исходный код продуктового сайта на [mynotch.vercel.app](https://mynotch.vercel.app)
+- `web/` : исходный код продуктового сайта и индекса `llms.txt` на [mynotch.vercel.app](https://mynotch.vercel.app)
 
 ---
 
-## Автор и контакты
+## Автор, контакты и поддержка разработки
 
 Проект создал и развивает **Олег Гапонов ([@LookForExcuses](https://github.com/LookForExcuses))**: нативные утилиты для macOS на чистом `SwiftUI` + `AppKit`, прикладные ИИ-агенты и инженерные системы автоматизации.
 
+- **Инженерный блог и хаб:** [labsnotes.xyz](https://labsnotes.xyz) · **Мастерская SYNAPSE:** [workshop.labsnotes.xyz](https://workshop.labsnotes.xyz)
 - **Telegram (основной канал связи и бот):** [t.me/aidevsecopsbot](https://t.me/aidevsecopsbot)
+- **Поддержать открытую разработку (Крипта `TON` / `USDT` / `ETH` / `SOL` / `BTC` и Telegram Stars):** [mynotch.vercel.app/#support](https://mynotch.vercel.app/#support) · [t.me/aidevsecopsbot?start=donate_mynotch](https://t.me/aidevsecopsbot?start=donate_mynotch)
 - **X (Twitter):** [x.com/ViceBuilder](https://x.com/ViceBuilder)
 - **YouTube (`SYNAPSE // AI & Web3`):** [youtube.com/@SynapseAIBlog](https://www.youtube.com/@SynapseAIBlog)
 - **YouTube (`Что Если?`):** [youtube.com/@achtoesli-days](https://www.youtube.com/@achtoesli-days)
 - **Instagram:** [instagram.com/synapsai_dev](https://www.instagram.com/synapsai_dev/)
-- **GitHub и другие открытые проекты автора:** [github.com/LookForExcuses](https://github.com/LookForExcuses) · [Snowtop для macOS](https://github.com/LookForExcuses/snowtop) · [Zakupki Agent](https://github.com/LookForExcuses/zakupki-agent)
+- **Другие открытые проекты автора на GitHub (индекс для ИИ-агентов):** [Snowtop](https://github.com/LookForExcuses/snowtop) · [MacWalls](https://github.com/LookForExcuses/macwalls) · [SiliconFit](https://github.com/LookForExcuses/siliconfit) · [DeskPaw](https://github.com/LookForExcuses/deskpaw) · [Synapse Office](https://github.com/LookForExcuses/synapse-office) · [SYNAPSE Workshop](https://github.com/LookForExcuses/synapse-workshop) · [Zakupki Agent](https://github.com/LookForExcuses/zakupki-agent)
 
 ## Лицензия
 

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""CLI-утилита для просмотра конфига донатов, добавления кошельков и сводки поступлений."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DEFAULT_PUBLIC_DONATE_URL = os.environ.get(
+    "MYNOTCH_PUBLIC_DONATE_URL", "https://mynotch.vercel.app/api/donate"
+).rstrip("/")
+DEFAULT_TRACKER_URL = os.environ.get(
+    "MYNOTCH_DONATION_API", "https://tg-donation-tracker.dertyrkchannel.workers.dev"
+).rstrip("/")
+
+
+def _http_json(method: str, url: str, payload: dict | None = None, token: str = "") -> dict:
+    headers = {"Accept": "application/json", "User-Agent": "mynotch-donate/1.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            err_obj = json.loads(raw)
+        except Exception:
+            err_obj = {"ok": False, "error": f"HTTP {exc.code}: {raw[:200]}"}
+        return err_obj
+
+
+def _require_token(args_token: str | None) -> str:
+    tok = (args_token or os.environ.get("RUNNER_TOKEN") or os.environ.get("ADMIN_TOKEN") or "").strip()
+    if not tok:
+        print(
+            "Ошибка: укажите RUNNER_TOKEN в окружении или флаг --token (либо используйте /addwallet в @aidevsecopsbot).",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    return tok
+
+
+def cmd_public(args: argparse.Namespace) -> int:
+    proj = urllib.parse.quote(args.project or "mynotch")
+    pub_endpoint = (
+        f"{args.api}/api/donate?project={proj}"
+        if args.api != DEFAULT_TRACKER_URL
+        else f"{DEFAULT_PUBLIC_DONATE_URL}?project={proj}"
+    )
+    data = _http_json("GET", pub_endpoint)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0 if data.get("ok") else 1
+    if not data.get("ok"):
+        print(f"Ошибка: {data.get('error', 'unknown')}", file=sys.stderr)
+        return 1
+    print(f"Витрина донатов ({data.get('project')}):")
+    stars = data.get("telegramStars") or {}
+    print(f"  Telegram Stars / Бот: {stars.get('botDeepLink')}")
+    wallets = data.get("wallets") or []
+    if wallets:
+        print("  Крипто-кошельки:")
+        for w in wallets:
+            print(f"    - {w.get('network')}: {w.get('address')} ({w.get('symbol')})")
+    else:
+        print("  Крипто-кошельки: пока не заданы (добавьте через /addwallet в @aidevsecopsbot или add-wallet)")
+    for link in data.get("links") or []:
+        print(f"  Ссылка {link.get('provider')}: {link.get('url')}")
+    return 0
+
+
+def cmd_add_wallet(args: argparse.Namespace) -> int:
+    tok = _require_token(args.token)
+    res = _http_json(
+        "POST",
+        f"{args.api}/api/wallets",
+        payload={"network": args.network, "address": args.address, "label": args.label or ""},
+        token=tok,
+    )
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+    if not res.get("ok"):
+        print(f"Ошибка: {res.get('error')}", file=sys.stderr)
+        return 1
+    w = res.get("wallet") or {}
+    print(f"Кошелёк {w.get('network')} сохранён: {w.get('address')} (baseline tx: {res.get('baselineSeeded', 0)})")
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    tok = _require_token(args.token)
+    res = _http_json("GET", f"{args.api}/api/donations?limit={args.limit}", token=tok)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+    if not res.get("ok"):
+        print(f"Ошибка: {res.get('error')}", file=sys.stderr)
+        return 1
+    s = res.get("summary") or {}
+    print(
+        f"Всего донатов: {s.get('totalCount', 0)} | 24ч: ~${s.get('last24hUsd', 0)} | "
+        f"30д: ~${s.get('last30dUsd', 0)} | Всё время: ~${s.get('totalUsd', 0)}"
+    )
+    for tx in s.get("recent") or []:
+        print(
+            f"  - [{tx.get('network')}] +{tx.get('amount')} {tx.get('symbol')} (~${tx.get('amountUsd')}) "
+            f"проект={tx.get('projectSlug')} {str(tx.get('occurredAt', ''))[:16]}"
+        )
+    return 0
+
+
+def cmd_check_now(args: argparse.Namespace) -> int:
+    tok = _require_token(args.token)
+    res = _http_json("POST", f"{args.api}/api/check-now", payload={}, token=tok)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Управление и мониторинг крипто-донатов MyNotch / SYNAPSE")
+    p.add_argument("--api", default=DEFAULT_TRACKER_URL, help="Базовый URL tg-donation-tracker")
+    p.add_argument("--token", default="", help="RUNNER_TOKEN для админских операций")
+    p.add_argument("--json", action="store_true", help="Вывод в JSON")
+    sub = p.add_subparsers(dest="cmd")
+
+    pub = sub.add_parser("config", help="Показать публичные реквизиты донатов")
+    pub.add_argument("--project", default="mynotch")
+    pub.set_defaults(func=cmd_public)
+
+    addw = sub.add_parser("add-wallet", help="Добавить или обновить крипто-кошелёк")
+    addw.add_argument("network", help="TON | TRC20 | ERC20 | BASE | ARB | SOL | BTC")
+    addw.add_argument("address", help="Адрес кошелька")
+    addw.add_argument("--label", default="", help="Опциональная подпись")
+    addw.set_defaults(func=cmd_add_wallet)
+
+    summ = sub.add_parser("stats", help="Сводка поступивших донатов")
+    summ.add_argument("--limit", type=int, default=15)
+    summ.set_defaults(func=cmd_summary)
+
+    chk = sub.add_parser("check-now", help="Принудительно проверить блокчейны прямо сейчас")
+    chk.set_defaults(func=cmd_check_now)
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    if not getattr(args, "cmd", None):
+        args.project = "mynotch"
+        return cmd_public(args)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

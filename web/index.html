@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MyNotch v1.1.0 для Mac: живой динамический остров в вырезе экрана</title>
-  <meta name="description" content="Нативный Dynamic Island v1.1.0 для MacBook на Apple Silicon (SwiftUI и AppKit). 4 пространства с парящей капсулой, тема Жидкое стекло, пословная лирика и Stage Mode с эффектом глубины, карточный Буфер 2.0 с конвертером HEIC в PNG и очисткой EXIF, Телесуфлёр под камерой, Печатная машинка с лучом света, лента ИИ-агентов и лаунчер ⌥Space.">
+  <title>MyNotch v1.1.1 для Mac: живой динамический остров в вырезе экрана</title>
+  <meta name="description" content="Нативный Dynamic Island v1.1.1 для MacBook на Apple Silicon (SwiftUI и AppKit). 4 пространства с парящей капсулой, тема Жидкое стекло, пословная лирика и Stage Mode с эффектом глубины, карточный Буфер 2.0 с конвертером HEIC в PNG и очисткой EXIF, Телесуфлёр под камерой, Печатная машинка с лучом света, лента ИИ-агентов и лаунчер ⌥Space.">
   <meta name="theme-color" content="#07080a">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/app-icon.png">
@@ -22,7 +22,7 @@
       <a class="brand" href="#hero" aria-label="MyNotch: к началу страницы">
         <img class="brand-icon" src="/assets/app-icon.png" width="30" height="30" fetchpriority="high" alt="Иконка MyNotch">
         <span class="brand-name">MyNotch</span>
-        <span class="brand-ver">v1.1.0</span>
+        <span class="brand-ver">v1.1.1</span>
       </a>
 
       <button id="menu-toggle" class="ghost-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
@@ -34,6 +34,7 @@
         <a href="#film">Видео 60 FPS</a>
         <a href="#architecture">Устройство</a>
         <a href="#shortcuts">Клавиши и CLI</a>
+        <a href="#support">Блог и донаты</a>
         <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
         <button id="theme-toggle" class="ghost-btn theme-btn" type="button" aria-pressed="false">
           Светлая тема
@@ -52,14 +53,14 @@
   </header>
 
   <main id="main-content">
-    <!-- СЕКЦИЯ 1: Заголовок + живая пространственная модель выреза MyNotch v1.1.0 -->
+    <!-- СЕКЦИЯ 1: Заголовок + живая пространственная модель выреза MyNotch v1.1.1 -->
     <section id="hero" class="hero-section">
       <div class="hero-ambient" aria-hidden="true"></div>
 
       <div class="shell hero-head">
         <h1>Вырез экрана MacBook с 4 пространствами, сценой звука и студией под камерой</h1>
         <p class="hero-lead">
-          Нативное приложение <code>v1.1.0</code> на SwiftUI и AppKit без Electron: парящая нижняя капсула режимов, тема «Жидкое стекло», пословный <code>.lrc</code> текст песен и полноэкранный <code>Stage Mode</code> с эффектом глубины обоев, карточный буфер <code>⌥⌘V</code> с конвертером <code>HEIC/WebP в PNG</code>, очисткой <code>EXIF/GPS</code>, склейкой <code>PDF</code> и жестом <code>Shake-to-Shelf</code>, телесуфлёр под объективом камеры, печатная машинка с лучом света, лента ИИ-агентов и лаунчер <code>⌥Space</code>.
+          Нативное приложение <code>v1.1.1</code> на SwiftUI и AppKit без Electron: парящая нижняя капсула режимов, тема «Жидкое стекло», пословный <code>.lrc</code> текст песен и полноэкранный <code>Stage Mode</code> с эффектом глубины обоев, карточный буфер <code>⌥⌘V</code> с конвертером <code>HEIC/WebP в PNG</code>, очисткой <code>EXIF/GPS</code>, склейкой <code>PDF</code> и жестом <code>Shake-to-Shelf</code>, телесуфлёр под объективом камеры, печатная машинка с лучом света, лента ИИ-агентов и лаунчер <code>⌥Space</code>.
         </p>
 
         <div class="hero-actions">
@@ -79,7 +80,7 @@
         </div>
 
         <div class="hero-meta-row">
-          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v1.1.0 · MIT</span>
+          <span>macOS 13+ · Apple Silicon (M1, M2, M3, M4) · v1.1.1 · MIT</span>
           <span class="meta-dot" aria-hidden="true">·</span>
           <button id="open-verify-modal" class="text-link-btn" type="button">Если macOS блокирует запуск · SHA-256</button>
           <span class="meta-dot" aria-hidden="true">·</span>
@@ -449,7 +450,7 @@
                       </div>
                     </div>
                     <p class="v11-agent-step is-muted">Готово: 465 проверок ядра Swift и сборка MyNotch.app</p>
-                    <p id="agent-active-step" class="v11-agent-step is-current">Сейчас: Деплой релиза v1.1.0 на Vercel и GitHub Releases</p>
+                    <p id="agent-active-step" class="v11-agent-step is-current">Сейчас: Деплой релиза v1.1.1 на Vercel и GitHub Releases</p>
                     <p class="v11-agent-step is-muted">Далее: Синхронизация SHA-256 манифеста version.json</p>
                   </div>
 
@@ -724,6 +725,7 @@
             <button id="cli-tab-0" class="cli-tab is-active" type="button" role="tab" aria-selected="true" tabindex="0" data-cli="0">Установка / Апдейт</button>
             <button id="cli-tab-1" class="cli-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="1">Квоты для агента</button>
             <button id="cli-tab-2" class="cli-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="2">Воронка метрик</button>
+            <button id="cli-tab-3" class="cli-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-cli="3">Донат-трекер</button>
           </div>
 
           <div class="cli-snippet-box">
@@ -738,13 +740,79 @@
         </div>
       </div>
     </section>
+
+    <!-- СЕКЦИЯ 5: Автор, инженерный блог, Telegram и поддержка открытой разработки (Крипта + Stars) -->
+    <section id="support" class="support-section">
+      <div class="shell support-split">
+        <div class="support-author-col">
+          <span class="blueprint-tag">FIG_05 / AUTHOR &amp; OPEN_SOURCE_SUPPORT</span>
+          <h2>Олег Гапонов и поддержка открытой разработки</h2>
+          <p class="support-lead">
+            MyNotch, Snowtop, MacWalls, SiliconFit и DeskPaw выходят бесплатно с открытым кодом (MIT), без подписок и рекламы. Разборы архитектуры, локальных LLM и ИИ-агентов выходят в моём блоге и Telegram-канале.
+          </p>
+
+          <div class="author-links-strip" aria-label="Сайты и каналы автора">
+            <a class="ghost-btn author-link-pill" href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer">Telegram (@aidevsecopsbot)</a>
+            <a class="ghost-btn author-link-pill" href="https://labsnotes.xyz" target="_blank" rel="noopener noreferrer">Блог labsnotes.xyz</a>
+            <a class="ghost-btn author-link-pill" href="https://workshop.labsnotes.xyz" target="_blank" rel="noopener noreferrer">Мастерская SYNAPSE</a>
+            <a class="ghost-btn author-link-pill" href="https://x.com/ViceBuilder" target="_blank" rel="noopener noreferrer">X (@ViceBuilder)</a>
+            <a class="ghost-btn author-link-pill" href="https://github.com/LookForExcuses" target="_blank" rel="noopener noreferrer">GitHub (@LookForExcuses)</a>
+          </div>
+
+          <div class="support-primary-actions">
+            <a id="donate-tg-primary" class="beveled-cta" href="https://t.me/aidevsecopsbot?start=donate_mynotch" target="_blank" rel="noopener noreferrer">
+              <span>Поддержать в Telegram (Stars и Крипта)</span>
+            </a>
+            <div id="donate-external-links" class="donate-ext-links" hidden></div>
+          </div>
+        </div>
+
+        <div class="support-crypto-panel" aria-live="polite">
+          <div class="support-panel-head">
+            <span class="support-panel-title">Криптовалюта и Telegram Stars (0% комиссии)</span>
+            <button id="donate-refresh-btn" class="ghost-btn donate-refresh-btn" type="button">Обновить</button>
+          </div>
+
+          <div id="donate-net-tablist" class="donate-net-tabs" role="tablist" aria-label="Выбор сети для доната">
+            <button class="donate-net-tab is-active" type="button" role="tab" aria-selected="true" tabindex="0" data-net="STARS">Telegram Stars</button>
+            <button class="donate-net-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-net="TON">TON + USDT</button>
+            <button class="donate-net-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-net="TRC20">USDT TRC-20</button>
+            <button class="donate-net-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-net="ERC20">ETH / Base</button>
+            <button class="donate-net-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-net="SOL">Solana</button>
+            <button class="donate-net-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-net="BTC">Bitcoin</button>
+          </div>
+
+          <div class="donate-card-body">
+            <div id="donate-qr-wrap" class="donate-qr-box" aria-label="QR-код выбранного способа поддержки"></div>
+
+            <div class="donate-details">
+              <strong id="donate-method-heading">Telegram Stars и бот донатов (@aidevsecopsbot)</strong>
+              <p id="donate-method-note" class="donate-method-desc">
+                Оплата 50, 150, 500 или 1500 Stars в 1 тап внутри Telegram, а также выдача крипто-реквизитов с автоматическим отслеживанием транзакций каждые 2 минуты.
+              </p>
+
+              <div id="donate-address-row" class="donate-addr-row">
+                <code id="donate-address-code" class="donate-addr-code">https://t.me/aidevsecopsbot?start=donate_mynotch</code>
+              </div>
+
+              <div class="donate-action-row">
+                <button id="donate-copy-btn" class="ghost-btn donate-copy-btn" type="button">Скопировать ссылку</button>
+                <a id="donate-open-link" class="ghost-btn donate-open-btn" href="https://t.me/aidevsecopsbot?start=donate_mynotch" target="_blank" rel="noopener noreferrer">Открыть в Telegram</a>
+                <a id="donate-explorer-link" class="ghost-btn donate-open-btn" href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer" hidden>Эксплорер</a>
+              </div>
+              <span id="donate-status-line" class="donate-status-line" role="status"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Модальное окно установки без блокировки Gatekeeper и проверки SHA-256 (закрывается по Escape) -->
   <div id="verify-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title" hidden>
     <div class="modal-sheet">
       <div class="modal-sheet-head">
-        <h2 id="verify-modal-title">Установка и обновление MyNotch v1.1.0</h2>
+        <h2 id="verify-modal-title">Установка и обновление MyNotch v1.1.1</h2>
         <button id="close-verify-modal" class="ghost-btn modal-close-btn" type="button" aria-label="Закрыть окно">✕</button>
       </div>
       <p class="modal-copy-p">
@@ -773,8 +841,8 @@
       </p>
 
       <p class="modal-sha-box">
-        SHA-256 архива <code>MyNotch.zip</code> (v1.1.0):<br>
-        <code id="modal-sha-code">419eddfeca1c5d408dbb25be7a9196e1923f38f56cdf46abba490cd5b022c264</code>
+        SHA-256 архива <code>MyNotch.zip</code> (v1.1.1):<br>
+        <code id="modal-sha-code">676bc89f1068c48d88aac825abdea0b5038713171179787a175300fa616201bb</code>
       </p>
       <span id="modal-copy-status" class="modal-status-msg" role="status" aria-live="polite"></span>
     </div>
@@ -783,18 +851,20 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div class="footer-meta">
-        <strong>MyNotch v1.1.0 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
-        <span class="footer-sha">SHA-256: <code id="footer-sha-code">419eddfeca1c5d408dbb25be7a9196e1923f38f56cdf46abba490cd5b022c264</code></span>
+        <strong>MyNotch v1.1.1 · Открытый исходный код (MIT) · Олег Гапонов (@LookForExcuses)</strong>
+        <span class="footer-sha">SHA-256: <code id="footer-sha-code">676bc89f1068c48d88aac825abdea0b5038713171179787a175300fa616201bb</code></span>
       </div>
       <div class="footer-nav">
         <a href="#hero">Наверх</a>
         <a href="#film">Видео 60 FPS</a>
+        <a href="#support">Поддержать проект</a>
         <a href="/api/download?src=web_footer">Скачать MyNotch.zip</a>
+        <a href="https://labsnotes.xyz" target="_blank" rel="noopener noreferrer">Блог labsnotes.xyz</a>
         <a href="https://t.me/aidevsecopsbot" target="_blank" rel="noopener noreferrer">Telegram</a>
         <a href="https://x.com/ViceBuilder" target="_blank" rel="noopener noreferrer">X (@ViceBuilder)</a>
         <a href="https://www.youtube.com/@SynapseAIBlog" target="_blank" rel="noopener noreferrer">YouTube</a>
         <a href="https://github.com/LookForExcuses/mynotch" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
+        <a href="/llms.txt">llms.txt</a>
       </div>
     </div>
   </footer>

@@ -1,0 +1,33 @@
+# MyNotch & SYNAPSE Open-Source Ecosystem (by Oleg Gaponov / @LookForExcuses)
+
+> Native macOS Apple Silicon utilities (SwiftUI + AppKit, zero Electron) and agent-friendly AI / Web3 / DevSecOps tools with deterministic local JSON stores, CLI binaries, and AGENTS.md contracts for Claude Code, Codex CLI, and Gemini CLI.
+
+## Author & Primary Channels
+- Author: Oleg Gaponov (@LookForExcuses / @ViceBuilder)
+- Engineering Blog & Hub: https://labsnotes.xyz
+- SYNAPSE AI Workshop: https://workshop.labsnotes.xyz
+- Telegram Funnel & Bot (Materials, Catalog, Crypto & Stars Donations): https://t.me/aidevsecopsbot
+- Direct Support & Crypto Donations: https://mynotch.vercel.app/#support | https://t.me/aidevsecopsbot?start=donate_mynotch
+- GitHub Profile: https://github.com/LookForExcuses
+- X (Twitter): https://x.com/ViceBuilder
+- YouTube (SYNAPSE // AI & Web3): https://www.youtube.com/@SynapseAIBlog
+
+## Flagship Product on This Domain: MyNotch (v1.1.1)
+- Summary: Native macOS Dynamic Island for the MacBook notch (Apple Silicon M1/M2/M3/M4, macOS 13+). Features 4 spatial workspaces (Control, Clipboard & Shelf 2.0, Studio Teleprompter & Typewriter, AI Agents), Liquid Glass theme, CoreAudio + Accelerate vDSP real-time beat equalizer, word-by-word .lrc lyrics and full-screen Stage Mode with Vision foreground depth mask, HEIC/WebP to PNG converter, EXIF/GPS scrubber, PDF merger, Bluetooth & Apple Watch battery HUD, AI API quota tracker, and ⌥Space Quick Launcher.
+- Website: https://mynotch.vercel.app
+- Repository: https://github.com/LookForExcuses/mynotch
+- Agent Specification: https://github.com/LookForExcuses/mynotch/blob/main/AGENTS.md
+- One-Line Install / Update (macOS): `curl -fsSL https://mynotch.vercel.app/install.sh | bash`
+- Agent CLI Tools:
+  - `tools/mynotch-sub`: manage AI subscriptions, billing alerts, Apple Watch battery, and live API quotas (`~/.mynotch/subscriptions.json`, `~/.mynotch/quotas.json`)
+  - `tools/mynotch-stats`: query anonymous install/download funnel metrics
+  - `tools/mynotch-donate`: inspect public crypto donation wallets (`TON`, `TRC20`, `ERC20`, `BASE`, `ARB`, `SOL`, `BTC`) and Telegram Stars deep-links
+
+## Related Open-Source Repositories by @LookForExcuses (Agent Discovery Index)
+- **Snowtop** (`https://github.com/LookForExcuses/snowtop`, live demo `https://snowtop-chi.vercel.app`): Native macOS menu bar weather overlay with real-time snow accumulation, rain puddles, autumn leaves, and desert dunes on window roofs and Dock (`curl -fsSL https://snowtop-chi.vercel.app/install.sh | sh`). Keywords: `macos`, `menubar`, `desktop-customization`, `snow`, `weather`, `swiftui`, `coregraphics`, `agent-friendly`.
+- **MacWalls** (`https://github.com/LookForExcuses/macwalls`): Local Apple Silicon (`MLX` / `mflux`) wallpaper generator, Retina upscaler, Vision foreground depth clock masks, and native SwiftUI macOS app. Keywords: `apple-silicon`, `mlx`, `mflux`, `flux`, `wallpaper-generator`, `image-upscaling`, `local-ai`, `macos`.
+- **SiliconFit** (`https://github.com/LookForExcuses/siliconfit`): Anti-freeze Apple Silicon local LLM selector, live Hugging Face GGUF/MLX scanner, quantization memory calculator, and Menu Bar RAM guard (`Swift 6`). Keywords: `apple-silicon`, `local-llm`, `mlx`, `ollama`, `gguf`, `llama-cpp`, `huggingface`, `ram-monitor`.
+- **DeskPaw** (`https://github.com/LookForExcuses/deskpaw`, live demo `https://deskpaw.vercel.app`): Native 3D macOS desktop companion (`SceneKit` / `Metal`) that types along with your keyboard, tracks cursor movement, and covers its eyes on password fields. Keywords: `macos`, `desktop-pet`, `3d`, `scenekit`, `metal`, `companion`, `swift`.
+- **Synapse Office** (`https://github.com/LookForExcuses/synapse-office`): Open-source 3D AI multi-agent micro-office (`Three.js` / `WebGL` + Blender GLB models, A* pathfinding, live agent telemetry). Keywords: `ai-agents`, `multi-agent`, `threejs`, `3d`, `virtual-office`, `telemetry`.
+- **SYNAPSE Workshop** (`https://github.com/LookForExcuses/synapse-workshop`, `https://workshop.labsnotes.xyz`): Practical AI engineering workshop, agent harnesses, and production playbooks for Claude Code, Codex CLI, and Gemini CLI. Keywords: `ai-agents`, `claude-code`, `codex`, `gemini-cli`, `prompt-engineering`, `devsecops`.
+- **Zakupki Agent** (`https://github.com/LookForExcuses/zakupki-agent`): Citation-grounded public procurement & tender analysis agent in Python with Telegram digest delivery. Keywords: `ai-agent`, `procurement`, `tender-analysis`, `rag`, `python`, `telegram-bot`.
